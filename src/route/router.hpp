@@ -96,6 +96,11 @@ struct RouterOptions {
                                  // (the A* via step, the cost-to-go field, via drops and via-in-pad endpoints), set
                                  // from Impl::via_cost_mult while routing. The clean-up re-routes keep their own x10
                                  // search price, and coupled pairs keep 2 * via_cost_mm flat. 1.0 = the price it was.
+  double judge_via_mm = 2.0;    // issue 67 (Phase 4A slice 3): the via price the post-routing clean-up judges a
+                                // re-route by: optimize_vias, lns_vias and the tidy sweep keep a candidate iff
+                                // length + judge_via_mm per via went down. -1 = the price the producing search
+                                // paid (via_cost_mm * via_cost_mult: 30 mm in optimize_vias/lns_vias at the
+                                // defaults). 2.0 = the hardcoded price it was.
   bool allow_vias = true;
   bool via_retry = false;       // D153 (M22 item 5): a search that stopped at its expansion cap is searched again at once with cheap vias and its busiest layer dearer
   double polish_fraction = 0;   // share of the budget reserved for rebuilding the open connections of the best state (doc 16)
