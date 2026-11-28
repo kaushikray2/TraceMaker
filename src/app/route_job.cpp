@@ -2028,9 +2028,13 @@ RouteJobResult run_route_job(RouteJob job) {
       so.pair_transitions = job.stitch_pair_transitions;
       if (so.pair_transitions) {
         // The pairs whose transitions are stitched jointly: both halves must ask for return stitching
-        // (any source); the pass matches them to a shared plane.
+        // (any source); the pass matches them to a shared plane. The pairs are the auto-detected
+        // ones plus those named explicitly with --pair (issue #79; widen_power merges them the
+        // same way).
         const drc::RuleEngine re_stitch(lb.board, rules);
-        for (const auto& pr : route::named_pairs(lb.board, re_stitch)) {
+        auto pair_list = route::named_pairs(lb.board, re_stitch);
+        pair_list.insert(pair_list.end(), opt.pair_nets.begin(), opt.pair_nets.end());
+        for (const auto& pr : pair_list) {
           const auto asks = [&](model::NetId n) {
             return std::any_of(returns.begin(), returns.end(),
                                [&](const passes::StitchOptions::ReturnNet& r) { return r.signal == n; });
