@@ -932,6 +932,21 @@ struct Router::Impl {
   }
   bool dense_footprint(int fp) { return footprint_pitch(fp) > 0; }
 
+  // --radial-supply pricing, shared by plan() and redecompose() (issue 73): an edge between two pins of
+  // one dense package costs radial_penalty when the net has 3+ pins on that package, so each pin fans
+  // out to its own capacitor instead of chaining pin to pin. pins_on: footprint -> this net's pins on it.
+  double radial_cost(int pa, int pb, const std::map<int, int>& pins_on) {
+    if (!opt.radial_supply) return 0;
+    const auto& A = b.pads[static_cast<std::size_t>(pa)];
+    const auto& B = b.pads[static_cast<std::size_t>(pb)];
+    if (A.footprint < 0 || A.footprint != B.footprint) return 0;
+    const auto it = pins_on.find(A.footprint);
+    if (it == pins_on.end() || it->second < 3) return 0;
+    const Coord pt = footprint_pitch(A.footprint);
+    if (std::min(A.size_x, A.size_y) > pt || std::min(B.size_x, B.size_y) > pt) return 0;  // an exposed pad is the net's own plane, not a pin
+    return opt.radial_penalty_mm * 1e6;
+  }
+
   std::vector<Connection> plan(drc::UnionFind& uf) {
     const auto& cm = obs->copper();
     struct Cluster { std::vector<int> pads, zones; };
@@ -979,17 +994,6 @@ struct Router::Impl {
         for (const auto& g : groups)
           for (int pa : g.pads)
             if (const int fp = b.pads[static_cast<std::size_t>(pa)].footprint; fp >= 0 && dense_footprint(fp)) ++pins_on[fp];
-      auto radial_cost = [&](int pa, int pb) -> double {
-        if (!opt.radial_supply) return 0;
-        const auto& A = b.pads[static_cast<std::size_t>(pa)];
-        const auto& B = b.pads[static_cast<std::size_t>(pb)];
-        if (A.footprint < 0 || A.footprint != B.footprint) return 0;
-        const auto it = pins_on.find(A.footprint);
-        if (it == pins_on.end() || it->second < 3) return 0;
-        const Coord pt = footprint_pitch(A.footprint);
-        if (std::min(A.size_x, A.size_y) > pt || std::min(B.size_x, B.size_y) > pt) return 0;  // an exposed pad is the net's own plane, not a pin
-        return opt.radial_penalty_mm * 1e6;
-      };
       // Prim over clusters; a pad may connect to another cluster's pad or into its zone fill (plane).
       const std::size_t k = groups.size();
       std::vector<std::uint8_t> in(k, 0);
@@ -1010,7 +1014,7 @@ struct Router::Impl {
             for (int pb : groups[j].pads) {
               const Point B = b.pads[static_cast<std::size_t>(pb)].pos;
               const double centre = std::hypot(static_cast<double>(A.x - B.x), static_cast<double>(A.y - B.y));
-              const double rpen = radial_cost(pa, pb);
+              const double rpen = radial_cost(pa, pb, pins_on);
               if (!by_gap) {
                 consider(pa, pb, -1, centre + rpen);
                 continue;
@@ -3855,6 +3859,12 @@ struct Router::Impl {
       for (std::size_t s = 0; s < open.size(); ++s)
         if (slot_cluster_a[s] != slot_cluster_b[s]) ++live_slots;
       if (live_slots != k - 1) continue;  // the open forest must span the contracted clusters exactly
+      // Issue 73: the net's pins per dense footprint, counted as plan() counts them over its groups
+      // (every copper pad of the net), for the shared radial pricing in edge_weight below.
+      std::map<int, int> pins_on;
+      if (opt.radial_supply)
+        for (const auto& p : b.pads)
+          if (p.net == net && p.copper != 0 && p.footprint >= 0 && dense_footprint(p.footprint)) ++pins_on[p.footprint];
       auto edge_weight = [&](int pa, int pb) -> double {
         const Point A = b.pads[static_cast<std::size_t>(pa)].pos;
         const Point B = b.pads[static_cast<std::size_t>(pb)].pos;
@@ -3869,7 +3879,8 @@ struct Router::Impl {
           for (int l = 0; l < nl; ++l) h += hist_cost(l, gx, gy);
         }
         const double cong = opt.redecomp_hist * static_cast<double>(h) / ((S + 1) * std::max(1, nl));
-        return base + std::min(cong, 0.10 * base);  // history breaks near-ties only: the sample is a straight-line proxy for the routed path cost, so congestion may re-rank near-equal pairings but never override geometry
+        return base + radial_cost(pa, pb, pins_on) +
+               std::min(cong, 0.10 * base);  // the radial term as in plan() (issue 73); history breaks near-ties only: the sample is a straight-line proxy for the routed path cost, so congestion may re-rank near-equal pairings but never override geometry
       };
       // Prim over the clusters, in fixed index order (the plan() tie behaviour: first strict minimum wins).
       std::vector<std::uint8_t> in(k, 0);

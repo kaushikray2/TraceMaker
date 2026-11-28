@@ -323,3 +323,39 @@ TEST_CASE("redecompose: pad_open recount keeps the escape plan on the live pairi
   CHECK(r2.vias.size() == r.vias.size());
   CHECK(r2.expansions == r.expansions);
 }
+
+namespace {
+
+// Routes of one net whose two stamped pads both sit on the "bga" footprint (pin-to-pin chaining).
+int pinpin_routes(const model::Board& b, const std::vector<route::ConnRoute>& routes, const std::string& net_name) {
+  int fp = -1, net = -1;
+  for (std::size_t i = 0; i < b.footprints.size(); ++i)
+    if (b.footprints[i].reference == "bga") fp = static_cast<int>(i);
+  for (std::size_t i = 0; i < b.nets.size(); ++i)
+    if (b.nets[i].name == net_name) net = static_cast<int>(i);
+  int n = 0;
+  for (const auto& cr : routes) {
+    if (cr.pad_a < 0 || cr.pad_b < 0) continue;
+    const auto& A = b.pads[static_cast<std::size_t>(cr.pad_a)];
+    const auto& B = b.pads[static_cast<std::size_t>(cr.pad_b)];
+    if (A.net == net && A.footprint == fp && B.footprint == fp) ++n;
+  }
+  return n;
+}
+
+}  // namespace
+
+TEST_CASE("redecompose: radial supply pairings survive re-decomposition", "[redecomp_fix][radial]") {
+  const auto l = load_problem2();
+  auto o = problem2_options();
+  o.escape_plan = true;
+  o.radial_supply = true;
+  o.keep_final = true;  // final_routes expose the live end state, not just the best snapshot
+  const auto r = route::Router(l.board, l.rules, o).run();
+  REQUIRE(r.package_pin_edges == 0);  // the plan itself fanned every VCC ball out to a capacitor
+  REQUIRE(r.redecomp_rounds > 0);     // and re-decomposition ran while VCC was open
+  CHECK(r.routed == 31);
+  CHECK(pinpin_routes(l.board, r.conn_routes, "VCC") == 0);
+  CHECK(pinpin_routes(l.board, r.final_routes, "VCC") == 0);  // no re-chained pin-to-pin route in the end state
+  CHECK(errors_no_walls(l.board, l.rules, r) == 0);
+}
