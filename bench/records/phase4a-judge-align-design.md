@@ -82,14 +82,21 @@ RouterOptions::judge_via_mm (double, default 2.0), CLI --judge-via-mm
     detour +9 mm). Clean-up on: judge 2.0 refuses the -2-via / +9 mm
     trade (final vias >= 2); judge -1 (aligned, 30 mm) accepts it
     (final vias 0). Routed 1 and DRC-clean in both arms.
-(c) Safety: (i) the same board with the work budget starved so the
-    clean-up re-route search cannot complete, at judge -1 and at an
-    extreme explicit 1000 mm: the lifted copper is restored exactly -
-    final state equals the clean-up-off result at any price.
-    (ii) Breakout board at judge 1000: routed identical to clean-up
-    off / judge default, zero added DRC errors - completion is
-    invariant under a price that would accept nearly anything.
-    Plus thread invariance (1 vs 4 threads) at judge -1.
+(c) Safety: a geometrically forced re-route failure cannot be built -
+    the lifted state is strictly freer than the state the connection
+    routed in, so its old path is always in the search space; failure
+    is a search-budget phenomenon. So (i) the breakout board with the
+    work budget starved to the routing consumption + 5k, at judge -1
+    and at an extreme explicit 1000 mm: the clean-up keeps strictly
+    fewer improvements than unstarved at the same price and its via
+    gains vanish, while routed stays identical to the clean-up-off
+    run and DRC errors stay 0 - failed or cut-off re-routes are
+    rejected by the ok gate at any price, never reaching the price
+    comparison. (ii) Breakout board at judge 1000 unstarved: routed
+    identical to clean-up off / judge default, zero added DRC
+    errors - completion is invariant under a price that would accept
+    nearly anything. Plus thread invariance (1 vs 4 threads) at
+    judge -1.
 
 ## Measurement
 
