@@ -2104,7 +2104,8 @@ RouteJobResult run_route_job(RouteJob job) {
       auto opt_vias = res.vias;
       const auto orr = passes::optimize_copper(*route_board, rules, opt_tracks, opt_vias, oo);
       bool kept = orr.collapsed > 0 || orr.merged > 0;
-      if (kept) kept = no_worse(judge(res.tracks, res.vias, opt.soft_zones), judge(opt_tracks, opt_vias, opt.soft_zones));
+      if (kept) kept = no_worse(judge(res.tracks, res.vias, opt.soft_zones), judge(opt_tracks, opt_vias, opt.soft_zones)) &&
+                       lengths_no_worse(res.tracks, res.vias, opt_tracks, opt_vias);
       log(fmt("optimize-copper: %d collinear merges, %d of %d via jogs collapsed (%d refused by the exact check), %ld checks%s%s",
               orr.merged, orr.collapsed, orr.jogs, orr.no_room, orr.checks, orr.out_of_work ? " (work budget used up)" : "",
               (orr.collapsed > 0 || orr.merged > 0) && !kept ? "; discarded: a net has more unconnected items with it" : ""));
