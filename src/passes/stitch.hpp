@@ -48,8 +48,9 @@ struct StitchReturn {
 struct StitchResult {
   std::vector<model::Via> vias;            // the vias to add, plane stitches first; all marked free
   std::vector<std::uint8_t> return_path;   // per via: 1 = placed for a signal via, 0 = grid
+  std::vector<std::uint8_t> pair_via;      // per via: 1 = placed for a pair transition
   std::vector<StitchReturn> returns;       // one row per StitchOptions::returns entry
-  int pair_stitches = 0;        // return-path vias placed for a pair transition (one per transition)
+  int pair_stitches = 0;        // pair-transition stitches among the kept vias (recounted after the refill prune)
   int sites = 0;                // grid sites inside overlapping fills
   int site_served = 0;          // of them: already tied by a via or plated pad of the net within half the pitch
   int site_blocked = 0;         // of them: refused by the exact check
