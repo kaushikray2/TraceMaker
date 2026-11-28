@@ -932,6 +932,21 @@ struct Router::Impl {
   }
   bool dense_footprint(int fp) { return footprint_pitch(fp) > 0; }
 
+  // --radial-supply pricing, shared by plan() and redecompose() (issue 73): an edge between two pins of
+  // one dense package costs radial_penalty when the net has 3+ pins on that package, so each pin fans
+  // out to its own capacitor instead of chaining pin to pin. pins_on: footprint -> this net's pins on it.
+  double radial_cost(int pa, int pb, const std::map<int, int>& pins_on) {
+    if (!opt.radial_supply) return 0;
+    const auto& A = b.pads[static_cast<std::size_t>(pa)];
+    const auto& B = b.pads[static_cast<std::size_t>(pb)];
+    if (A.footprint < 0 || A.footprint != B.footprint) return 0;
+    const auto it = pins_on.find(A.footprint);
+    if (it == pins_on.end() || it->second < 3) return 0;
+    const Coord pt = footprint_pitch(A.footprint);
+    if (std::min(A.size_x, A.size_y) > pt || std::min(B.size_x, B.size_y) > pt) return 0;  // an exposed pad is the net's own plane, not a pin
+    return opt.radial_penalty_mm * 1e6;
+  }
+
   std::vector<Connection> plan(drc::UnionFind& uf) {
     const auto& cm = obs->copper();
     struct Cluster { std::vector<int> pads, zones; };
@@ -979,17 +994,6 @@ struct Router::Impl {
         for (const auto& g : groups)
           for (int pa : g.pads)
             if (const int fp = b.pads[static_cast<std::size_t>(pa)].footprint; fp >= 0 && dense_footprint(fp)) ++pins_on[fp];
-      auto radial_cost = [&](int pa, int pb) -> double {
-        if (!opt.radial_supply) return 0;
-        const auto& A = b.pads[static_cast<std::size_t>(pa)];
-        const auto& B = b.pads[static_cast<std::size_t>(pb)];
-        if (A.footprint < 0 || A.footprint != B.footprint) return 0;
-        const auto it = pins_on.find(A.footprint);
-        if (it == pins_on.end() || it->second < 3) return 0;
-        const Coord pt = footprint_pitch(A.footprint);
-        if (std::min(A.size_x, A.size_y) > pt || std::min(B.size_x, B.size_y) > pt) return 0;  // an exposed pad is the net's own plane, not a pin
-        return opt.radial_penalty_mm * 1e6;
-      };
       // Prim over clusters; a pad may connect to another cluster's pad or into its zone fill (plane).
       const std::size_t k = groups.size();
       std::vector<std::uint8_t> in(k, 0);
@@ -1010,7 +1014,7 @@ struct Router::Impl {
             for (int pb : groups[j].pads) {
               const Point B = b.pads[static_cast<std::size_t>(pb)].pos;
               const double centre = std::hypot(static_cast<double>(A.x - B.x), static_cast<double>(A.y - B.y));
-              const double rpen = radial_cost(pa, pb);
+              const double rpen = radial_cost(pa, pb, pins_on);
               if (!by_gap) {
                 consider(pa, pb, -1, centre + rpen);
                 continue;
@@ -3859,6 +3863,12 @@ struct Router::Impl {
       for (std::size_t s = 0; s < open.size(); ++s)
         if (slot_cluster_a[s] != slot_cluster_b[s]) ++live_slots;
       if (live_slots != k - 1) continue;  // the open forest must span the contracted clusters exactly
+      // Issue 73: the net's pins per dense footprint, counted as plan() counts them over its groups
+      // (every copper pad of the net), for the shared radial pricing in edge_weight below.
+      std::map<int, int> pins_on;
+      if (opt.radial_supply)
+        for (const auto& p : b.pads)
+          if (p.net == net && p.copper != 0 && p.footprint >= 0 && dense_footprint(p.footprint)) ++pins_on[p.footprint];
       auto edge_weight = [&](int pa, int pb) -> double {
         const Point A = b.pads[static_cast<std::size_t>(pa)].pos;
         const Point B = b.pads[static_cast<std::size_t>(pb)].pos;
@@ -3873,7 +3883,8 @@ struct Router::Impl {
           for (int l = 0; l < nl; ++l) h += hist_cost(l, gx, gy);
         }
         const double cong = opt.redecomp_hist * static_cast<double>(h) / ((S + 1) * std::max(1, nl));
-        return base + std::min(cong, 0.10 * base);  // history breaks near-ties only: the sample is a straight-line proxy for the routed path cost, so congestion may re-rank near-equal pairings but never override geometry
+        return base + radial_cost(pa, pb, pins_on) +
+               std::min(cong, 0.10 * base);  // the radial term as in plan() (issue 73); history breaks near-ties only: the sample is a straight-line proxy for the routed path cost, so congestion may re-rank near-equal pairings but never override geometry
       };
       // Prim over the clusters, in fixed index order (the plan() tie behaviour: first strict minimum wins).
       std::vector<std::uint8_t> in(k, 0);
@@ -3920,6 +3931,20 @@ struct Router::Impl {
         const Point B = b.pads[static_cast<std::size_t>(pb)].pos;
         c.length = static_cast<Coord>(std::llround(std::hypot(static_cast<double>(A.x - B.x), static_cast<double>(A.y - B.y))));
         ++res.redecomp_changed;
+      }
+    }
+    // Issue 71: the re-pairings above changed which pads the still-open connections touch, but pad_open
+    // still counts the pairings plan_escape_reservations() made, minus what release_escapes() has
+    // decremented since: a pad that lost a connection would keep its escape corridor for the rest of
+    // the run, and a pad that gained one would see its corridor released while the connection using
+    // it is still open. Recount from the live pairings, with the plan's own definition (the unrouted
+    // connections incident to each pad). esc_released is per-connection and unaffected by re-pairing.
+    if (pad_open.size() == b.pads.size()) {
+      pad_open.assign(b.pads.size(), 0);
+      for (const auto& st : cs) {
+        if (st.routed) continue;
+        for (int pad : {st.c.pad_a, st.c.pad_b})
+          if (pad >= 0) ++pad_open[static_cast<std::size_t>(pad)];
       }
     }
     if (res.redecomp_changed != changed_before)
@@ -7806,11 +7831,15 @@ struct Router::Impl {
     std::vector<model::Track> best_tracks;
     std::vector<model::Via> best_vias;
     std::vector<std::vector<OldItem>> best_items;  // per connection, for restoring the best state into the live board
+    std::vector<Connection> best_conns;            // per connection, its pad pairing in that same state (issue 72): redecompose()
+                                                   // re-pairs live connections, so the pairing is part of the snapshot
     auto snapshot = [&]() {
       best_routed = res.routed;
       best_tracks.clear();
       best_vias.clear();
       best_items.assign(cs.size(), {});
+      best_conns.assign(cs.size(), {});
+      for (std::size_t ci = 0; ci < cs.size(); ++ci) best_conns[ci] = cs[ci].c;
       for (std::size_t ci = 0; ci < cs.size(); ++ci)
         for (int item : cs[ci].items) {
           const auto& it = obs->copper().items[static_cast<std::size_t>(item)];
@@ -8392,6 +8421,7 @@ struct Router::Impl {
       for (std::size_t ci = 0; ci < cs.size(); ++ci) {
         lift_items(static_cast<int>(ci));
         cs[ci].routed = cs[ci].implicit = cs[ci].coupled = cs[ci].bus_lane = cs[ci].bundle_lane = false;
+        if (ci < best_conns.size()) cs[ci].c = best_conns[ci];  // issue 72: the pairing is part of the state being put back
       }
       for (std::size_t ci = 0; ci < cs.size(); ++ci)
         if (!best_items[ci].empty() || (!best_unrouted.empty() && !best_unrouted[ci])) {
@@ -8418,6 +8448,8 @@ struct Router::Impl {
         const auto& st = cs[ci];
         const bool best_ok = best_unrouted.empty() || !best_unrouted[ci];
         bool d = st.routed != best_ok || st.items.size() != best_items[ci].size();
+        if (!d && ci < best_conns.size())  // issue 72: re-paired since the snapshot (redecompose)
+          d = st.c.pad_a != best_conns[ci].pad_a || st.c.pad_b != best_conns[ci].pad_b || st.c.zone_b != best_conns[ci].zone_b;
         for (std::size_t k = 0; !d && k < st.items.size(); ++k) {
           const auto& it = obs->copper().items[static_cast<std::size_t>(st.items[k])];
           d = it.kind != best_items[ci][k].kind || it.index != best_items[ci][k].index;
@@ -8432,6 +8464,7 @@ struct Router::Impl {
       for (std::size_t ci = 0; ci < cs.size(); ++ci)
         if (differs[ci] && (!best_items[ci].empty() || (!best_unrouted.empty() && !best_unrouted[ci]))) {
           restore_items(static_cast<int>(ci), best_items[ci]);
+          if (ci < best_conns.size()) cs[ci].c = best_conns[ci];  // issue 72: copper and pairing go back together
           cs[ci].routed = best_unrouted.empty() || !best_unrouted[ci];
           cs[ci].implicit = cs[ci].routed && best_items[ci].empty();
         }
@@ -8558,8 +8591,9 @@ struct Router::Impl {
     for (std::size_t ci = 0; ci < cs.size() && ci < best_items.size(); ++ci) {
       if (best_items[ci].empty()) continue;
       ConnRoute cr;
-      cr.pad_a = cs[ci].c.pad_a;
-      cr.pad_b = cs[ci].c.pad_b;
+      const Connection& bc = ci < best_conns.size() ? best_conns[ci] : cs[ci].c;  // issue 72: the snapshot's pairing, not the live one
+      cr.pad_a = bc.pad_a;
+      cr.pad_b = bc.pad_b;
       for (const auto& o : best_items[ci]) {
         if (o.kind == drc::ItemKind::Via) cr.vias.push_back(b.vias[static_cast<std::size_t>(o.index)]);
         else cr.tracks.push_back(b.tracks[static_cast<std::size_t>(o.index)]);
@@ -8571,10 +8605,11 @@ struct Router::Impl {
     for (std::size_t ci = 0; ci < cs.size(); ++ci) {
       const auto& st = cs[ci];
       if (!best_unrouted[ci]) continue;
-      const auto& pa = b.pads[static_cast<std::size_t>(st.c.pad_a)];
+      const Connection& bc = ci < best_conns.size() ? best_conns[ci] : st.c;  // issue 72: the snapshot's pairing, not the live one
+      const auto& pa = b.pads[static_cast<std::size_t>(bc.pad_a)];
       std::string to = "zone";
-      if (st.c.pad_b >= 0) {
-        const auto& pb = b.pads[static_cast<std::size_t>(st.c.pad_b)];
+      if (bc.pad_b >= 0) {
+        const auto& pb = b.pads[static_cast<std::size_t>(bc.pad_b)];
         to = b.footprints[static_cast<std::size_t>(pb.footprint)].reference + "." + pb.number;
       }
       res.failures.push_back(b.nets[static_cast<std::size_t>(st.c.net)].name + ": " + b.footprints[static_cast<std::size_t>(pa.footprint)].reference + "." +
@@ -8587,10 +8622,10 @@ struct Router::Impl {
       u.reason = failure_reason_code(u.why);
       u.rips = st.rips;
       u.fails = st.fails;
-      u.pad_a = st.c.pad_a;
-      u.pad_b = st.c.pad_b;
+      u.pad_a = bc.pad_a;
+      u.pad_b = bc.pad_b;
       u.pos_a = pa.pos;
-      u.pos_b = st.c.pad_b >= 0 ? b.pads[static_cast<std::size_t>(st.c.pad_b)].pos : pa.pos;
+      u.pos_b = bc.pad_b >= 0 ? b.pads[static_cast<std::size_t>(bc.pad_b)].pos : pa.pos;
       for (const NetId n : best_blockers[ci]) {
         if (u.blockers.size() >= 6) break;
         u.blockers.push_back(b.nets[static_cast<std::size_t>(n)].name);
