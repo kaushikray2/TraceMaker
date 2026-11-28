@@ -141,3 +141,163 @@ TEST_CASE("re-decomposition: off by default and changes nothing when off", "[rou
   CHECK(errors(l.board, l.rules, off.best) == 0);
   CHECK(with.best.routed >= off.best.routed);  // re-pairing may only help the bus net, never lose routes
 }
+
+// ---- Lane 4B-fix regression coverage (issues 71-73) ----
+// The board below answers the caveat at the top of this file: the breakout negotiates and builds
+// history (the BUS net crosses the BGA field), the VCC net gives re-decomposition a multi-pin net
+// whose pairings change, and the BLK connection is sealed inside a closed obstacle ring, so the run
+// never completes and restarts keep firing with a full history map -- re-decomposition fires
+// repeatedly, deterministically, instead of the first pass finishing before it can.
+namespace {
+
+std::string problem2(bool blk = true) {
+  json p;
+  p["layerCount"] = 2;
+  p["minTraceWidth"] = 0.12;
+  p["bounds"] = {{"minX", -10.0}, {"maxX", 10.0}, {"minY", -7.0}, {"maxY", 7.0}};
+  json obstacles = json::array(), connections = json::array();
+  std::vector<std::pair<double, double>> ring;
+  for (int i = 0; i < 8; ++i) ring.push_back({-4.2 + 1.2 * i, 5.2});
+  for (int i = 0; i < 8; ++i) ring.push_back({-4.2 + 1.2 * i, -5.2});
+  for (int i = 0; i < 4; ++i) ring.push_back({-5.2, -1.8 + 1.2 * i});
+  for (int i = 0; i < 4; ++i) ring.push_back({5.2, -1.8 + 1.2 * i});
+  int n = 0;
+  std::vector<std::pair<double, double>> vcc_balls;
+  for (int gy = -2; gy <= 2; ++gy)
+    for (int gx = -2; gx <= 2; ++gx) {
+      const double x = 0.8 * gx, y = 0.8 * gy;
+      const bool is_vcc = gy == 2 && gx >= -2 && gx <= 1;
+      const std::string id = "b" + std::to_string(n), tp = "t" + std::to_string(n);
+      obstacles.push_back({{"type", "rect"}, {"layers", {"bottom"}}, {"center", {{"x", x}, {"y", y}}}, {"width", 0.36}, {"height", 0.36},
+                           {"connectedTo", {id}}, {"obstacleId", "pad_" + id}, {"componentId", "bga"}});
+      if (is_vcc) vcc_balls.push_back({x, y});
+      if (!is_vcc) {
+        const auto [tx, ty] = ring[static_cast<std::size_t>((n * 5) % 24)];
+        obstacles.push_back({{"type", "rect"}, {"layers", {"top"}}, {"center", {{"x", tx}, {"y", ty}}}, {"width", 0.6}, {"height", 0.5},
+                             {"connectedTo", {tp}}, {"obstacleId", "pad_" + tp}, {"componentId", "T" + std::to_string(n)}});
+        connections.push_back({{"name", "c" + std::to_string(n)},
+                               {"pointsToConnect",
+                                {{{"x", x}, {"y", y}, {"layer", "bottom"}, {"pointId", id}}, {{"x", tx}, {"y", ty}, {"layer", "top"}, {"pointId", tp}}}},
+                               {"rootConnectionName", "c" + std::to_string(n)}});
+      }
+      ++n;
+    }
+  json vcc_pts = json::array();
+  for (std::size_t i = 0; i < vcc_balls.size(); ++i)
+    vcc_pts.push_back({{"x", vcc_balls[i].first}, {"y", vcc_balls[i].second}, {"layer", "bottom"}, {"pointId", "b" + std::to_string(20 + i)}});
+  obstacles.push_back({{"type", "rect"}, {"layers", {"top"}}, {"center", {{"x", -8.0}, {"y", 6.0}}}, {"width", 0.8}, {"height", 0.8},
+                       {"connectedTo", {"cap1"}}, {"obstacleId", "pad_cap1"}, {"componentId", "C1"}});
+  obstacles.push_back({{"type", "rect"}, {"layers", {"top"}}, {"center", {{"x", 8.0}, {"y", 6.0}}}, {"width", 0.8}, {"height", 0.8},
+                       {"connectedTo", {"cap2"}}, {"obstacleId", "pad_cap2"}, {"componentId", "C2"}});
+  vcc_pts.push_back({{"x", -8.0}, {"y", 6.0}, {"layer", "top"}, {"pointId", "cap1"}});
+  vcc_pts.push_back({{"x", 8.0}, {"y", 6.0}, {"layer", "top"}, {"pointId", "cap2"}});
+  connections.push_back({{"name", "VCC"}, {"__netConnectionName", "VCC"}, {"pointsToConnect", vcc_pts}});
+  const double lys[3] = {-2.0, 0.0, 2.0};
+  for (int i = 0; i < 3; ++i) {
+    const std::string lid = "bl" + std::to_string(i), rid = "br" + std::to_string(i);
+    obstacles.push_back({{"type", "rect"}, {"layers", {"bottom"}}, {"center", {{"x", -8.0}, {"y", lys[i]}}}, {"width", 0.6}, {"height", 0.5},
+                         {"connectedTo", {lid}}, {"obstacleId", "pad_" + lid}, {"componentId", "BL"}});
+    obstacles.push_back({{"type", "rect"}, {"layers", {"top"}}, {"center", {{"x", 8.0}, {"y", lys[2 - i]}}}, {"width", 0.6}, {"height", 0.5},
+                         {"connectedTo", {rid}}, {"obstacleId", "pad_" + rid}, {"componentId", "BR"}});
+    connections.push_back({{"name", "bus" + std::to_string(i)},
+                           {"__netConnectionName", "BUS"},
+                           {"pointsToConnect",
+                            {{{"x", -8.0}, {"y", lys[i]}, {"layer", "bottom"}, {"pointId", lid}},
+                             {{"x", 8.0}, {"y", lys[2 - i]}, {"layer", "top"}, {"pointId", rid}}}}});
+  }
+  if (blk) obstacles.push_back({{"type", "rect"}, {"layers", {"top"}}, {"center", {{"x", -8.0}, {"y", -5.5}}}, {"width", 1.0}, {"height", 1.0},
+                       {"connectedTo", {"blk"}}, {"obstacleId", "pad_blk"}, {"componentId", "J3"}});
+  if (blk) obstacles.push_back({{"type", "rect"}, {"layers", {"top"}}, {"center", {{"x", 8.0}, {"y", -5.5}}}, {"width", 1.0}, {"height", 1.0},
+                       {"connectedTo", {"blk2"}}, {"obstacleId", "pad_blk2"}, {"componentId", "J3"}});
+  auto wall = [&](const std::string& id, double x, double y, double w, double h) {
+    obstacles.push_back({{"type", "rect"}, {"layers", {"top", "bottom"}}, {"center", {{"x", x}, {"y", y}}}, {"width", w}, {"height", h},
+                         {"obstacleId", id}, {"componentId", "WALL"}});
+  };
+  if (blk) wall("ring1", -9.2, -5.5, 0.5, 2.9);
+  if (blk) wall("ring2", -6.8, -5.5, 0.5, 2.9);
+  if (blk) wall("ring3", -8.0, -6.7, 2.9, 0.5);
+  if (blk) wall("ring4", -8.0, -4.3, 2.9, 0.5);
+  if (blk) connections.push_back({{"name", "BLK"},
+                         {"pointsToConnect",
+                          {{{"x", -8.0}, {"y", -5.5}, {"layer", "top"}, {"pointId", "blk"}}, {{"x", 8.0}, {"y", -5.5}, {"layer", "top"}, {"pointId", "blk2"}}}},
+                         {"rootConnectionName", "BLK"}});
+  p["obstacles"] = obstacles;
+  p["connections"] = connections;
+  return p.dump();
+}
+
+Loaded load_problem2(bool blk = true) {
+  const auto files = io::srj_to_kicad(io::read_srj(problem2(blk)));
+  const fs::path dir = fs::temp_directory_path() / ("tm_redecomp2_test_" + std::to_string(::getpid()));
+  fs::create_directories(dir);
+  const fs::path pcb = dir / "b.kicad_pcb";
+  std::ofstream(pcb) << files.pcb;
+  std::ofstream(dir / "b.kicad_pro") << files.pro;
+  if (!files.dru.empty()) std::ofstream(dir / "b.kicad_dru") << files.dru;
+  Loaded l{io::read_board_file(pcb.string()).board, io::read_design_rules(pcb.string())};
+  fs::remove_all(dir);
+  return l;
+}
+
+// Issue 72's desync, counted: an emitted route whose stamped pairing is not an endpoint pair of its
+// own copper (a search anchors at pad_a, so the copper always touches pad_a; a pairing re-written
+// after the snapshot leaves the copper ending at some other pad than the stamped pad_b).
+int misbound(const model::Board& b, const route::RouteResult& res) {
+  int bad = 0;
+  auto touches = [](const route::ConnRoute& cr, geom::Point p) {
+    for (const auto& t : cr.tracks)
+      if (t.a == p || t.b == p) return true;
+    for (const auto& v : cr.vias)
+      if (v.pos == p) return true;
+    return false;
+  };
+  for (const auto& cr : res.conn_routes) {
+    if (cr.pad_a < 0) continue;
+    if (!touches(cr, b.pads[static_cast<std::size_t>(cr.pad_a)].pos)) ++bad;
+    else if (cr.pad_b >= 0 && !touches(cr, b.pads[static_cast<std::size_t>(cr.pad_b)].pos)) ++bad;
+  }
+  return bad;
+}
+
+// errors(), except that violations between the BLK ring's own WALL pads do not count: the ring is
+// built from overlapping wall rectangles (the SRJ converter also grows obstacles by its margin), so
+// wall-to-wall clearances are a fixture artefact, not routing defects. Nothing routes inside the ring.
+int errors_no_walls(model::Board b, const model::DesignRules& r, const route::RouteResult& res) {
+  for (const auto& t : res.tracks) b.tracks.push_back(t);
+  for (const auto& v : res.vias) b.vias.push_back(v);
+  int n = 0;
+  for (const auto& v : drc::run_drc(b, r).violations) {
+    if (v.severity != "error" || v.type == "unconnected_items") continue;
+    bool walls = !v.items.empty();
+    for (const auto& it : v.items) walls = walls && it.description.find("of WALL") != std::string::npos;
+    if (!walls) ++n;
+  }
+  return n;
+}
+
+route::RouterOptions problem2_options() {
+  route::RouterOptions o = options();
+  o.work_budget = 8000000;
+  o.redecomp_every = 1;
+  return o;
+}
+
+}  // namespace
+
+TEST_CASE("redecompose: emitted pairings stay bound to the snapshot copper", "[redecomp_fix][redecomp]") {
+  const auto l = load_problem2();
+  const auto o = problem2_options();
+  const auto r = route::Router(l.board, l.rules, o).run();
+  REQUIRE(r.redecomp_changed > 0);  // re-pairings landed after best-state snapshots were taken
+  CHECK(r.routed == 31);            // everything but the sealed BLK connection
+  CHECK(misbound(l.board, r) == 0);
+  CHECK(errors_no_walls(l.board, l.rules, r) == 0);
+  // The polish path lifts the best state and re-routes a slice of it: the same invariant must hold.
+  auto op = o;
+  op.polish_fraction = 0.25;
+  op.endgame_frac = 0.25;
+  const auto rp = route::Router(l.board, l.rules, op).run();
+  REQUIRE(rp.redecomp_changed > 0);
+  CHECK(misbound(l.board, rp) == 0);
+  CHECK(errors_no_walls(l.board, l.rules, rp) == 0);
+}

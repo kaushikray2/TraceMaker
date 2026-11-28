@@ -7802,11 +7802,15 @@ struct Router::Impl {
     std::vector<model::Track> best_tracks;
     std::vector<model::Via> best_vias;
     std::vector<std::vector<OldItem>> best_items;  // per connection, for restoring the best state into the live board
+    std::vector<Connection> best_conns;            // per connection, its pad pairing in that same state (issue 72): redecompose()
+                                                   // re-pairs live connections, so the pairing is part of the snapshot
     auto snapshot = [&]() {
       best_routed = res.routed;
       best_tracks.clear();
       best_vias.clear();
       best_items.assign(cs.size(), {});
+      best_conns.assign(cs.size(), {});
+      for (std::size_t ci = 0; ci < cs.size(); ++ci) best_conns[ci] = cs[ci].c;
       for (std::size_t ci = 0; ci < cs.size(); ++ci)
         for (int item : cs[ci].items) {
           const auto& it = obs->copper().items[static_cast<std::size_t>(item)];
@@ -8388,6 +8392,7 @@ struct Router::Impl {
       for (std::size_t ci = 0; ci < cs.size(); ++ci) {
         lift_items(static_cast<int>(ci));
         cs[ci].routed = cs[ci].implicit = cs[ci].coupled = cs[ci].bus_lane = cs[ci].bundle_lane = false;
+        if (ci < best_conns.size()) cs[ci].c = best_conns[ci];  // issue 72: the pairing is part of the state being put back
       }
       for (std::size_t ci = 0; ci < cs.size(); ++ci)
         if (!best_items[ci].empty() || (!best_unrouted.empty() && !best_unrouted[ci])) {
@@ -8414,6 +8419,8 @@ struct Router::Impl {
         const auto& st = cs[ci];
         const bool best_ok = best_unrouted.empty() || !best_unrouted[ci];
         bool d = st.routed != best_ok || st.items.size() != best_items[ci].size();
+        if (!d && ci < best_conns.size())  // issue 72: re-paired since the snapshot (redecompose)
+          d = st.c.pad_a != best_conns[ci].pad_a || st.c.pad_b != best_conns[ci].pad_b || st.c.zone_b != best_conns[ci].zone_b;
         for (std::size_t k = 0; !d && k < st.items.size(); ++k) {
           const auto& it = obs->copper().items[static_cast<std::size_t>(st.items[k])];
           d = it.kind != best_items[ci][k].kind || it.index != best_items[ci][k].index;
@@ -8428,6 +8435,7 @@ struct Router::Impl {
       for (std::size_t ci = 0; ci < cs.size(); ++ci)
         if (differs[ci] && (!best_items[ci].empty() || (!best_unrouted.empty() && !best_unrouted[ci]))) {
           restore_items(static_cast<int>(ci), best_items[ci]);
+          if (ci < best_conns.size()) cs[ci].c = best_conns[ci];  // issue 72: copper and pairing go back together
           cs[ci].routed = best_unrouted.empty() || !best_unrouted[ci];
           cs[ci].implicit = cs[ci].routed && best_items[ci].empty();
         }
@@ -8554,8 +8562,9 @@ struct Router::Impl {
     for (std::size_t ci = 0; ci < cs.size() && ci < best_items.size(); ++ci) {
       if (best_items[ci].empty()) continue;
       ConnRoute cr;
-      cr.pad_a = cs[ci].c.pad_a;
-      cr.pad_b = cs[ci].c.pad_b;
+      const Connection& bc = ci < best_conns.size() ? best_conns[ci] : cs[ci].c;  // issue 72: the snapshot's pairing, not the live one
+      cr.pad_a = bc.pad_a;
+      cr.pad_b = bc.pad_b;
       for (const auto& o : best_items[ci]) {
         if (o.kind == drc::ItemKind::Via) cr.vias.push_back(b.vias[static_cast<std::size_t>(o.index)]);
         else cr.tracks.push_back(b.tracks[static_cast<std::size_t>(o.index)]);
@@ -8567,10 +8576,11 @@ struct Router::Impl {
     for (std::size_t ci = 0; ci < cs.size(); ++ci) {
       const auto& st = cs[ci];
       if (!best_unrouted[ci]) continue;
-      const auto& pa = b.pads[static_cast<std::size_t>(st.c.pad_a)];
+      const Connection& bc = ci < best_conns.size() ? best_conns[ci] : st.c;  // issue 72: the snapshot's pairing, not the live one
+      const auto& pa = b.pads[static_cast<std::size_t>(bc.pad_a)];
       std::string to = "zone";
-      if (st.c.pad_b >= 0) {
-        const auto& pb = b.pads[static_cast<std::size_t>(st.c.pad_b)];
+      if (bc.pad_b >= 0) {
+        const auto& pb = b.pads[static_cast<std::size_t>(bc.pad_b)];
         to = b.footprints[static_cast<std::size_t>(pb.footprint)].reference + "." + pb.number;
       }
       res.failures.push_back(b.nets[static_cast<std::size_t>(st.c.net)].name + ": " + b.footprints[static_cast<std::size_t>(pa.footprint)].reference + "." +
@@ -8583,10 +8593,10 @@ struct Router::Impl {
       u.reason = failure_reason_code(u.why);
       u.rips = st.rips;
       u.fails = st.fails;
-      u.pad_a = st.c.pad_a;
-      u.pad_b = st.c.pad_b;
+      u.pad_a = bc.pad_a;
+      u.pad_b = bc.pad_b;
       u.pos_a = pa.pos;
-      u.pos_b = st.c.pad_b >= 0 ? b.pads[static_cast<std::size_t>(st.c.pad_b)].pos : pa.pos;
+      u.pos_b = bc.pad_b >= 0 ? b.pads[static_cast<std::size_t>(bc.pad_b)].pos : pa.pos;
       for (const NetId n : best_blockers[ci]) {
         if (u.blockers.size() >= 6) break;
         u.blockers.push_back(b.nets[static_cast<std::size_t>(n)].name);
