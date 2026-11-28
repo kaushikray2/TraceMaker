@@ -3292,6 +3292,10 @@ struct Router::Impl {
   bool blind_ok = false;    // blind/buried vias allowed (board setting, more than two layers)
   bool fields_off = false;
   double via_cost_mult = 1.0;   // the search via-price multiplier: opt.via_search_mult while routing, raised by the clean-up pass
+  double judge_via_nm() const {  // issue 67 slice 3: the clean-up judge via price in nm (RouterOptions::judge_via_mm);
+                                 // negative there means the price the search in progress pays.
+    return (opt.judge_via_mm < 0 ? opt.via_cost_mm * via_cost_mult : opt.judge_via_mm) * 1e6;
+  }
   bool via_retry_on = false;    // the search under way is a via retry (its own nogoods)
   bool bypass_nogoods = false;  // clean-up re-routes are judged on their own  // set when GPU fields cost too much wall-clock time (see search)
   int rip_cap = 0;  // per-connection rip limit (opt.max_rips_per_connection, raised by diversified restarts)
@@ -4069,7 +4073,7 @@ struct Router::Impl {
   }
 
   // Clean-up pass (after routing, while budget remains): re-route each connection that uses vias with vias made
-  // dearer, in strict mode (no crossing), and keep the new route only if it is cheaper by length + 2 mm per via;
+  // dearer, in strict mode (no crossing), and keep the new route only if it is cheaper by length + the judge price per via (opt.judge_via_mm, 2 mm by default);
   // otherwise restore the old copper exactly. Comparable in purpose to Freerouting's optimizer stage.
   void emit_track_add(int index) {
     if (!opt.sink) return;
@@ -6231,7 +6235,7 @@ struct Router::Impl {
   }
 
   // Tidy sweep (doc 16 §12): every routed connection is lifted and searched again with nothing else moving (strict, the usual
-  // costs); the new copper is kept only if length + 2 mm per via went down, else the old copper comes back exactly. A route
+  // costs); the new copper is kept only if length + the judge price per via went down (opt.judge_via_mm, 2 mm by default), else the old copper comes back exactly. A route
   // can only get cheaper, and the room a detour or loop gave up may be what an open connection needs. Longest excess first.
   int tidy_sweep() {
     struct Old { drc::ItemKind kind; int index; };
@@ -6244,7 +6248,7 @@ struct Router::Impl {
         else len += std::hypot(static_cast<double>(b.tracks[static_cast<std::size_t>(it.index)].b.x - b.tracks[static_cast<std::size_t>(it.index)].a.x),
                                static_cast<double>(b.tracks[static_cast<std::size_t>(it.index)].b.y - b.tracks[static_cast<std::size_t>(it.index)].a.y));
       }
-      return len + 2e6 * vias;
+      return len + judge_via_nm() * vias;
     };
     std::vector<std::pair<double, int>> order;  // (-excess over the straight distance, connection)
     for (std::size_t i = 0; i < cs.size(); ++i) {
@@ -6302,7 +6306,7 @@ struct Router::Impl {
           len += std::hypot(static_cast<double>(t.b.x - t.a.x), static_cast<double>(t.b.y - t.a.y));
         }
       }
-      return len + 2e6 * vias;
+      return len + judge_via_nm() * vias;
     };
     std::vector<std::pair<int, int>> order;  // (-vias, connection)
     for (std::size_t i = 0; i < cs.size(); ++i) {
@@ -6358,7 +6362,7 @@ struct Router::Impl {
   // positions stay fixed, so connectivity is unchanged. Returns the number of connections changed.
   // Region rip-up and re-route (large-neighbourhood search) around vias: take the connections with copper within
   // 2.5 mm of a via (at most 8), remove them all, route them again with vias made dearer and other copper as a hard
-  // obstacle, and keep the result only if every one routes and length + 2 mm per via goes down; otherwise restore
+  // obstacle, and keep the result only if every one routes and length + the judge price per via goes down (opt.judge_via_mm, 2 mm by default); otherwise restore
   // the old copper exactly. Unlike single-connection re-routes this can move a neighbour out of the way.
   int lns_vias(int max_attempts) {
     via_cost_mult = 10.0;
@@ -6377,7 +6381,7 @@ struct Router::Impl {
           len += std::hypot(static_cast<double>(t.b.x - t.a.x), static_cast<double>(t.b.y - t.a.y));
         }
       }
-      return len + 2e6 * vias;
+      return len + judge_via_nm() * vias;
     };
     // Via positions at the start, in a fixed order (connection index, then item order): deterministic.
     std::vector<std::pair<int, Point>> targets;
