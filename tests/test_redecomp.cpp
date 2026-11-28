@@ -301,3 +301,25 @@ TEST_CASE("redecompose: emitted pairings stay bound to the snapshot copper", "[r
   CHECK(misbound(l.board, rp) == 0);
   CHECK(errors_no_walls(l.board, l.rules, rp) == 0);
 }
+
+TEST_CASE("redecompose: pad_open recount keeps the escape plan on the live pairings", "[redecomp_fix][escape]") {
+  const auto l = load_problem2();
+  auto o = problem2_options();
+  o.escape_plan = true;
+  o.escape_length_mm = 12;  // corridors long enough to cross the breakout field, so release timing is load-bearing
+  o.escape_persist = true;
+  o.fanout_hold = true;
+  const auto r = route::Router(l.board, l.rules, o).run();
+  REQUIRE(r.redecomp_changed > 0);  // re-pairings changed open degrees mid-run (the VCC capacitor shuffle)
+  REQUIRE(r.escape_corridors > 0);  // corridors were reserved against pad_open
+  CHECK(r.fanout_holds > 0);        // holds were placed against pad_open
+  CHECK(r.escape_reclaimed > 0);    // persist reclaims consulted pad_open after rip-ups
+  CHECK(r.routed == 31);
+  CHECK(errors_no_walls(l.board, l.rules, r) == 0);
+  // The recount is a pure function of the live pairings: the run stays deterministic.
+  const auto r2 = route::Router(l.board, l.rules, o).run();
+  CHECK(r2.routed == r.routed);
+  CHECK(r2.tracks.size() == r.tracks.size());
+  CHECK(r2.vias.size() == r.vias.size());
+  CHECK(r2.expansions == r.expansions);
+}

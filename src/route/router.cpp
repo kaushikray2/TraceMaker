@@ -3918,6 +3918,20 @@ struct Router::Impl {
         ++res.redecomp_changed;
       }
     }
+    // Issue 71: the re-pairings above changed which pads the still-open connections touch, but pad_open
+    // still counts the pairings plan_escape_reservations() made, minus what release_escapes() has
+    // decremented since: a pad that lost a connection would keep its escape corridor for the rest of
+    // the run, and a pad that gained one would see its corridor released while the connection using
+    // it is still open. Recount from the live pairings, with the plan's own definition (the unrouted
+    // connections incident to each pad). esc_released is per-connection and unaffected by re-pairing.
+    if (pad_open.size() == b.pads.size()) {
+      pad_open.assign(b.pads.size(), 0);
+      for (const auto& st : cs) {
+        if (st.routed) continue;
+        for (int pad : {st.c.pad_a, st.c.pad_b})
+          if (pad >= 0) ++pad_open[static_cast<std::size_t>(pad)];
+      }
+    }
     if (res.redecomp_changed != changed_before)
       emit("{\"type\":\"stage\",\"name\":\"redecompose\",\"state\":\"done\",\"detail\":\"round " + std::to_string(res.redecomp_rounds) + ": " + std::to_string(res.redecomp_changed - changed_before) + " connections re-paired\"}");
     if (std::getenv("TM_DEBUG_REDECOMP"))
