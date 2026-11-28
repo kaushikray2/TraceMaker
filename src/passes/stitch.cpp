@@ -193,6 +193,7 @@ StitchResult stitch_vias(const model::Board& board, const model::DesignRules& ru
     ties[net].push_back(p);
     res.vias.push_back(v);
     res.return_path.push_back(return_path);
+    res.pair_via.push_back(0);
     return true;
   };
 
@@ -319,7 +320,7 @@ StitchResult stitch_vias(const model::Board& board, const model::DesignRules& ru
               placed = try_place(plane, p, true, nullptr);
             }
           if (placed) {
-            ++res.pair_stitches;
+            res.pair_via.back() = 1;  // pair origin; pair_stitches is counted from these after the prune
             used[vb_i] = 1;
           }
         }
@@ -374,6 +375,7 @@ StitchResult stitch_vias(const model::Board& board, const model::DesignRules& ru
     const drc::ZoneFills zf2(cm);
     std::vector<model::Via> keep;
     std::vector<std::uint8_t> keep_kind;
+    std::vector<std::uint8_t> keep_pair;
     for (std::size_t i = 0; i < res.vias.size(); ++i) {
       const auto& v = res.vias[i];
       int joined = 0;
@@ -383,7 +385,7 @@ StitchResult stitch_vias(const model::Board& board, const model::DesignRules& ru
         for (const int id : drc::zones_touching(cm, zf2, grid, disk, model::layer_bit(l))) own = own || cm.items[static_cast<std::size_t>(id)].net == v.net;
         joined += own;
       }
-      if (joined >= 2) keep.push_back(v), keep_kind.push_back(res.return_path[i]);
+      if (joined >= 2) keep.push_back(v), keep_kind.push_back(res.return_path[i]), keep_pair.push_back(res.pair_via[i]);
     }
     const bool stable = keep.size() == res.vias.size();
     // A zone of another net in more pieces than before the vias: something was cut. The placement rules should
@@ -403,13 +405,18 @@ StitchResult stitch_vias(const model::Board& board, const model::DesignRules& ru
       res.dropped += static_cast<int>(res.vias.size());
       keep.clear();
       keep_kind.clear();
+      keep_pair.clear();
     } else {
       res.dropped += static_cast<int>(res.vias.size() - keep.size());
     }
     res.vias = std::move(keep);
     res.return_path = std::move(keep_kind);
+    res.pair_via = std::move(keep_pair);
     if (stable || res.discarded) break;
   }
+  // The reported pair count is the pair vias that survived the prune, not the number placed (issue #77).
+  res.pair_stitches = 0;
+  for (const std::uint8_t p : res.pair_via) res.pair_stitches += p;
   if (res.dropped > 0 || res.discarded) {
     // Signal vias whose stitch was withdrawn are no longer stitched.
     std::map<NetId, std::vector<Point>> now = ties_before;

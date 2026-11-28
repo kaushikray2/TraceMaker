@@ -2081,10 +2081,10 @@ RouteJobResult run_route_job(RouteJob job) {
               grid, ret, sr.sites, sr.site_served, sr.site_blocked, sr.dropped, sr.checks, sr.out_of_work ? " (work budget used up)" : "",
               sr.discarded ? "; withdrawn: the refill with the vias cut a fill"
               : !sr.vias.empty() && !kept ? fmt("; discarded: a net has more unconnected items with them (%d in all, %d without)", after, before).c_str() : ""));
-      if (sr.pair_stitches > 0)
+      if (kept && sr.pair_stitches > 0)
         log(fmt("  stitch: %d pair-transition stitch via%s, one per transition, placed symmetrically", sr.pair_stitches, sr.pair_stitches == 1 ? "" : "s"));
       stitch_summary = {{"plane_vias", grid}, {"return_path_vias", ret}, {"sites", sr.sites}, {"sites_already_tied", sr.site_served},
-                        {"sites_blocked", sr.site_blocked}, {"pair_stitch_vias", sr.pair_stitches}, {"dropped", sr.dropped}, {"checks", sr.checks}, {"out_of_work", sr.out_of_work},
+                        {"sites_blocked", sr.site_blocked}, {"pair_stitch_vias", kept ? sr.pair_stitches : 0}, {"dropped", sr.dropped}, {"checks", sr.checks}, {"out_of_work", sr.out_of_work},
                         {"kept", kept}, {"pitch_mm", nm_to_mm(so.pitch)}, {"nets", nets}, {"return_paths", rets}};
       if (kept) {
         for (std::size_t i = 0; i < sr.vias.size(); ++i) {

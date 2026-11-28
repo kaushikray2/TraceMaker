@@ -762,6 +762,34 @@ TEST_CASE("stitch: a pair referencing two planes gets a stitch for each", "[pass
   for (const auto& row : r.returns) CHECK(row.stitched_after == 1);
 }
 
+TEST_CASE("stitch: pair_stitches counts the pair vias in the result", "[passes][stitch]") {
+  // pair_stitches is recounted from the pair-origin flags the second-refill prune carries
+  // (issue #77): it equals the number of pair vias among the vias the pass returns, never a
+  // count placed before a prune or a discard the flags did not survive.
+  const std::string sig = seg(5, 5, 15, 5, 3) + seg(15, 5, 15, 10, 3, 0.2, "B.Cu") +
+                          "  (via (at 15 5) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net 3))\n" +
+                          seg(5, 5.85, 15, 5.85, 2) + seg(15, 5.85, 15, 10.85, 2, 0.2, "B.Cu") +
+                          "  (via (at 15 5.85) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net 2))\n";
+  const auto l = load("paircount", board_text(kGndPin + gnd_zone("F.Cu") + gnd_zone("B.Cu") + sig));
+  passes::StitchOptions o;
+  o.returns = {{3, 1, 2 * mm, "option"}, {2, 1, 2 * mm, "option"}};
+  o.pairs = {{3, 2}};
+  o.pair_transitions = true;
+  const auto r = passes::stitch_vias(l.board, l.rules, o);
+  REQUIRE(r.pair_via.size() == r.vias.size());
+  REQUIRE(r.return_path.size() == r.vias.size());
+  int flagged = 0;
+  for (const std::uint8_t f : r.pair_via) flagged += f;
+  CHECK(flagged == 1);
+  CHECK(r.pair_stitches == flagged);
+  // With pair transitions off the same board is served per via: nothing flagged, nothing counted.
+  o.pair_transitions = false;
+  const auto r2 = passes::stitch_vias(l.board, l.rules, o);
+  REQUIRE(r2.pair_via.size() == r2.vias.size());
+  CHECK(r2.pair_stitches == 0);
+  for (const std::uint8_t f : r2.pair_via) CHECK(f == 0);
+}
+
 TEST_CASE("neck at pads: a wide track is necked to the pads it ends in, inside its own copper", "[passes][widen]") {
   // P's pads are 2 x 2 mm at (5, 10) and (25, 10); a 3 mm track between them is necked to 2 mm for 1.2 mm (half the pad plus 0.2) at each end.
   const auto l = load("neck", board_text(""));
