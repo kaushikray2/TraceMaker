@@ -1920,6 +1920,34 @@ RouteJobResult run_route_job(RouteJob job) {
                             {"acute", orr.acute}, {"checks", orr.checks}, {"kept", kept}};
       if (kept) res.tracks = std::move(straight);
     }
+    if (job.optimize_copper) {  // Phase 4A (issue #67): via-jog collapse and collinear merge. Before widening and stitching
+      // (issue #76): a collapse removes the layer change a return-stitch via would have served, so stitching must see the
+      // copper as this pass leaves it - run after stitch, it stranded the stitch vias of every transition it collapsed,
+      // and the stitch summary described copper that was no longer the board being written.
+      passes::OptimizeOptions oo;
+      oo.soft_zones = opt.soft_zones;
+      oo.work_limit = job.pass_work;
+      auto opt_tracks = res.tracks;
+      auto opt_vias = res.vias;
+      const auto orr = passes::optimize_copper(*route_board, rules, opt_tracks, opt_vias, oo);
+      bool kept = orr.collapsed > 0 || orr.merged > 0;
+      int after = -1;
+      if (kept) {
+        const auto without = judge(res.tracks, res.vias, opt.soft_zones), with = judge(opt_tracks, opt_vias, opt.soft_zones);
+        after = with.at("");
+        kept = no_worse(without, with) && lengths_no_worse(res.tracks, res.vias, opt_tracks, opt_vias);
+      }
+      log(fmt("optimize-copper: %d collinear merges, %d of %d via jogs collapsed (%d refused by the exact check), %ld checks%s%s",
+              orr.merged, orr.collapsed, orr.jogs, orr.no_room, orr.checks, orr.out_of_work ? " (work budget used up)" : "",
+              (orr.collapsed > 0 || orr.merged > 0) && !kept ? "; discarded: a net has more unconnected items with it" : ""));
+      optimize_summary = {{"merged", kept ? orr.merged : 0}, {"jogs", orr.jogs}, {"collapsed", kept ? orr.collapsed : 0},
+                          {"no_room", orr.no_room}, {"checks", orr.checks}, {"out_of_work", orr.out_of_work}, {"kept", kept}};
+      if (kept) {
+        res.tracks = std::move(opt_tracks);
+        res.vias = std::move(opt_vias);
+        if (unconnected_after_refill >= 0) out.unconnected_after_refill = unconnected_after_refill = after;
+      }
+    }
     if (job.widen_power) {
       if (opt.sink) opt.sink->publish(server::stage("widen", "begin", "power track widening"));
       passes::WidenOptions wo;
@@ -2099,25 +2127,6 @@ RouteJobResult run_route_job(RouteJob job) {
         if (unconnected_after_refill >= 0) out.unconnected_after_refill = unconnected_after_refill = after;
       }
       if (opt.sink) opt.sink->publish(server::stage("stitch", "end", fmt("%d vias added", grid + ret)));
-    }
-    if (job.optimize_copper) {  // Phase 4A (issue #67): via-jog collapse and collinear merge on the final copper
-      passes::OptimizeOptions oo;
-      oo.soft_zones = opt.soft_zones;
-      oo.work_limit = job.pass_work;
-      auto opt_tracks = res.tracks;
-      auto opt_vias = res.vias;
-      const auto orr = passes::optimize_copper(*route_board, rules, opt_tracks, opt_vias, oo);
-      bool kept = orr.collapsed > 0 || orr.merged > 0;
-      if (kept) kept = no_worse(judge(res.tracks, res.vias, opt.soft_zones), judge(opt_tracks, opt_vias, opt.soft_zones));
-      log(fmt("optimize-copper: %d collinear merges, %d of %d via jogs collapsed (%d refused by the exact check), %ld checks%s%s",
-              orr.merged, orr.collapsed, orr.jogs, orr.no_room, orr.checks, orr.out_of_work ? " (work budget used up)" : "",
-              (orr.collapsed > 0 || orr.merged > 0) && !kept ? "; discarded: a net has more unconnected items with it" : ""));
-      optimize_summary = {{"merged", kept ? orr.merged : 0}, {"jogs", orr.jogs}, {"collapsed", kept ? orr.collapsed : 0},
-                          {"no_room", orr.no_room}, {"checks", orr.checks}, {"out_of_work", orr.out_of_work}, {"kept", kept}};
-      if (kept) {
-        res.tracks = std::move(opt_tracks);
-        res.vias = std::move(opt_vias);
-      }
     }
   }
   nlohmann::json pour_summary;
