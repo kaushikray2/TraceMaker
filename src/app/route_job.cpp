@@ -1122,7 +1122,7 @@ RouteJobResult run_route_job(RouteJob job) {
   if (job.route_open_only && !input_copper)
     log("route-open-only: the board has no routed copper: this run is a plain route, and the repair stage runs on its result");
   auto& res = out.result;
-  long redecomp_rounds_total = 0, redecomp_changed_total = 0;  // issue 68: stages replace res wholesale; the re-decomposition counters accumulate across them
+  long job_redecomp_rounds = 0, job_redecomp_changed = 0;  // issue 74: every stage's re-decomposition counters, banked as the stage completes, win or lose. The summary's redecomp_* stay the winning run's own (as res.restarts/res.passes do); these are the job totals, reported as job_redecomp_*.
   // The after-route stages below may not undo the router's tuning (D173, issue #60): a stage's copper is kept only if no net is
   // further outside a `length` or `skew` rule with it than without it, measured as the DRC measures the written board.
   const bool length_rules = std::any_of(rules.custom.begin(), rules.custom.end(), [](const model::CustomRule& c) {
@@ -1256,6 +1256,8 @@ RouteJobResult run_route_job(RouteJob job) {
     es_saved_work = first.saved_work;
     stopped_by = first.stopped_by;
     res = std::move(first.res);
+    job_redecomp_rounds += res.redecomp_rounds;  // issue 74: bank the first stage's counters
+    job_redecomp_changed += res.redecomp_changed;
     ran = std::move(first.ran);
     best_index = first.best_index;
     best_name = std::move(first.best_name);
@@ -1330,6 +1332,8 @@ RouteJobResult run_route_job(RouteJob job) {
       const double pass_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - route_t0).count();  // a relax result's own clock is its last round's
       rescue_s += pass_s;
       for (int p = 0; p < route::kWorkPhases; ++p) all_work.phase[static_cast<std::size_t>(p)] += next.work.phase[static_cast<std::size_t>(p)];
+      job_redecomp_rounds += next.res.redecomp_rounds;  // issue 74: bank this pass's counters, kept or not
+      job_redecomp_changed += next.res.redecomp_changed;
       const bool better = route::route_result_better(next.res, res);
       log(fmt("rescue (%s): %d -> %d routed%s", mode, res.routed, next.res.routed, better ? " (the relax result is kept)" : " (no gain: the result before stands)"));
       nlohmann::json stages = nlohmann::json::array();  // relaxed under lowered clearances first, then legalised (doc 05 §41.3)
@@ -1345,8 +1349,6 @@ RouteJobResult run_route_job(RouteJob job) {
       if (better) {
         best_from_rescue = true;
         stopped_by = next.stopped_by;
-        redecomp_rounds_total += res.redecomp_rounds;
-        redecomp_changed_total += res.redecomp_changed;
         res = std::move(next.res);
         ran = std::move(next.ran);
         best_index = next.best_index;
@@ -1458,6 +1460,8 @@ RouteJobResult run_route_job(RouteJob job) {
         es_saved_work += next.saved_work;
       }
       for (int p = 0; p < route::kWorkPhases; ++p) all_work.phase[static_cast<std::size_t>(p)] += next.work.phase[static_cast<std::size_t>(p)];
+      job_redecomp_rounds += next.res.redecomp_rounds;  // issue 74: bank this round's counters, adopted or not
+      job_redecomp_changed += next.res.redecomp_changed;
       const bool adopt = route::route_result_better(next.res, res);
       rj["routed_after"] = next.res.routed;
       rj["unadvised_best_routed"] = next.unadvised_best;
@@ -1470,8 +1474,6 @@ RouteJobResult run_route_job(RouteJob job) {
       previous["routed_before"] = res.routed;
       if (adopt) {
         stopped_by = next.stopped_by;
-        redecomp_rounds_total += res.redecomp_rounds;
-        redecomp_changed_total += res.redecomp_changed;
         res = std::move(next.res);
         ran = std::move(next.ran);
         best_index = next.best_index;
@@ -2408,11 +2410,13 @@ RouteJobResult run_route_job(RouteJob job) {
   for (const auto& [k, v] : {std::pair<const char*, long>{"via_shoves", res.via_shoves}, {"via_shove_trials", res.via_shove_trials}, {"window_escalations", res.window_escalations},
                              {"via_retried", res.via_retried}, {"fanout_holds", res.fanout_holds}, {"fanout_heads", res.fanout_heads}})
     if (v > 0) out.summary[k] = v;
-  res.redecomp_rounds += static_cast<int>(redecomp_rounds_total);
-  res.redecomp_changed += static_cast<int>(redecomp_changed_total);
-  if (res.redecomp_rounds > 0) {  // issue 68: live re-decomposition counters, only when it ran
+  if (res.redecomp_rounds > 0) {  // issue 68: live re-decomposition counters, only when it ran; issue 74: the winning run's own counts
     out.summary["redecomp_rounds"] = res.redecomp_rounds;
     out.summary["redecomp_changed"] = res.redecomp_changed;
+  }
+  if (job_redecomp_rounds > 0) {  // issue 74: the whole job's counters, every stage banked win or lose
+    out.summary["job_redecomp_rounds"] = job_redecomp_rounds;
+    out.summary["job_redecomp_changed"] = job_redecomp_changed;
   }
   if (!refill_summary.is_null()) {
     out.summary["refill"] = refill_summary;

@@ -14,6 +14,7 @@
 #include <nlohmann/json.hpp>
 #include <string>
 
+#include "app/route_job.hpp"
 #include "drc/drc.hpp"
 #include "io/kicad/board_reader.hpp"
 #include "io/kicad/project_reader.hpp"
@@ -358,4 +359,52 @@ TEST_CASE("redecompose: radial supply pairings survive re-decomposition", "[rede
   CHECK(pinpin_routes(l.board, r.conn_routes, "VCC") == 0);
   CHECK(pinpin_routes(l.board, r.final_routes, "VCC") == 0);  // no re-chained pin-to-pin route in the end state
   CHECK(errors_no_walls(l.board, l.rules, r) == 0);
+}
+
+TEST_CASE("route job: redecomp counters are winner-scoped, job totals count every stage", "[redecomp_fix][job]") {
+  // run_route_job reads a board from disk: the issue-72 fixture, kept on disk this time.
+  const auto files = io::srj_to_kicad(io::read_srj(problem2()));
+  const fs::path dir = fs::temp_directory_path() / ("tm_redecomp_job_test_" + std::to_string(::getpid()));
+  fs::create_directories(dir);
+  const fs::path pcb = dir / "b.kicad_pcb", outp = dir / "out.kicad_pcb";
+  std::ofstream(pcb) << files.pcb;
+  std::ofstream(dir / "b.kicad_pro") << files.pro;
+  if (!files.dru.empty()) std::ofstream(dir / "b.kicad_dru") << files.dru;
+  auto run_job = [&](bool rescue, const std::string& mode) {
+    app::RouteJob job;
+    job.in = pcb.string();
+    job.out = outp.string();
+    job.opt = problem2_options();
+    job.variants = 1;
+    job.threads = 1;
+    job.rescue = rescue;
+    job.rescue_mode = mode;
+    return app::run_route_job(job);
+  };
+  const auto plain = run_job(false, "both");
+  const int r1 = plain.summary.value("redecomp_rounds", 0);
+  const int c1 = plain.summary.value("redecomp_changed", 0);
+  REQUIRE(r1 > 0);  // the first (and here only) stage re-decomposed
+  CHECK(plain.result.redecomp_rounds == r1);                 // the summary reports the winning run's own counters
+  CHECK(plain.summary.value("job_redecomp_rounds", 0) == r1);  // one stage: the job total is that stage's
+  CHECK(plain.summary.value("job_redecomp_changed", 0) == c1);
+  // The sealed BLK connection never routes, but a rescue pass still wins the job below: it re-routes
+  // the negotiated board under relax and is judged better at the same routed count. The winning pass
+  // itself ran no re-decomposition -- its searches start from a board the plain run already
+  // negotiated -- so a winner-scoped summary reports no redecomp_rounds for it, while the job total
+  // still counts the first stage's rounds. (The pre-fix fold reported this winner as r1 rounds: it
+  // banked the discarded first stage into the totals at the adoption and folded them back into the
+  // winner -- and symmetrically dropped a discarded stage's counters entirely when no stage won.)
+  const auto warm = run_job(true, "warm");
+  const auto both = run_job(true, "both");
+  CHECK(both.result.routed == 31);
+  REQUIRE(both.summary.contains("rescue"));
+  CHECK(both.summary["rescue"].value("adopted", false));
+  CHECK(both.result.redecomp_rounds == 0);
+  CHECK(both.summary.value("redecomp_rounds", 0) == both.result.redecomp_rounds);  // the winner's own, not a fold
+  CHECK(warm.summary.value("redecomp_rounds", 0) == warm.result.redecomp_rounds);
+  CHECK(both.summary.value("job_redecomp_rounds", 0) == r1);  // the job's rounds all happened in its first stage
+  CHECK(warm.summary.value("job_redecomp_rounds", 0) == r1);
+  CHECK(both.summary.value("job_redecomp_changed", 0) == c1);
+  fs::remove_all(dir);
 }
