@@ -681,6 +681,87 @@ TEST_CASE("stitch: a pair transition with no joint site falls back per via", "[p
   CHECK(r.returns[1].stitched_after == 0);
 }
 
+TEST_CASE("stitch: pair halves on different layer spans are not paired", "[passes][stitch]") {
+  // Four layers, GND on the outer two. The net-3 half changes F.Cu -> In1.Cu (a blind via), the
+  // net-2 half F.Cu -> B.Cu: two different transitions that happen to sit side by side. They must
+  // not be stitched as one transition (issue #78); each half is served on its own, as with pair
+  // transitions off. Two blind halves on the SAME span pair and stitch as one, as before.
+  const std::string mixed = seg(5, 5, 15, 5, 3) + seg(15, 5, 15, 10, 3, 0.2, "In1.Cu") +
+                            "  (via (at 15 5) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"In1.Cu\") (net 3))\n" +
+                            seg(5, 5.85, 15, 5.85, 2) + seg(15, 5.85, 15, 10.85, 2, 0.2, "B.Cu") +
+                            "  (via (at 15 5.85) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net 2))\n";
+  const auto l = load("pairspan", board_text(kGndPin + gnd_zone("F.Cu") + gnd_zone("B.Cu") + mixed, 4));
+  passes::StitchOptions o;
+  o.returns = {{3, 1, 2 * mm, "option"}, {2, 1, 2 * mm, "option"}};
+  o.pairs = {{3, 2}};
+  o.pair_transitions = true;
+  const auto r = passes::stitch_vias(l.board, l.rules, o);
+  CHECK(r.pair_stitches == 0);
+  REQUIRE(r.returns.size() == 2);
+  CHECK(r.returns[0].stitched_after == 1);  // served per via instead
+  CHECK(r.returns[1].stitched_after == 1);
+  const std::string blind = seg(5, 5, 15, 5, 3) + seg(15, 5, 15, 10, 3, 0.2, "In1.Cu") +
+                            "  (via (at 15 5) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"In1.Cu\") (net 3))\n" +
+                            seg(5, 5.85, 15, 5.85, 2) + seg(15, 5.85, 15, 10.85, 2, 0.2, "In1.Cu") +
+                            "  (via (at 15 5.85) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"In1.Cu\") (net 2))\n";
+  const auto b = load("pairblind", board_text(kGndPin + gnd_zone("F.Cu") + gnd_zone("In1.Cu") + blind, 4));
+  const auto rb = passes::stitch_vias(b.board, b.rules, o);
+  CHECK(rb.pair_stitches == 1);
+  REQUIRE(rb.vias.size() == 1);
+  CHECK(rb.vias[0].net == 1);
+}
+
+TEST_CASE("stitch: a pair referencing two planes gets a stitch for each", "[passes][stitch]") {
+  // Four layers: GND (net 1) on the outer layers, VCC (net 4) on the inner two. Both halves of
+  // the pair ask for return stitching to GND and to VCC (as --si-rules can ask): one pair stitch
+  // per shared plane, not only the first one named (issue #78).
+  const std::string head = R"((kicad_pcb (version 20240108) (generator "pcbnew")
+  (general (thickness 1.6))
+  (layers (0 "F.Cu" signal) (1 "In1.Cu" signal) (2 "In2.Cu" signal) (31 "B.Cu" signal) (44 "Edge.Cuts" user))
+  (setup (pad_to_mask_clearance 0))
+  (net 0 "") (net 1 "GND") (net 2 "P") (net 3 "S") (net 4 "VCC")
+  (footprint "T:P" (layer "F.Cu") (at 5 10) (property "Reference" "R1")
+    (pad "1" smd rect (at 0 0) (size 2 2) (layers "F.Cu") (net 2 "P")))
+  (footprint "T:P" (layer "F.Cu") (at 25 10) (property "Reference" "R2")
+    (pad "1" smd rect (at 0 0) (size 2 2) (layers "F.Cu") (net 2 "P")))
+  (gr_rect (start 0 0) (end 30 20) (stroke (width 0.1) (type default)) (fill none) (layer "Edge.Cuts"))
+)";
+  const std::string vcc_pin = R"(  (footprint "T:H" (layer "F.Cu") (at 27 17) (property "Reference" "J3")
+    (pad "1" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers "*.Cu") (net 4 "VCC")))
+)";
+  auto vcc_zone = [](const std::string& layer) {
+    return "  (zone (net 4) (net_name \"VCC\") (layer \"" + layer + "\") (uuid \"zv" + layer +
+           "\") (hatch edge 0.5) (connect_pads yes (clearance 0.2))\n"
+           "    (min_thickness 0.25) (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5))\n"
+           "    (polygon (pts (xy 1 1) (xy 29 1) (xy 29 19) (xy 1 19))))\n";
+  };
+  const std::string sig = seg(5, 5, 15, 5, 3) + seg(15, 5, 15, 10, 3, 0.2, "B.Cu") +
+                          "  (via (at 15 5) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net 3))\n" +
+                          seg(5, 5.85, 15, 5.85, 2) + seg(15, 5.85, 15, 10.85, 2, 0.2, "B.Cu") +
+                          "  (via (at 15 5.85) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net 2))\n";
+  const auto l = load("pair2plane", head + kGndPin + vcc_pin + gnd_zone("F.Cu") + gnd_zone("B.Cu") + vcc_zone("In1.Cu") + vcc_zone("In2.Cu") + sig + ")\n");
+  passes::StitchOptions o;
+  o.returns = {{3, 1, 5 * mm / 2, "option"}, {2, 1, 5 * mm / 2, "option"}, {3, 4, 5 * mm / 2, "option"}, {2, 4, 5 * mm / 2, "option"}};
+  o.pairs = {{3, 2}};
+  o.pair_transitions = true;
+  const auto r = passes::stitch_vias(l.board, l.rules, o);
+  CHECK(r.pair_stitches == 2);
+  REQUIRE(r.vias.size() == 2);
+  int gnd = 0, vcc = 0;
+  for (const auto& v : r.vias) {
+    if (v.net == 1) ++gnd;
+    if (v.net == 4) ++vcc;
+    for (const Point c : {pt(15, 5), pt(15, 5.85)}) {
+      const Coord dx = v.pos.x - c.x, dy = v.pos.y - c.y;
+      CHECK(dx * dx + dy * dy <= 25 * mm * mm / 4);  // within the distance of both halves
+    }
+  }
+  CHECK(gnd == 1);
+  CHECK(vcc == 1);
+  REQUIRE(r.returns.size() == 4);
+  for (const auto& row : r.returns) CHECK(row.stitched_after == 1);
+}
+
 TEST_CASE("neck at pads: a wide track is necked to the pads it ends in, inside its own copper", "[passes][widen]") {
   // P's pads are 2 x 2 mm at (5, 10) and (25, 10); a 3 mm track between them is necked to 2 mm for 1.2 mm (half the pad plus 0.2) at each end.
   const auto l = load("neck", board_text(""));
