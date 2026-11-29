@@ -240,6 +240,42 @@ Loaded load_problem2(bool blk = true) {
   return l;
 }
 
+// Issue 72 (audit 2): problem2 plus a third VCC capacitor, cap3 at (1.0, 3.9), sealed in a wall
+// ring like BLK pad, so its connection is open in every snapshot. cap3 two nearest VCC balls
+// are 2.31 mm (ball 23) and 2.51 mm (ball 22) away -- inside the history cap of the
+// re-decomposition edge price, so which ball the open connection names is decided by congestion,
+// not geometry alone. cap2 cheapest tree edge also runs through cap3, so the net has two open
+// connections in every best state.
+std::string problem5() {
+  json p = json::parse(problem2());
+  auto wall = [&](const std::string& id, double x, double y, double w, double h) {
+    p["obstacles"].push_back({{"type", "rect"}, {"layers", {"top", "bottom"}}, {"center", {{"x", x}, {"y", y}}}, {"width", w}, {"height", h},
+                              {"obstacleId", id}, {"componentId", "WALL"}});
+  };
+  p["obstacles"].push_back({{"type", "rect"}, {"layers", {"top"}}, {"center", {{"x", 1.0}, {"y", 3.9}}}, {"width", 0.8}, {"height", 0.8},
+                            {"connectedTo", {"cap3"}}, {"obstacleId", "pad_cap3"}, {"componentId", "C3"}});
+  wall("cring1", 0.25, 3.9, 0.35, 1.9);
+  wall("cring2", 1.75, 3.9, 0.35, 1.9);
+  wall("cring3", 1.0, 3.15, 1.85, 0.35);
+  wall("cring4", 1.0, 4.65, 1.85, 0.35);
+  for (auto& c : p["connections"])
+    if (c.value("__netConnectionName", "") == "VCC") c["pointsToConnect"].push_back({{"x", 1.0}, {"y", 3.9}, {"layer", "top"}, {"pointId", "cap3"}});
+  return p.dump();
+}
+
+Loaded load_problem5() {
+  const auto files = io::srj_to_kicad(io::read_srj(problem5()));
+  const fs::path dir = fs::temp_directory_path() / ("tm_redecomp5_test_" + std::to_string(::getpid()));
+  fs::create_directories(dir);
+  const fs::path pcb = dir / "b.kicad_pcb";
+  std::ofstream(pcb) << files.pcb;
+  std::ofstream(dir / "b.kicad_pro") << files.pro;
+  if (!files.dru.empty()) std::ofstream(dir / "b.kicad_dru") << files.dru;
+  Loaded l{io::read_board_file(pcb.string()).board, io::read_design_rules(pcb.string())};
+  fs::remove_all(dir);
+  return l;
+}
+
 // Issue 72's desync, counted: an emitted route whose stamped pairing is not an endpoint pair of its
 // own copper (a search anchors at pad_a, so the copper always touches pad_a; a pairing re-written
 // after the snapshot leaves the copper ending at some other pad than the stamped pad_b).
@@ -407,4 +443,57 @@ TEST_CASE("route job: redecomp counters are winner-scoped, job totals count ever
   CHECK(warm.summary.value("job_redecomp_rounds", 0) == r1);
   CHECK(both.summary.value("job_redecomp_changed", 0) == c1);
   fs::remove_all(dir);
+}
+
+#include <map>
+#include <set>
+
+TEST_CASE("redecompose: the end-game restore returns the snapshot connection set whole", "[redecomp_fix][redecomp]") {
+  // Issue 72 (audit 2): restore_best() restored a connection snapshot pairing only when it also
+  // restored copper for it, so a connection that was OPEN in the best snapshot kept whatever
+  // pairing redecompose had last given it. If that pairing names a pair the restored copper
+  // already joins, the end-game joined() check counts the connection routed and the pad its
+  // snapshot pairing named appears in no connection at all. This drives restore_best itself --
+  // through the end-game gate (endgame_frac > 0), NOT polish (polish_fraction stays 0: polish
+  // restores pairings unconditionally and masks the defect) -- on problem5, whose best snapshot
+  // holds two open multi-pin connections (the sealed cap3 tree), with re-pairings live at
+  // restore time (redecomp_changed == 3 on this fixture; the audit-2 lane verified by
+  // instrumentation that the restore fires here with the live state away from the best and
+  // pairings differing). The assertion is the invariant the fix restores: the emitted
+  // connection set is exactly the snapshot -- the same pairs a no-endgame run emits from the
+  // same snapshot -- every pad of the net still named, no pair named twice.
+  const auto l = load_problem5();
+  int vcc = -1;
+  for (std::size_t i = 0; i < l.board.nets.size(); ++i)
+    if (l.board.nets[i].name == "VCC") vcc = static_cast<int>(i);
+  REQUIRE(vcc >= 0);
+  auto pairset = [&](const route::RouteResult& r) {
+    std::map<std::pair<int, int>, int> pairs;
+    auto add = [&](int a, int b) {
+      if (a > b) std::swap(a, b);
+      pairs[{a, b}]++;
+    };
+    for (const auto& cr : r.conn_routes)
+      if (cr.pad_a >= 0 && l.board.pads[static_cast<std::size_t>(cr.pad_a)].net == vcc) add(cr.pad_a, cr.pad_b);
+    for (const auto& u : r.unrouted)
+      if (u.pad_a >= 0 && l.board.pads[static_cast<std::size_t>(u.pad_a)].net == vcc) add(u.pad_a, u.pad_b);
+    return pairs;
+  };
+  auto oc = problem2_options();
+  oc.endgame_frac = 0;
+  const auto rc = route::Router(l.board, l.rules, oc).run();
+  auto o = problem2_options();
+  o.endgame_frac = 0.25;
+  const auto r = route::Router(l.board, l.rules, o).run();
+  REQUIRE(r.routed == rc.routed);
+  REQUIRE(r.redecomp_changed > 0);  // re-pairings happened, so the restore had pairings to return
+  CHECK(pairset(r) == pairset(rc));
+  std::set<int> named;
+  for (const auto& [pr, n] : pairset(r)) {
+    CHECK(n == 1);  // no pair duplicated
+    named.insert(pr.first);
+    named.insert(pr.second);
+  }
+  for (std::size_t i = 0; i < l.board.pads.size(); ++i)
+    if (l.board.pads[i].net == vcc) CHECK(named.count(static_cast<int>(i)) == 1);  // no pad vanished
 }

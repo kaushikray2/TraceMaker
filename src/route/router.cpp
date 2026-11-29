@@ -3955,6 +3955,19 @@ struct Router::Impl {
     return true;
   }
 
+  // Recount pad_open from the live pairings, with the plan definition (the unrouted connections
+  // incident to each pad). Shared by redecompose() and restore_best(): both rewrite pairings
+  // wholesale, and pad_open has to count the pairings as they now stand.
+  void recount_pad_open() {
+    if (pad_open.size() != b.pads.size()) return;
+    pad_open.assign(b.pads.size(), 0);
+    for (const auto& st : cs) {
+      if (st.routed) continue;
+      for (int pad : {st.c.pad_a, st.c.pad_b})
+        if (pad >= 0) ++pad_open[static_cast<std::size_t>(pad)];
+    }
+  }
+
   // Pad-to-plane fallback (D155, --plane-informed): a pad that cannot reach its plane joins the nearest pad of its net within
   // plane_fallback_mm on the plane's side of the net's plan, and the connection becomes that pad-to-pad connection. On the PoE switch
   // copy two GND pads failed into the plane (the fill does not reach them; the search used its whole cap) while each routes to a
@@ -8469,10 +8482,23 @@ struct Router::Impl {
         }
         differs[ci] = d;
       }
+      bool pairing_changed = false;
       for (std::size_t ci = 0; ci < cs.size(); ++ci)
         if (differs[ci]) {
           lift_items(static_cast<int>(ci));
           cs[ci].routed = cs[ci].implicit = cs[ci].coupled = cs[ci].bus_lane = cs[ci].bundle_lane = false;
+          // Issue 72 (audit 2): the pairing goes back for EVERY differing connection, not only
+          // the ones the loop below restores copper for. That loop skips a connection that was
+          // open in the best state (no copper to restore, marked unrouted there), so such a
+          // connection re-paired by redecompose since the snapshot kept its live pairing: it
+          // could name a pair the restored copper already joins, the end-game joined() check
+          // would count it routed, and the pad its snapshot pairing named would vanish from
+          // the connection set. polish() restores pairings unconditionally; mirror it here.
+          if (ci < best_conns.size() && (cs[ci].c.pad_a != best_conns[ci].pad_a || cs[ci].c.pad_b != best_conns[ci].pad_b ||
+                                         cs[ci].c.zone_b != best_conns[ci].zone_b)) {
+            cs[ci].c = best_conns[ci];
+            pairing_changed = true;
+          }
         }
       for (std::size_t ci = 0; ci < cs.size(); ++ci)
         if (differs[ci] && (!best_items[ci].empty() || (!best_unrouted.empty() && !best_unrouted[ci]))) {
@@ -8483,6 +8509,9 @@ struct Router::Impl {
         }
       res.routed = 0;
       for (const auto& st : cs) res.routed += st.routed ? 1 : 0;
+      // A pairing that went back changes which pads the still-open connections touch: recount
+      // pad_open, as redecompose does after its own re-pairings (issue 72).
+      if (pairing_changed) recount_pad_open();
     };
     // End-game retry (D155, doc 05 §63): when the main loop is over, every connection still open that is not proved dead is
     // tried once more, strictly, on the board as it now stands, and then (with --rescue) rescued. On the failing PCBench
