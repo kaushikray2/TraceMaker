@@ -22,6 +22,13 @@
 
 namespace tmk::app {
 
+// --judge-via-mm (issue 83): the value is exactly -1 (the clean-up judges at the price its own
+// search paid) or a non-negative price up to 1000 mm. Any other negative silently selected the
+// aligned price in judge_via_nm(), while both surfaces validated a plain -1..1000 range. The
+// CLI flag and the batch manifest key validate through this one predicate so the two cannot
+// drift apart again.
+inline bool judge_via_mm_valid(double v) { return v == -1.0 || (v >= 0.0 && v <= 1000.0); }
+
 // route-batch (issue #22): route every board of a JSON manifest in this process, through
 // one global thread pool bounded by one thread cap for the whole batch. The manifest:
 //

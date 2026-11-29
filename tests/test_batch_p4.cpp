@@ -349,3 +349,28 @@ TEST_CASE("batch: judge-via-mm in a manifest drives the clean-up judge", "[batch
   CHECK(read_all(dir / "wall_aligned_out.kicad_pcb") != read_all(dir / "wall_def_out.kicad_pcb"));
   fs::remove_all(dir);
 }
+
+TEST_CASE("batch: judge-via-mm rejects fractional negatives (issue 83)", "[batch_p4]") {
+  // -0.5 passed the old -1..1000 range on both surfaces and silently selected the aligned
+  // judge (judge_via_nm treats any negative as aligned). Both surfaces now validate through
+  // judge_via_mm_valid: exactly -1, or a number in [0, 1000]. (-1 and 2 in a manifest are
+  // covered by the cases above; the CLI flag checks the same predicate.)
+  CHECK(tmk::app::judge_via_mm_valid(-1.0));
+  CHECK(tmk::app::judge_via_mm_valid(0.0));
+  CHECK(tmk::app::judge_via_mm_valid(2.0));
+  CHECK(tmk::app::judge_via_mm_valid(1000.0));
+  CHECK(!tmk::app::judge_via_mm_valid(-0.5));
+  CHECK(!tmk::app::judge_via_mm_valid(-1.5));
+  CHECK(!tmk::app::judge_via_mm_valid(1000.5));
+  const fs::path dir = fs::temp_directory_path() / ("tm_batch_p4_judge83_" + std::to_string(::getpid()));
+  fs::remove_all(dir);
+  const fs::path pcb = write_problem2(dir);
+  const json good = {{"variants", 1}, {"work", 2000000}, {"judge_via_mm", 0}};
+  const json bad = {{"variants", 1}, {"work", 2000000}, {"judge_via_mm", -0.5}};
+  const auto r = run_manifest(dir, json::array({job(pcb, dir, "good", good), job(pcb, dir, "bad", bad)}), {"good", "bad"});
+  CHECK(r.rc == 1);  // only the -0.5 job failed; the 0 job still ran
+  REQUIRE(r.job_jsons.size() == 2);
+  CHECK(!r.job_jsons[0].contains("error"));
+  CHECK(r.job_jsons[1].value("error", std::string()).find("judge_via_mm") != std::string::npos);
+  fs::remove_all(dir);
+}

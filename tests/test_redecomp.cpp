@@ -240,6 +240,42 @@ Loaded load_problem2(bool blk = true) {
   return l;
 }
 
+// Issue 72 (audit 2): problem2 plus a third VCC capacitor, cap3 at (1.0, 3.9), sealed in a wall
+// ring like BLK pad, so its connection is open in every snapshot. cap3 two nearest VCC balls
+// are 2.31 mm (ball 23) and 2.51 mm (ball 22) away -- inside the history cap of the
+// re-decomposition edge price, so which ball the open connection names is decided by congestion,
+// not geometry alone. cap2 cheapest tree edge also runs through cap3, so the net has two open
+// connections in every best state.
+std::string problem5() {
+  json p = json::parse(problem2());
+  auto wall = [&](const std::string& id, double x, double y, double w, double h) {
+    p["obstacles"].push_back({{"type", "rect"}, {"layers", {"top", "bottom"}}, {"center", {{"x", x}, {"y", y}}}, {"width", w}, {"height", h},
+                              {"obstacleId", id}, {"componentId", "WALL"}});
+  };
+  p["obstacles"].push_back({{"type", "rect"}, {"layers", {"top"}}, {"center", {{"x", 1.0}, {"y", 3.9}}}, {"width", 0.8}, {"height", 0.8},
+                            {"connectedTo", {"cap3"}}, {"obstacleId", "pad_cap3"}, {"componentId", "C3"}});
+  wall("cring1", 0.25, 3.9, 0.35, 1.9);
+  wall("cring2", 1.75, 3.9, 0.35, 1.9);
+  wall("cring3", 1.0, 3.15, 1.85, 0.35);
+  wall("cring4", 1.0, 4.65, 1.85, 0.35);
+  for (auto& c : p["connections"])
+    if (c.value("__netConnectionName", "") == "VCC") c["pointsToConnect"].push_back({{"x", 1.0}, {"y", 3.9}, {"layer", "top"}, {"pointId", "cap3"}});
+  return p.dump();
+}
+
+Loaded load_problem5() {
+  const auto files = io::srj_to_kicad(io::read_srj(problem5()));
+  const fs::path dir = fs::temp_directory_path() / ("tm_redecomp5_test_" + std::to_string(::getpid()));
+  fs::create_directories(dir);
+  const fs::path pcb = dir / "b.kicad_pcb";
+  std::ofstream(pcb) << files.pcb;
+  std::ofstream(dir / "b.kicad_pro") << files.pro;
+  if (!files.dru.empty()) std::ofstream(dir / "b.kicad_dru") << files.dru;
+  Loaded l{io::read_board_file(pcb.string()).board, io::read_design_rules(pcb.string())};
+  fs::remove_all(dir);
+  return l;
+}
+
 // Issue 72's desync, counted: an emitted route whose stamped pairing is not an endpoint pair of its
 // own copper (a search anchors at pad_a, so the copper always touches pad_a; a pairing re-written
 // after the snapshot leaves the copper ending at some other pad than the stamped pad_b).
@@ -407,4 +443,132 @@ TEST_CASE("route job: redecomp counters are winner-scoped, job totals count ever
   CHECK(warm.summary.value("job_redecomp_rounds", 0) == r1);
   CHECK(both.summary.value("job_redecomp_changed", 0) == c1);
   fs::remove_all(dir);
+}
+
+#include <map>
+#include <set>
+
+TEST_CASE("redecompose: the end-game restore returns the snapshot connection set whole", "[redecomp_fix][redecomp]") {
+  // Issue 72 (audit 2): restore_best() restored a connection snapshot pairing only when it also
+  // restored copper for it, so a connection that was OPEN in the best snapshot kept whatever
+  // pairing redecompose had last given it. If that pairing names a pair the restored copper
+  // already joins, the end-game joined() check counts the connection routed and the pad its
+  // snapshot pairing named appears in no connection at all. This drives restore_best itself --
+  // through the end-game gate (endgame_frac > 0), NOT polish (polish_fraction stays 0: polish
+  // restores pairings unconditionally and masks the defect) -- on problem5, whose best snapshot
+  // holds two open multi-pin connections (the sealed cap3 tree), with re-pairings live at
+  // restore time (redecomp_changed == 3 on this fixture; the audit-2 lane verified by
+  // instrumentation that the restore fires here with the live state away from the best and
+  // pairings differing). The assertion is the invariant the fix restores: the emitted
+  // connection set is exactly the snapshot -- the same pairs a no-endgame run emits from the
+  // same snapshot -- every pad of the net still named, no pair named twice.
+  const auto l = load_problem5();
+  int vcc = -1;
+  for (std::size_t i = 0; i < l.board.nets.size(); ++i)
+    if (l.board.nets[i].name == "VCC") vcc = static_cast<int>(i);
+  REQUIRE(vcc >= 0);
+  auto pairset = [&](const route::RouteResult& r) {
+    std::map<std::pair<int, int>, int> pairs;
+    auto add = [&](int a, int b) {
+      if (a > b) std::swap(a, b);
+      pairs[{a, b}]++;
+    };
+    for (const auto& cr : r.conn_routes)
+      if (cr.pad_a >= 0 && l.board.pads[static_cast<std::size_t>(cr.pad_a)].net == vcc) add(cr.pad_a, cr.pad_b);
+    for (const auto& u : r.unrouted)
+      if (u.pad_a >= 0 && l.board.pads[static_cast<std::size_t>(u.pad_a)].net == vcc) add(u.pad_a, u.pad_b);
+    return pairs;
+  };
+  auto oc = problem2_options();
+  oc.endgame_frac = 0;
+  const auto rc = route::Router(l.board, l.rules, oc).run();
+  auto o = problem2_options();
+  o.endgame_frac = 0.25;
+  const auto r = route::Router(l.board, l.rules, o).run();
+  REQUIRE(r.routed == rc.routed);
+  REQUIRE(r.redecomp_changed > 0);  // re-pairings happened, so the restore had pairings to return
+  CHECK(pairset(r) == pairset(rc));
+  std::set<int> named;
+  for (const auto& [pr, n] : pairset(r)) {
+    CHECK(n == 1);  // no pair duplicated
+    named.insert(pr.first);
+    named.insert(pr.second);
+  }
+  for (std::size_t i = 0; i < l.board.pads.size(); ++i)
+    if (l.board.pads[i].net == vcc) CHECK(named.count(static_cast<int>(i)) == 1);  // no pad vanished
+}
+
+#include <array>
+
+namespace {
+
+// A sink that keeps the stream in memory (the viewer-events tests replay a recorded file; this
+// replays the same bookkeeping over the captured messages).
+struct CaptureSink : events::Sink {
+  std::vector<std::string> msgs;
+  void publish(std::string j) override { msgs.push_back(std::move(j)); }
+  bool wants_transient() const override { return false; }
+};
+
+struct ReplayScene {
+  std::map<long long, std::array<long long, 5>> tracks;  // id -> {ax, ay, bx, by, layer}
+  std::map<long long, std::array<long long, 2>> vias;    // id -> {x, y}
+};
+
+ReplayScene replay_stream(const std::vector<std::string>& msgs) {
+  ReplayScene s;
+  for (const auto& m : msgs) {
+    const auto j = json::parse(m, nullptr, false);
+    if (!j.is_object() || !j.contains("type")) continue;
+    const std::string t = j["type"].get<std::string>();
+    if (t == "track_add") {
+      const auto& tr = j["track"];
+      s.tracks[tr["id"].get<long long>()] = {tr["a"][0].get<long long>(), tr["a"][1].get<long long>(), tr["b"][0].get<long long>(), tr["b"][1].get<long long>(), tr["layer"].get<long long>()};
+    } else if (t == "via_add") {
+      const auto& v = j["via"];
+      s.vias[v["id"].get<long long>()] = {v["p"][0].get<long long>(), v["p"][1].get<long long>()};
+    } else if (t == "track_remove") {
+      s.tracks.erase(j["id"].get<long long>());
+    } else if (t == "via_remove") {
+      s.vias.erase(j["id"].get<long long>());
+    }
+  }
+  return s;
+}
+
+}  // namespace
+
+TEST_CASE("viewer events: a streamed run that ends unrestored still lands scene == result", "[redecomp_fix][viewer_events]") {
+  // Issue 82 (audit 2): in the default configuration (no end-game, no polish, no tuning rules)
+  // restore_best never runs, so a streamed run that ends away from its best state returned the
+  // best copper and ids while the viewer scene held the final restart copper -- every one of
+  // the 191 result tracks was absent or mismatched in the scene on this fixture before the fix
+  // (186 scene tracks against 191 result tracks, 36 scene vias against 31). The run now puts
+  // the best state back on the board before emitting, so the stream re-syncs the scene to the
+  // result. The assertions replay the stream through the viewer bookkeeping, as the
+  // viewer-events tests do, and require the scene to be exactly the result.
+  const auto l = load_problem2();
+  auto o = problem2_options();  // default tail: endgame_frac 0, polish_fraction 0, no rules
+  CaptureSink sink;
+  o.sink = &sink;
+  const auto r = route::Router(l.board, l.rules, o).run();
+  REQUIRE(r.routed == 31);  // the best state, returned as before
+  REQUIRE(r.routed < r.connections);  // the run ends incomplete (BLK never routes)
+  REQUIRE(r.track_ids.size() == r.tracks.size());
+  REQUIRE(r.via_ids.size() == r.vias.size());
+  const auto scene = replay_stream(sink.msgs);
+  CHECK(scene.tracks.size() == r.tracks.size());
+  CHECK(scene.vias.size() == r.vias.size());
+  for (std::size_t i = 0; i < r.tracks.size(); ++i) {
+    const auto it = scene.tracks.find(r.track_ids[i]);
+    REQUIRE(it != scene.tracks.end());
+    const auto& t = r.tracks[i];
+    CHECK(it->second == std::array<long long, 5>{t.a.x, t.a.y, t.b.x, t.b.y, t.layer});
+  }
+  for (std::size_t i = 0; i < r.vias.size(); ++i) {
+    const auto it = scene.vias.find(r.via_ids[i]);
+    REQUIRE(it != scene.vias.end());
+    const auto& v = r.vias[i];
+    CHECK(it->second == std::array<long long, 2>{v.pos.x, v.pos.y});
+  }
 }
