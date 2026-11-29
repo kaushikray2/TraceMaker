@@ -374,3 +374,45 @@ TEST_CASE("batch: judge-via-mm rejects fractional negatives (issue 83)", "[batch
   CHECK(r.job_jsons[1].value("error", std::string()).find("judge_via_mm") != std::string::npos);
   fs::remove_all(dir);
 }
+
+TEST_CASE("batch: cleanup-work in a manifest drives the clean-up allowance; a negative value fails only its board", "[batch_p4]") {
+  // Issue 85: cleanup_work (issue 81) had no batch key - the #80 and #81 branches
+  // developed in parallel off the same base, so a manifest naming it failed as an
+  // unknown option. The key now mirrors the CLI flag through apply_option.
+  const fs::path dir = fs::temp_directory_path() / ("tm_batch_p4_cleanup_" + std::to_string(::getpid()));
+  fs::remove_all(dir);
+  const fs::path pcb = write_problem2(dir);
+  // Calibrated on this fixture (seeded, measured): at a 4M work budget the winning
+  // stage spends its budget routing, so without an allowance the job's clean-up runs
+  // zero searches; cleanup_work = 4M admits 69 searches and the returned board drops
+  // 31 -> 27 vias at the same 31/32 completion.
+  const json base = {{"variants", 1}, {"work", 4000000}};
+  json allowed = base;
+  allowed["cleanup_work"] = 4000000;
+  json explicit_zero = base;
+  explicit_zero["cleanup_work"] = 0;
+  json bad = base;
+  bad["cleanup_work"] = -1;
+  const auto r = run_manifest(dir,
+                              json::array({job(pcb, dir, "omit", base), job(pcb, dir, "allowed", allowed),
+                                           job(pcb, dir, "zero", explicit_zero), job(pcb, dir, "bad", bad)}),
+                              {"omit", "allowed", "zero", "bad"});
+  CHECK(r.rc == 1);  // only the negative-value job failed; the other three still ran
+  REQUIRE(r.job_jsons.size() == 4);
+  const auto cleanup_searches = [](const json& j) { return j["work"]["cleanup"].value("searches", 0L); };
+  const auto& omit = r.job_jsons[0];
+  CHECK(!omit.contains("error"));  // omission parses, as before
+  CHECK(omit.value("routed", 0) == 31);
+  CHECK(cleanup_searches(omit) == 0);
+  const auto& with = r.job_jsons[1];
+  CHECK(!with.contains("error"));  // the key is accepted (unknown option before the fix)
+  CHECK(with.value("routed", 0) == omit.value("routed", 0));
+  CHECK(cleanup_searches(with) > 0);  // and it lands: the allowance drives the job's clean-up
+  CHECK(with.value("vias", 0) < omit.value("vias", 0));
+  const auto& zero = r.job_jsons[2];
+  CHECK(!zero.contains("error"));
+  CHECK(cleanup_searches(zero) == 0);
+  CHECK(read_all(dir / "zero_out.kicad_pcb") == read_all(dir / "omit_out.kicad_pcb"));  // explicit 0 == omission
+  CHECK(r.job_jsons[3].value("error", std::string()).find("cleanup_work") != std::string::npos);
+  fs::remove_all(dir);
+}
