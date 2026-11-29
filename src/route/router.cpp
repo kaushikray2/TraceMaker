@@ -8569,12 +8569,19 @@ struct Router::Impl {
         if (!out_of_budget()) res.pairs += route_diff_pairs(true);
         budget_scale = keep_scale;
       }
+      // The via clean-up gets an allowance of its own past the search budget (--cleanup-work, issue #81),
+      // on the re-coupling pattern above: a run that spends its whole budget routing, as every --work run
+      // at the cap does, otherwise runs no via clean-up at all (Trap A). 0 = no allowance (the default):
+      // the passes run only on budget left over, exactly as before.
+      const double keep_scale = budget_scale;
+      if (opt.cleanup_work > 0) budget_scale = std::max(budget_scale, allowance_scale(opt.cleanup_work));
       for (int round = 0; round < 4 && !out_of_budget(); ++round) {  // repeat while connections still improve
         const int before = res.optimized;
         optimize_vias();
         if (res.optimized == before) break;
       }
       if (!out_of_budget()) res.optimized += lns_vias(400);
+      budget_scale = keep_scale;
       for (int round = 0; round < 3; ++round) {
         const int n = smooth_paths();
         res.optimized += n;

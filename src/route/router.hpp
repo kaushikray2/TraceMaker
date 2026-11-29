@@ -230,6 +230,11 @@ struct RouterOptions {
   // rate. Used only when pairs are routed; on the 20 pair boards of doc 05 §77 it coupled two more pairs and changed
   // nothing else.
   long recouple_work = 2'000'000;
+  // Work units the via clean-up (optimize_vias and lns_vias) may spend past the search budget (0 = none: it
+  // runs only on budget left over). Under a time limit the allowance is converted to time at the run's own
+  // work rate, as recouple_work is. Issue #81 (Trap A): a run that spends its whole budget routing otherwise
+  // runs no via clean-up at all; the re-coupling above has had its own allowance since D175.
+  long cleanup_work = 0;
   // Pair legs may also leave a pad straight out along one of 8 directions before turning towards the coupled
   // section, for end pads whose neighbours block every direct leg (issue #67 cause 3).
   bool pair_pad_exits = false;

@@ -1183,6 +1183,9 @@ static int run_main(int argc, char** argv) {
   route->add_option("--judge-via-mm", ropt.judge_via_mm, "Clean-up judge: track length (mm) one via is worth when the post-routing clean-up (optimize_vias, lns_vias, tidy sweep) decides whether to keep a re-route; -1 = the price the clean-up search itself paid (30 at the defaults); 2 = the price it was")
       ->check(CLI::Range(-1.0, 1000.0))
       ->group("");
+  route->add_option("--cleanup-work", ropt.cleanup_work, "Clean-up allowance: work units the via clean-up (optimize_vias, lns_vias) may spend past the search budget (0 = none: it runs only on budget left over)")
+      ->check(CLI::NonNegativeNumber)
+      ->group("");
   route->add_option("--order", ropt.order, "Connection order: 0 shortest first, 1 longest first, 2 jittered, 3 deep package pins first, 4 most crossings first")->group("");
   route->add_option("--order-all", ropt.order_all, "Portfolio: use this connection order (as --order) in every variant, not each variant's own")->group("");
   route->add_option("--seed", ropt.seed);
