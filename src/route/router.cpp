@@ -8640,6 +8640,15 @@ struct Router::Impl {
       snapshot_unrouted();
     }
     if (best_unrouted.empty()) snapshot_unrouted();
+    // Issue 82 (audit 2): a streamed run whose tail never restored the best state -- the default
+    // configuration runs no end-game, polish or tuning restore -- ends with the viewer scene
+    // holding the final restart copper while the result below returns the best state under the
+    // best state ids, and route_job post-route passes compute their remove/add deltas against
+    // that scene. Put the best state back on the board first: the restore lift/restore traffic
+    // is exactly the remove/add stream that re-syncs the scene to the copper being returned.
+    // restore_best no-ops when the board already holds the best state, and silent runs skip it
+    // entirely, so non-streamed results are unchanged.
+    if (opt.sink && best_routed >= 0 && !best_items.empty()) restore_best();
     res.routed = best_routed;
     for (std::size_t ci = 0; ci < cs.size() && ci < best_items.size(); ++ci) {
       if (best_items[ci].empty()) continue;

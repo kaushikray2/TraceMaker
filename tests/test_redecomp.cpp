@@ -497,3 +497,78 @@ TEST_CASE("redecompose: the end-game restore returns the snapshot connection set
   for (std::size_t i = 0; i < l.board.pads.size(); ++i)
     if (l.board.pads[i].net == vcc) CHECK(named.count(static_cast<int>(i)) == 1);  // no pad vanished
 }
+
+#include <array>
+
+namespace {
+
+// A sink that keeps the stream in memory (the viewer-events tests replay a recorded file; this
+// replays the same bookkeeping over the captured messages).
+struct CaptureSink : events::Sink {
+  std::vector<std::string> msgs;
+  void publish(std::string j) override { msgs.push_back(std::move(j)); }
+  bool wants_transient() const override { return false; }
+};
+
+struct ReplayScene {
+  std::map<long long, std::array<long long, 5>> tracks;  // id -> {ax, ay, bx, by, layer}
+  std::map<long long, std::array<long long, 2>> vias;    // id -> {x, y}
+};
+
+ReplayScene replay_stream(const std::vector<std::string>& msgs) {
+  ReplayScene s;
+  for (const auto& m : msgs) {
+    const auto j = json::parse(m, nullptr, false);
+    if (!j.is_object() || !j.contains("type")) continue;
+    const std::string t = j["type"].get<std::string>();
+    if (t == "track_add") {
+      const auto& tr = j["track"];
+      s.tracks[tr["id"].get<long long>()] = {tr["a"][0].get<long long>(), tr["a"][1].get<long long>(), tr["b"][0].get<long long>(), tr["b"][1].get<long long>(), tr["layer"].get<long long>()};
+    } else if (t == "via_add") {
+      const auto& v = j["via"];
+      s.vias[v["id"].get<long long>()] = {v["p"][0].get<long long>(), v["p"][1].get<long long>()};
+    } else if (t == "track_remove") {
+      s.tracks.erase(j["id"].get<long long>());
+    } else if (t == "via_remove") {
+      s.vias.erase(j["id"].get<long long>());
+    }
+  }
+  return s;
+}
+
+}  // namespace
+
+TEST_CASE("viewer events: a streamed run that ends unrestored still lands scene == result", "[redecomp_fix][viewer_events]") {
+  // Issue 82 (audit 2): in the default configuration (no end-game, no polish, no tuning rules)
+  // restore_best never runs, so a streamed run that ends away from its best state returned the
+  // best copper and ids while the viewer scene held the final restart copper -- every one of
+  // the 191 result tracks was absent or mismatched in the scene on this fixture before the fix
+  // (186 scene tracks against 191 result tracks, 36 scene vias against 31). The run now puts
+  // the best state back on the board before emitting, so the stream re-syncs the scene to the
+  // result. The assertions replay the stream through the viewer bookkeeping, as the
+  // viewer-events tests do, and require the scene to be exactly the result.
+  const auto l = load_problem2();
+  auto o = problem2_options();  // default tail: endgame_frac 0, polish_fraction 0, no rules
+  CaptureSink sink;
+  o.sink = &sink;
+  const auto r = route::Router(l.board, l.rules, o).run();
+  REQUIRE(r.routed == 31);  // the best state, returned as before
+  REQUIRE(r.routed < r.connections);  // the run ends incomplete (BLK never routes)
+  REQUIRE(r.track_ids.size() == r.tracks.size());
+  REQUIRE(r.via_ids.size() == r.vias.size());
+  const auto scene = replay_stream(sink.msgs);
+  CHECK(scene.tracks.size() == r.tracks.size());
+  CHECK(scene.vias.size() == r.vias.size());
+  for (std::size_t i = 0; i < r.tracks.size(); ++i) {
+    const auto it = scene.tracks.find(r.track_ids[i]);
+    REQUIRE(it != scene.tracks.end());
+    const auto& t = r.tracks[i];
+    CHECK(it->second == std::array<long long, 5>{t.a.x, t.a.y, t.b.x, t.b.y, t.layer});
+  }
+  for (std::size_t i = 0; i < r.vias.size(); ++i) {
+    const auto it = scene.vias.find(r.via_ids[i]);
+    REQUIRE(it != scene.vias.end());
+    const auto& v = r.vias[i];
+    CHECK(it->second == std::array<long long, 2>{v.pos.x, v.pos.y});
+  }
+}
