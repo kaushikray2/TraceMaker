@@ -259,6 +259,41 @@ double net_mm(const Loaded& l, const route::RouteResult& res, const std::string&
   return drc::net_length(b, l.rules, vh, li, l.rules.profile_of(l.rules.class_for(name))).total() / 1e6;
 }
 
+// The issue-90 fixture: a two-net bus whose members may join different component pairs, so no
+// bundle forms. BP crosses a wall chicane (routes as a two-via dip: ~7.96 mm of track plus
+// 2 x 1.6 mm of via height = 11.161 mm as KiCad measures it); BQ runs straight and unobstructed
+// for the same ~11.16 mm of track, with no vias. KiCad-equal; track-only, 3.2 mm apart.
+std::string bus_problem(const char* qcomp_a, const char* qcomp_b) {
+  json p;
+  p["layerCount"] = 2;
+  p["minTraceWidth"] = 0.12;
+  p["bounds"] = {{"minX", -8.0}, {"maxX", 8.0}, {"minY", -8.0}, {"maxY", 8.0}};
+  json obstacles = json::array(), connections = json::array();
+  auto pad = [&](const char* id, double x, double y, const char* comp) {
+    obstacles.push_back({{"type", "rect"}, {"layers", {"top"}}, {"center", {{"x", x}, {"y", y}}}, {"width", 0.6}, {"height", 0.5},
+                         {"connectedTo", {id}}, {"obstacleId", std::string("pad_") + id}, {"componentId", comp}});
+  };
+  auto wall = [&](double x, double y, const char* id) {
+    obstacles.push_back({{"type", "rect"}, {"layers", {"top"}}, {"center", {{"x", x}, {"y", y}}}, {"width", 0.8}, {"height", 9.0},
+                         {"obstacleId", id}, {"componentId", "WALL"}});
+  };
+  pad("p0", -4.0, 0.0, "U1");
+  pad("p1", 4.0, 0.0, "U2");
+  wall(-1.1, 1.5, "bw1");
+  wall(1.1, -1.5, "bw2");
+  pad("q0", -5.58, 7.0, qcomp_a);
+  pad("q1", 5.58, 7.0, qcomp_b);
+  connections.push_back({{"name", "BP"},
+                         {"pointsToConnect",
+                          {{{"x", -4.0}, {"y", 0.0}, {"layer", "top"}, {"pointId", "p0"}}, {{"x", 4.0}, {"y", 0.0}, {"layer", "top"}, {"pointId", "p1"}}}}});
+  connections.push_back({{"name", "BQ"},
+                         {"pointsToConnect",
+                          {{{"x", -5.58}, {"y", 7.0}, {"layer", "top"}, {"pointId", "q0"}}, {{"x", 5.58}, {"y", 7.0}, {"layer", "top"}, {"pointId", "q1"}}}}});
+  p["obstacles"] = obstacles;
+  p["connections"] = connections;
+  return p.dump();
+}
+
 }  // namespace
 
 TEST_CASE("cleanup guard: a trade past a length ceiling is refused, one inside it is kept", "[cleanup_guard]") {
@@ -458,6 +493,41 @@ TEST_CASE("cleanup guard: option pair-skew groups are guarded", "[cleanup_guard]
   {
     const auto r = route::route_portfolio(l.board, l.rules, aligned(), 1, {}, 1).best;
     CHECK(r.vias.size() == 0);  // no pair declared: unguarded control
+  }
+}
+
+TEST_CASE("bus via heights: a bundle-less bus still measures via height", "[bus_vh]") {
+  // Issue 90: order_buses() returned early when no bundle formed, before the file's only bus_vh
+  // assignment - so for a bus whose nets join different component pairs, bus_length() measured
+  // every via at zero height for the whole run, and tune_bus_skew tuned against track-only
+  // lengths. BP and BQ are KiCad-equal (11.161 mm) but 3.2 mm apart track-only: with bus_vh
+  // empty, tune_bus_skew meanders BP up by that phantom shortfall and the pair ends millimetres
+  // apart as KiCad measures them; with bus_vh set, nothing is tuned. The legacy judge is pinned
+  // so clean-up keeps BP's dip - this case is about the measurement, not the judge. On the
+  // unfixed code the first block's spread check fails.
+  auto run = [&](const char* ca, const char* cb, const char* tag) {
+    const auto l = load_ruled(bus_problem(ca, cb), "", tag);
+    route::RouterOptions o = options();
+    o.judge_via_mm = 2.0;
+    const model::NetId p = net_id(l.board, "BP"), q = net_id(l.board, "BQ");
+    REQUIRE(p >= 0);
+    REQUIRE(q >= 0);
+    o.buses = {{"B", {p, q}, 1'000'000}};  // a 1 mm skew limit
+    const auto r = route::route_portfolio(l.board, l.rules, o, 1, {}, 1).best;
+    REQUIRE(r.routed == 2);
+    return std::pair{l, r};
+  };
+  {
+    const auto [l, r] = run("U3", "U4", "cbv1");  // different pairs: no bundle forms
+    CHECK(r.vias.size() == 2);                    // BP's dip; none on BQ
+    CHECK(std::abs(net_mm(l, r, "BP") - net_mm(l, r, "BQ")) <= 1.0);  // KiCad-equal, untuned
+    CHECK(errors(l.board, l.rules, r) == 0);
+  }
+  {
+    const auto [l, r] = run("U1", "U2", "cbv2");  // same pair: a bundle forms - the path that
+    CHECK(r.vias.size() == 2);                    // always set bus_vh, unchanged by the fix
+    CHECK(std::abs(net_mm(l, r, "BP") - net_mm(l, r, "BQ")) <= 1.0);
+    CHECK(errors(l.board, l.rules, r) == 0);
   }
 }
 

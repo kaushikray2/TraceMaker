@@ -6230,6 +6230,11 @@ struct Router::Impl {
   // components; its lanes are ordered along the pad row at the component with the lower index (the wider extent
   // of x and y), so neighbouring lanes are neighbouring pins.
   void order_buses(std::vector<Connection>& out) {
+    // Issue 90: bus_vh is set before anything can return early. bus_length() reads it for the
+    // whole run (tune_bus_skew, and the issue-86 guard's bus groups), and a bus whose nets form
+    // no bundle - they join different component pairs, so the early return below fires - used to
+    // leave it empty: every via then measured zero height in the skew check.
+    bus_vh = via_heights(b, rules);
     net_bus.assign(b.nets.size(), -1);
     for (std::size_t g = 0; g < opt.buses.size(); ++g)
       for (NetId n : opt.buses[g].nets)
@@ -6305,7 +6310,6 @@ struct Router::Impl {
       for (const auto& [l, k] : lanes) bundles[bi].conns.push_back(k);
     }
     bus_pen = pitch / 4;
-    bus_vh = via_heights(b, rules);
     if (opt.sink)
       for (const auto& bd : bundles) {
         std::string nets;
