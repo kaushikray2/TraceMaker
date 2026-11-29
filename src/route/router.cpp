@@ -8604,7 +8604,9 @@ struct Router::Impl {
     // best state, that state goes back on the board first, so the clean-up and the tuning run on it. Skipping them returned the best
     // state untuned; the late reachability proofs (D154) made the search end away from it on RoyalBlue54L-Feather-delay. Boards
     // without such rules keep the old behaviour (the best state as it was snapshotted).
-    if (opt.optimize && best_routed > 0 && res.routed != best_routed && !best_items.empty() && wants_tuning()) restore_best();
+    // A run carrying a clean-up allowance restores for the same reason (issue 84): the allowance buys clean-up on the
+    // returned state, and the block below runs only on the best state - without the restore it is skipped whole.
+    if (opt.optimize && best_routed > 0 && res.routed != best_routed && !best_items.empty() && (wants_tuning() || opt.cleanup_work > 0)) restore_best();
     if (opt.optimize && best_routed > 0 && res.routed == best_routed) {
       // Pairs split by negotiation: coupled again where they fit now (each attempt restores the old copper on failure).
       if (opt.diff_pairs || !opt.pair_nets.empty()) {

@@ -213,3 +213,38 @@ TEST_CASE("clean-up allowance: a budget-starved run cleans up only with an allow
   CHECK(cleanup_of(res.best).expansions * 4 < cleanup_of(unbound.best).expansions);
   CHECK(errors(l.board, l.rules, unbound.best) == 0);
 }
+
+TEST_CASE("clean-up allowance: a run that ends away from its best state cleans up only with an allowance", "[route][cleanup_allowance]") {
+  // Issue 84 (Trap A-prime): the clean-up block runs only when the live state IS the best
+  // state, and the restore_best() above it fired only for boards with length/delay/skew
+  // rules (wants_tuning). An unruled run whose search ended away from its best state
+  // skipped the whole block, allowance included - --cleanup-work was inert on exactly
+  // the budget-starved runs it was bought for (in the issue-81 A/B, the winning stages
+  // on MonApollo / MF68+10 / rvi_v2x recorded 0 clean-up searches this way). The restore
+  // now also fires when an allowance is present; with cleanup_work == 0 nothing changes.
+  const auto l = load_problem(breakout_problem(), "away");
+  // Calibration on this fixture (seeded, measured): at budgets 1.20M-1.35M the run ends
+  // away from its best state - with an allowance it still runs ZERO clean-up searches on
+  // unfixed code, where at 1.05M-1.15M (the run ends AT its best: Trap A, issue 81) the
+  // same allowance admits 108. 1.3M sits in the middle of the away-from-best plateau
+  // (1.20M-1.35M all produce identical totals), clear of both cliffs.
+  route::RouterOptions zero = options();
+  zero.work_budget = 1'300'000;
+  const auto dry = route::route_portfolio(l.board, l.rules, zero, 1, {}, 1);
+  CHECK(dry.best.routed == 22);
+  CHECK(dry.best.connections == 24);
+  CHECK(cleanup_of(dry.best).searches == 0);
+  CHECK(dry.best.optimized == 0);  // the block never ran: not even the budget-free smoothing
+  CHECK(dry.best.vias.size() == 31);
+  CHECK(errors(l.board, l.rules, dry.best) == 0);
+
+  route::RouterOptions allowed = zero;
+  allowed.cleanup_work = 4'000'000;
+  const auto res = route::route_portfolio(l.board, l.rules, allowed, 1, {}, 1);
+  CHECK(res.best.routed == dry.best.routed);  // the restore + clean-up never cost a connection
+  CHECK(cleanup_of(res.best).searches > 0);   // the allowance now reaches the via passes
+  CHECK(cleanup_of(res.best).expansions > 0);
+  CHECK(res.best.optimized > 0);  // and the returned board carries the clean-up's keeps
+  CHECK(res.best.vias.size() <= dry.best.vias.size());
+  CHECK(errors(l.board, l.rules, res.best) == 0);
+}
