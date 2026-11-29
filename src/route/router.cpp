@@ -540,7 +540,24 @@ struct Router::Impl {
   // The budget scale that leaves `work` more work units from now: on the work budget, or under a time limit alone the
   // time that much work takes at this run's average rate so far (wall time only stops the job, rule 5).
   double allowance_scale(long work) const {
-    if (opt.work_budget > 0) return (static_cast<double>(res.expansions) + static_cast<double>(work)) / static_cast<double>(opt.work_budget);
+    if (opt.work_budget > 0) {
+      const double by_work = (static_cast<double>(res.expansions) + static_cast<double>(work)) / static_cast<double>(opt.work_budget);
+      if (opt.time_limit_s <= 0) return by_work;
+      // Issue 89: out_of_budget() scales BOTH caps by budget_scale, so a scale computed on the
+      // work axis alone does not reopen a run the TIME cap stopped with work unspent:
+      // (expansions + work) / work_budget comes out below the current scale, std::max keeps the
+      // old one, and the already-passed time cap stays shut - Trap A for time-stopped boards.
+      // Take the time-axis scale as well (the rate estimate the time-only case below makes) and
+      // keep the larger: the allowance must reopen whichever cap actually stopped the run. A
+      // work-stopped run is unchanged - it stopped with elapsed below its time cap, which makes
+      // its time-axis scale the smaller of the two. Only time-stopped runs see a larger scale,
+      // and those are already outside the seeded determinism contract: wall time is a safety
+      // net, and the stop is reported (time_limited), never read by the search.
+      const double t = elapsed();
+      const double rate = res.expansions > 0 && t > 0 ? static_cast<double>(res.expansions) / t : 0;
+      const double by_time = rate > 0 ? (t + static_cast<double>(work) / rate) / opt.time_limit_s : t / opt.time_limit_s;
+      return std::max(by_work, by_time);
+    }
     const double t = elapsed();
     const double rate = res.expansions > 0 && t > 0 ? static_cast<double>(res.expansions) / t : 0;
     return rate > 0 ? (t + static_cast<double>(work) / rate) / opt.time_limit_s : t / opt.time_limit_s;
@@ -3329,7 +3346,8 @@ struct Router::Impl {
     double max;  // the ceiling, in the same unit
   };
   struct GuardGroup {
-    std::vector<NetId> members;  // the group's routed members when the guard was built, ascending
+    std::vector<NetId> members;  // the group's members when the guard was built, ascending (routed
+                                 // connections, plus nets with pre-existing copper - issue 88)
     bool time;                   // the group's domain: delay vs length
     bool bus;                    // measure with bus_length (tracks + via heights), not kicad_measure
     double limit = 0;            // L, in the group's unit
@@ -3341,16 +3359,26 @@ struct Router::Impl {
   std::set<NetId> guard_nets;                          // nets with a ceiling or a group: the guarded nets
   std::set<NetId> guard_bus_nets;                      // members of bus groups (measured by bus_length)
   bool guard_on = false;
+  mutable std::map<std::pair<NetId, bool>, double> guard_floor_cache;  // issue 91: guard_floor() memo
 
   // A net's own window minimum in the given domain (0 when it has none): the floor of the skew clamp.
   double guard_floor(NetId net, bool time) const {
+    // Issue 91: a floor is a pure function of the board's rules, fixed for the whole run, so it
+    // is cached per (net, domain) instead of re-reading the rule engine for every member of
+    // every candidate. The cache is cleared when the guard is rebuilt.
+    const auto key = std::make_pair(net, time);
+    if (const auto it = guard_floor_cache.find(key); it != guard_floor_cache.end()) return it->second;
     const auto& rr = obs->rules();
+    double v = 0.0;
     if (time) {
       const auto k = rr.net_constraint(net, "length");
-      return k && k->time && k->min ? static_cast<double>(*k->min) : 0.0;
+      v = k && k->time && k->min ? static_cast<double>(*k->min) : 0.0;
+    } else {
+      const auto lc = rr.length_constraint(net);
+      v = lc.first ? static_cast<double>(*lc.first) : 0.0;
     }
-    const auto lc = rr.length_constraint(net);
-    return lc.first ? static_cast<double>(*lc.first) : 0.0;
+    guard_floor_cache[key] = v;
+    return v;
   }
   // A net's live value in a domain, measured as the tuners and the DRC measure it.
   double guard_value(NetId net, bool time, bool bus, const std::map<NetId, std::vector<int>>& by) {
@@ -3368,9 +3396,24 @@ struct Router::Impl {
     guard_nets.clear();
     guard_bus_nets.clear();
     guard_on = false;
+    guard_floor_cache.clear();
     const auto& rr = obs->rules();
     const auto by = routed_conns_by_net();
     if (by.empty()) return;
+    // Issue 88: the candidates for the rule groups and the pair loop below. A net whose copper is
+    // entirely pre-existing on the input board (pre-routed / locked) has no routed connection, so
+    // `by` never names it - but its length is fixed copper a routed group member must be judged
+    // against; without it, a pair with one locked half shrinks below add_group()'s size floor and
+    // the routed half goes unguarded. Seed the candidates from every net carrying live connection
+    // copper (tracks, arcs, vias) as well; guard_value measures that copper live, so the group
+    // anchors stay exact. Bus membership further down keeps tune_bus_skew's own rule (it measures
+    // routed connections only).
+    std::set<NetId> cand;
+    for (const auto& entry : by) cand.insert(entry.first);
+    for (const auto& it : obs->copper().items)
+      if (!it.removed && it.net > 0 &&
+          (it.kind == drc::ItemKind::Track || it.kind == drc::ItemKind::Arc || it.kind == drc::ItemKind::Via))
+        cand.insert(it.net);
     for (const auto& entry : by) {
       const NetId net = entry.first;
       if (const auto lc = rr.length_constraint(net); lc.second) {
@@ -3386,6 +3429,12 @@ struct Router::Impl {
       std::sort(members.begin(), members.end());
       members.erase(std::unique(members.begin(), members.end()), members.end());
       if (members.size() < 2 || limit <= 0) return;
+      // Issue 91: the same group can arrive twice - a two-net .kicad_dru skew rule is found by
+      // the by_rule loop and again by the diff-pair loop below. A duplicate only repeats the
+      // same checks for every candidate; drop it (before the anchor measurement, so the
+      // duplicate costs nothing at build time either).
+      for (const auto& g0 : guard_groups)
+        if (g0.members == members && g0.time == time && g0.bus == bus && g0.limit == limit) return;
       GuardGroup g;
       g.members = members;
       g.time = time;
@@ -3413,8 +3462,8 @@ struct Router::Impl {
     // The board's skew rules, grouped as tune_delays groups them: by the last rule giving the net a
     // `skew` constraint, split into pairs when the rule says within_diff_pairs.
     std::map<int, std::vector<NetId>> by_rule;
-    for (const auto& entry : by)
-      if (const int ri = rr.net_rule_with(entry.first, "skew"); ri >= 0) by_rule[ri].push_back(entry.first);
+    for (const NetId n : cand)
+      if (const int ri = rr.net_rule_with(n, "skew"); ri >= 0) by_rule[ri].push_back(n);
     for (auto& [ri, members] : by_rule) {
       const auto k = rr.net_constraint(members.front(), "skew");
       if (!k || !k->max) continue;
@@ -3441,9 +3490,8 @@ struct Router::Impl {
     }
     // Differential pairs, with tune_skew's sources and precedence: a board rule for a named pair,
     // then the pair's own limit (component rules), then --pair-skew-mm.
-    for (const auto& ea : by)
-      for (const auto& eb : by) {
-        const NetId na = ea.first, nb = eb.first;
+    for (const NetId na : cand)
+      for (const NetId nb : cand) {
         if (na >= nb) continue;
         const bool named = rr.coupled_diff_pair(na, nb);
         if (!named && !((opt.pair_skew > 0 || !opt.pair_net_skew.empty()) && pair_wanted(na, nb))) continue;
@@ -3480,7 +3528,14 @@ struct Router::Impl {
     bool any = false;
     for (NetId n : nets) any = any || guard_nets.count(n);
     if (!any) return out;
-    const auto by = routed_conns_by_net();
+    // Issue 91: the connection map is read only for bus members (bus_length); building it costs
+    // a pass over every connection, so build it only when a bus net is among the snapshot's.
+    std::map<NetId, std::vector<int>> by;
+    for (NetId n : nets)
+      if (guard_bus_nets.count(n)) {
+        by = routed_conns_by_net();
+        break;
+      }
     for (NetId n : nets) {
       if (!guard_nets.count(n)) continue;
       GuardSnap s;
@@ -3504,8 +3559,15 @@ struct Router::Impl {
     for (NetId n : touched) any = any || guard_nets.count(n);
     if (!any) return true;
     const double eps = 1e-3;  // the measures are integral nm / attoseconds; this only absorbs rounding
-    const auto by = routed_conns_by_net();
-    auto after_val = [&](NetId n, bool time, bool bus) { return guard_value(n, time, bus, by); };
+    // Issue 91: the connection map is read only for bus groups; build it on first bus use, not
+    // on every candidate the cost test passes.
+    const std::map<NetId, std::vector<int>> empty_by;
+    std::optional<std::map<NetId, std::vector<int>>> by;
+    auto after_val = [&](NetId n, bool time, bool bus) {
+      if (!bus) return guard_value(n, time, false, empty_by);
+      if (!by) by = routed_conns_by_net();
+      return guard_value(n, time, true, *by);
+    };
     auto before_val = [&](NetId n, bool time, bool bus) {
       const auto it = snap.find(n);
       if (it == snap.end()) return after_val(n, time, bus);
@@ -3527,8 +3589,12 @@ struct Router::Impl {
       bool first = true;
       for (NetId n : g.members) {
         const double fl = guard_floor(n, g.time);
-        const double ca = std::max(after_val(n, g.time, g.bus), fl);
-        const double cb = std::max(before_val(n, g.time, g.bus), fl);
+        const double va = after_val(n, g.time, g.bus);
+        const double ca = std::max(va, fl);
+        // Issue 91: a member absent from the snapshot is unchanged by the trade, so its before
+        // value IS its live value; routing it through before_val() measured it a second time
+        // (a full kicad_measure) for every untouched member of every candidate.
+        const double cb = std::max(snap.count(n) ? before_val(n, g.time, g.bus) : va, fl);
         if (first) {
           lo_a = hi_a = ca;
           lo_b = hi_b = cb;
@@ -4361,7 +4427,7 @@ struct Router::Impl {
   }
 
   // Clean-up pass (after routing, while budget remains): re-route each connection that uses vias with vias made
-  // dearer, in strict mode (no crossing), and keep the new route only if it is cheaper by length + the judge price per via (opt.judge_via_mm, 2 mm by default);
+  // dearer, in strict mode (no crossing), and keep the new route only if it is cheaper by length + the judge price per via (opt.judge_via_mm, -1 = the aligned price by default);
   // otherwise restore the old copper exactly. Comparable in purpose to Freerouting's optimizer stage.
   void emit_track_add(int index) {
     if (!opt.sink) return;
@@ -6199,6 +6265,11 @@ struct Router::Impl {
   // components; its lanes are ordered along the pad row at the component with the lower index (the wider extent
   // of x and y), so neighbouring lanes are neighbouring pins.
   void order_buses(std::vector<Connection>& out) {
+    // Issue 90: bus_vh is set before anything can return early. bus_length() reads it for the
+    // whole run (tune_bus_skew, and the issue-86 guard's bus groups), and a bus whose nets form
+    // no bundle - they join different component pairs, so the early return below fires - used to
+    // leave it empty: every via then measured zero height in the skew check.
+    bus_vh = via_heights(b, rules);
     net_bus.assign(b.nets.size(), -1);
     for (std::size_t g = 0; g < opt.buses.size(); ++g)
       for (NetId n : opt.buses[g].nets)
@@ -6274,7 +6345,6 @@ struct Router::Impl {
       for (const auto& [l, k] : lanes) bundles[bi].conns.push_back(k);
     }
     bus_pen = pitch / 4;
-    bus_vh = via_heights(b, rules);
     if (opt.sink)
       for (const auto& bd : bundles) {
         std::string nets;
@@ -6523,7 +6593,7 @@ struct Router::Impl {
   }
 
   // Tidy sweep (doc 16 §12): every routed connection is lifted and searched again with nothing else moving (strict, the usual
-  // costs); the new copper is kept only if length + the judge price per via went down (opt.judge_via_mm, 2 mm by default), else the old copper comes back exactly. A route
+  // costs); the new copper is kept only if length + the judge price per via went down (opt.judge_via_mm, -1 = the aligned price by default), else the old copper comes back exactly. A route
   // can only get cheaper, and the room a detour or loop gave up may be what an open connection needs. Longest excess first.
   int tidy_sweep() {
     build_guard();  // issue 86: the sweep runs mid-routing, so it anchors on the state it starts from
@@ -6653,7 +6723,7 @@ struct Router::Impl {
   // positions stay fixed, so connectivity is unchanged. Returns the number of connections changed.
   // Region rip-up and re-route (large-neighbourhood search) around vias: take the connections with copper within
   // 2.5 mm of a via (at most 8), remove them all, route them again with vias made dearer and other copper as a hard
-  // obstacle, and keep the result only if every one routes and length + the judge price per via goes down (opt.judge_via_mm, 2 mm by default); otherwise restore
+  // obstacle, and keep the result only if every one routes and length + the judge price per via goes down (opt.judge_via_mm, -1 = the aligned price by default); otherwise restore
   // the old copper exactly. Unlike single-connection re-routes this can move a neighbour out of the way.
   int lns_vias(int max_attempts) {
     via_cost_mult = 10.0;

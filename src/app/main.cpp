@@ -1180,7 +1180,7 @@ static int run_main(int argc, char** argv) {
   route->add_option("--via-search-mult", ropt.via_search_mult, "Multiplier on --via-cost-mm in the detailed searches only (via step, field, via drops, via-in-pad); the clean-up keeps its own price; 1 = the price it was")
       ->check(CLI::Range(0.0, 100.0))
       ->group("");
-  route->add_option("--judge-via-mm", ropt.judge_via_mm, "Clean-up judge: track length (mm) one via is worth when the post-routing clean-up (optimize_vias, lns_vias, tidy sweep) decides whether to keep a re-route; -1 = the price the clean-up search itself paid (30 at the defaults); 2 = the price it was")
+  route->add_option("--judge-via-mm", ropt.judge_via_mm, "Clean-up judge: track length (mm) one via is worth when the post-routing clean-up (optimize_vias, lns_vias, tidy sweep) decides whether to keep a re-route; -1 (the default) = the price the clean-up search itself paid (30 at the defaults); 2 = the price it was before the issue 67 flip")
       ->check(CLI::Validator{[](std::string& v) -> std::string {
                 double d = 0;
                 try {

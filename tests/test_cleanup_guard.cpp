@@ -100,6 +100,40 @@ std::string two_chicane_problem(const char* n0 = "c0", const char* n1 = "c1") {
   return p.dump();
 }
 
+// Three independent chicanes (the two-chicane geometry, one more row): the within_diff_pairs
+// discrimination fixture of issue 87 - a pair plus an unrelated net under one skew rule.
+std::string three_chicane_problem(const char* n0, const char* n1, const char* n2) {
+  json p;
+  p["layerCount"] = 2;
+  p["minTraceWidth"] = 0.12;
+  p["bounds"] = {{"minX", -6.0}, {"maxX", 6.0}, {"minY", -19.5}, {"maxY", 19.5}};
+  json obstacles = json::array(), connections = json::array();
+  auto pad = [&](const std::string& id, double x, double y, const char* comp) {
+    obstacles.push_back({{"type", "rect"}, {"layers", {"top"}}, {"center", {{"x", x}, {"y", y}}}, {"width", 0.6}, {"height", 0.5},
+                         {"connectedTo", {id}}, {"obstacleId", "pad_" + id}, {"componentId", comp}});
+  };
+  auto wall = [&](double x, double y, const std::string& id) {
+    obstacles.push_back({{"type", "rect"}, {"layers", {"top"}}, {"center", {{"x", x}, {"y", y}}}, {"width", 0.8}, {"height", 9.0},
+                         {"obstacleId", id}, {"componentId", "WALL"}});
+  };
+  const char* names[3] = {n0, n1, n2};
+  const char* comps[3] = {"A", "B", "C"};
+  for (int i = 0; i < 3; ++i) {
+    const double c = -13.0 + 13.0 * i;
+    const std::string a = std::string("a") + std::to_string(i), b = std::string("b") + std::to_string(i);
+    pad(a, -4.0, c, comps[i]);
+    pad(b, 4.0, c, comps[i]);
+    wall(-1.1, c + 1.5, "w" + std::to_string(2 * i));
+    wall(1.1, c - 1.5, "w" + std::to_string(2 * i + 1));
+    connections.push_back({{"name", names[i]},
+                           {"pointsToConnect",
+                            {{{"x", -4.0}, {"y", c}, {"layer", "top"}, {"pointId", a}}, {{"x", 4.0}, {"y", c}, {"layer", "top"}, {"pointId", b}}}}});
+  }
+  p["obstacles"] = obstacles;
+  p["connections"] = connections;
+  return p.dump();
+}
+
 // The test_redecomp ball-grid breakout (tests/test_judge_align.cpp): a dense negotiation board
 // where tidy_sweep genuinely finds a trade (see the tidy test below).
 std::string breakout_problem() {
@@ -225,6 +259,41 @@ double net_mm(const Loaded& l, const route::RouteResult& res, const std::string&
   return drc::net_length(b, l.rules, vh, li, l.rules.profile_of(l.rules.class_for(name))).total() / 1e6;
 }
 
+// The issue-90 fixture: a two-net bus whose members may join different component pairs, so no
+// bundle forms. BP crosses a wall chicane (routes as a two-via dip: ~7.96 mm of track plus
+// 2 x 1.6 mm of via height = 11.161 mm as KiCad measures it); BQ runs straight and unobstructed
+// for the same ~11.16 mm of track, with no vias. KiCad-equal; track-only, 3.2 mm apart.
+std::string bus_problem(const char* qcomp_a, const char* qcomp_b) {
+  json p;
+  p["layerCount"] = 2;
+  p["minTraceWidth"] = 0.12;
+  p["bounds"] = {{"minX", -8.0}, {"maxX", 8.0}, {"minY", -8.0}, {"maxY", 8.0}};
+  json obstacles = json::array(), connections = json::array();
+  auto pad = [&](const char* id, double x, double y, const char* comp) {
+    obstacles.push_back({{"type", "rect"}, {"layers", {"top"}}, {"center", {{"x", x}, {"y", y}}}, {"width", 0.6}, {"height", 0.5},
+                         {"connectedTo", {id}}, {"obstacleId", std::string("pad_") + id}, {"componentId", comp}});
+  };
+  auto wall = [&](double x, double y, const char* id) {
+    obstacles.push_back({{"type", "rect"}, {"layers", {"top"}}, {"center", {{"x", x}, {"y", y}}}, {"width", 0.8}, {"height", 9.0},
+                         {"obstacleId", id}, {"componentId", "WALL"}});
+  };
+  pad("p0", -4.0, 0.0, "U1");
+  pad("p1", 4.0, 0.0, "U2");
+  wall(-1.1, 1.5, "bw1");
+  wall(1.1, -1.5, "bw2");
+  pad("q0", -5.58, 7.0, qcomp_a);
+  pad("q1", 5.58, 7.0, qcomp_b);
+  connections.push_back({{"name", "BP"},
+                         {"pointsToConnect",
+                          {{{"x", -4.0}, {"y", 0.0}, {"layer", "top"}, {"pointId", "p0"}}, {{"x", 4.0}, {"y", 0.0}, {"layer", "top"}, {"pointId", "p1"}}}}});
+  connections.push_back({{"name", "BQ"},
+                         {"pointsToConnect",
+                          {{{"x", -5.58}, {"y", 7.0}, {"layer", "top"}, {"pointId", "q0"}}, {{"x", 5.58}, {"y", 7.0}, {"layer", "top"}, {"pointId", "q1"}}}}});
+  p["obstacles"] = obstacles;
+  p["connections"] = connections;
+  return p.dump();
+}
+
 }  // namespace
 
 TEST_CASE("cleanup guard: a trade past a length ceiling is refused, one inside it is kept", "[cleanup_guard]") {
@@ -251,8 +320,10 @@ TEST_CASE("cleanup guard: a trade past a length ceiling is refused, one inside i
   }
   {
     const auto l = load_ruled(wall_problem(), ceil14, "cgc4");
-    const auto r = route::route_portfolio(l.board, l.rules, options(), 1, {}, 1).best;
-    CHECK(r.vias.size() == 2);  // the default 2 mm judge refuses the weave on price alone
+    route::RouterOptions legacy = options();
+    legacy.judge_via_mm = 2.0;  // pinned: this block is the legacy judge, not the flipped default
+    const auto r = route::route_portfolio(l.board, l.rules, legacy, 1, {}, 1).best;
+    CHECK(r.vias.size() == 2);  // the legacy 2 mm judge refuses the weave on price alone
   }
 }
 
@@ -320,7 +391,7 @@ TEST_CASE("cleanup guard: skew members are clamped at their window floor", "[cle
 TEST_CASE("cleanup guard: within_diff_pairs skew groups are guarded", "[cleanup_guard]") {
   const std::string cond = "\t(condition \"A.NetName == 'D_P' || A.NetName == 'D_N'\")";
   const std::string pair = dru_of({"(rule win", cond.c_str(), "\t(constraint length (min 12mm) (max 40mm))", ")", "(rule prs",
-                                   cond.c_str(), "\t(constraint skew (max 0.5mm)", "\t\t(opt \"within_diff_pairs\"))", ")"});
+                                   cond.c_str(), "\t(constraint skew (max 0.5mm)", "\t\t(within_diff_pairs))", ")"});
   {
     const auto l = load_ruled(two_chicane_problem("D_P", "D_N"), pair, "cgp1");
     const auto r = route::route_portfolio(l.board, l.rules, aligned(), 1, {}, 1).best;
@@ -333,6 +404,66 @@ TEST_CASE("cleanup guard: within_diff_pairs skew groups are guarded", "[cleanup_
     const auto r = route::route_portfolio(l.board, l.rules, aligned(), 1, {}, 1).best;
     CHECK(r.vias.size() == 0);  // unruled control on the same geometry
   }
+}
+
+TEST_CASE("cleanup guard: within_diff_pairs splits a rule group into pairs, not the whole group", "[cleanup_guard]") {
+  // Issue 87: with the flag written as KiCad writes it - a bare (within_diff_pairs) list inside
+  // the constraint - build_guard() must split the rule's nets into dp_partner pairs. (The
+  // (opt "within_diff_pairs") form this fixture originally used parses as a constraint value,
+  // leaves the items empty, and the pair-splitting branch never runs; with only the pair's two
+  // nets under the rule the whole-group branch gives the same verdict, which is how the defect
+  // hid.) A third net under the same rule separates the readings: split into pairs, X1 is in no
+  // guarded group and its weave is kept; grouped whole, its weave would be refused with the
+  // pair's. Disabling the pair-splitting branch in build_guard() makes this case fail (6 vias,
+  // X1 at its dip length) - verified when the case was written.
+  const std::string cond3 = "\t(condition \"A.NetName == 'D_P' || A.NetName == 'D_N' || A.NetName == 'X1'\")";
+  const std::string cond2 = "\t(condition \"A.NetName == 'D_P' || A.NetName == 'D_N'\")";
+  const std::string rules = dru_of({"(rule win", cond2.c_str(), "\t(constraint length (min 12mm) (max 40mm))", ")", "(rule prs",
+                                    cond3.c_str(), "\t(constraint skew (max 0.5mm)", "\t\t(within_diff_pairs))", ")"});
+  {
+    const auto l = load_ruled(three_chicane_problem("D_P", "D_N", "X1"), rules, "cgp3");
+    const auto r = route::route_portfolio(l.board, l.rules, aligned(), 1, {}, 1).best;
+    CHECK(r.routed == 3);
+    CHECK(r.vias.size() == 4);  // the pair's two dips survive (2 vias each); X1 contributes none
+    CHECK(net_mm(l, r, "X1") > 17.0);  // X1's weave (17.576) is kept: no group guards it
+    CHECK(non_length_errors(l.board, l.rules, r) == 0);
+  }
+  {
+    const auto l = load_ruled(three_chicane_problem("D_P", "D_N", "X1"), "", "cgp4");
+    const auto r = route::route_portfolio(l.board, l.rules, aligned(), 1, {}, 1).best;
+    CHECK(r.vias.size() == 0);  // unruled control on the same geometry: every weave is kept
+  }
+}
+
+TEST_CASE("cleanup guard: a pre-routed pair half still guards the routed half", "[cleanup_guard]") {
+  // Issue 88: build_guard() formed its groups from routed_conns_by_net() alone, so a net whose
+  // copper is entirely pre-existing on the input board never joined its group - a locked pair
+  // half beside a routed one left the routed half unguarded (the one-member candidate set is
+  // dropped by add_group()). Stage 1 routes the pair unruled at the legacy judge, so both dips
+  // survive; stage 2 loads the same board with D_P's copper already on it - D_P's connection is
+  // implicit there, exactly as a pre-routed board presents it - under the pair's rules, and
+  // routes at the aligned judge. On the unfixed code D_N's weave is kept (0 vias).
+  const std::string cond = "\t(condition \"A.NetName == 'D_P' || A.NetName == 'D_N'\")";
+  const std::string rules = dru_of({"(rule win", cond.c_str(), "\t(constraint length (min 12mm) (max 40mm))", ")", "(rule prs",
+                                    cond.c_str(), "\t(constraint skew (max 0.5mm)", "\t\t(within_diff_pairs))", ")"});
+  const auto l1 = load_ruled(two_chicane_problem("D_P", "D_N"), "", "cgq1");
+  route::RouterOptions legacy = options();
+  legacy.judge_via_mm = 2.0;  // the dips survive stage 1: D_P's pre-routed copper is a dip
+  const auto first = route::route_portfolio(l1.board, l1.rules, legacy, 1, {}, 1).best;
+  REQUIRE(first.routed == 2);
+  REQUIRE(first.vias.size() == 4);
+  const model::NetId dp = net_id(l1.board, "D_P");
+  REQUIRE(dp >= 0);
+  auto l2 = load_ruled(two_chicane_problem("D_P", "D_N"), rules, "cgq2");
+  for (const auto& t : first.tracks)
+    if (t.net == dp) l2.board.tracks.push_back(t);
+  for (const auto& v : first.vias)
+    if (v.net == dp) l2.board.vias.push_back(v);
+  const auto r = route::route_portfolio(l2.board, l2.rules, aligned(), 1, {}, 1).best;
+  CHECK(r.routed == 1);      // routed counts the search-routed connections: D_N alone;
+                             // D_P was already joined by its pre-existing copper (implicit)
+  CHECK(r.vias.size() == 2);  // D_N's dip survives: its weave would spread the pair against the
+                              // locked D_P (clamped at its 12 mm floor) by 5.576 mm, past 0.5
 }
 
 TEST_CASE("cleanup guard: option pair-skew groups are guarded", "[cleanup_guard]") {
@@ -362,6 +493,41 @@ TEST_CASE("cleanup guard: option pair-skew groups are guarded", "[cleanup_guard]
   {
     const auto r = route::route_portfolio(l.board, l.rules, aligned(), 1, {}, 1).best;
     CHECK(r.vias.size() == 0);  // no pair declared: unguarded control
+  }
+}
+
+TEST_CASE("bus via heights: a bundle-less bus still measures via height", "[bus_vh]") {
+  // Issue 90: order_buses() returned early when no bundle formed, before the file's only bus_vh
+  // assignment - so for a bus whose nets join different component pairs, bus_length() measured
+  // every via at zero height for the whole run, and tune_bus_skew tuned against track-only
+  // lengths. BP and BQ are KiCad-equal (11.161 mm) but 3.2 mm apart track-only: with bus_vh
+  // empty, tune_bus_skew meanders BP up by that phantom shortfall and the pair ends millimetres
+  // apart as KiCad measures them; with bus_vh set, nothing is tuned. The legacy judge is pinned
+  // so clean-up keeps BP's dip - this case is about the measurement, not the judge. On the
+  // unfixed code the first block's spread check fails.
+  auto run = [&](const char* ca, const char* cb, const char* tag) {
+    const auto l = load_ruled(bus_problem(ca, cb), "", tag);
+    route::RouterOptions o = options();
+    o.judge_via_mm = 2.0;
+    const model::NetId p = net_id(l.board, "BP"), q = net_id(l.board, "BQ");
+    REQUIRE(p >= 0);
+    REQUIRE(q >= 0);
+    o.buses = {{"B", {p, q}, 1'000'000}};  // a 1 mm skew limit
+    const auto r = route::route_portfolio(l.board, l.rules, o, 1, {}, 1).best;
+    REQUIRE(r.routed == 2);
+    return std::pair{l, r};
+  };
+  {
+    const auto [l, r] = run("U3", "U4", "cbv1");  // different pairs: no bundle forms
+    CHECK(r.vias.size() == 2);                    // BP's dip; none on BQ
+    CHECK(std::abs(net_mm(l, r, "BP") - net_mm(l, r, "BQ")) <= 1.0);  // KiCad-equal, untuned
+    CHECK(errors(l.board, l.rules, r) == 0);
+  }
+  {
+    const auto [l, r] = run("U1", "U2", "cbv2");  // same pair: a bundle forms - the path that
+    CHECK(r.vias.size() == 2);                    // always set bus_vh, unchanged by the fix
+    CHECK(std::abs(net_mm(l, r, "BP") - net_mm(l, r, "BQ")) <= 1.0);
+    CHECK(errors(l.board, l.rules, r) == 0);
   }
 }
 

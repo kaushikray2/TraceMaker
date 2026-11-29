@@ -301,7 +301,7 @@ TEST_CASE("batch: via-search-mult and judge-via-mm drive their stages; explicit 
   defaults["redecompose"] = 0;
   defaults["optimize_copper"] = false;
   defaults["via_search_mult"] = 1.0;
-  defaults["judge_via_mm"] = 2.0;
+  defaults["judge_via_mm"] = -1.0;  // the default since the issue 67 flip
   defaults["stitch_pair_transitions"] = false;
   json vsm = base;
   vsm["via_search_mult"] = 3.0;
@@ -334,9 +334,11 @@ TEST_CASE("batch: judge-via-mm in a manifest drives the clean-up judge", "[batch
   fs::remove_all(dir);
   const fs::path pcb = write_wall(dir);
   const json base = {{"variants", 1}, {"work", 4000000}};
+  json legacy = base;
+  legacy["judge_via_mm"] = 2.0;  // pinned: the wall_def job below is the legacy (pre-flip) judge
   json aligned = base;
   aligned["judge_via_mm"] = -1.0;
-  const auto r = run_manifest(dir, json::array({job(pcb, dir, "wall_def", base), job(pcb, dir, "wall_aligned", aligned)}),
+  const auto r = run_manifest(dir, json::array({job(pcb, dir, "wall_def", legacy), job(pcb, dir, "wall_aligned", aligned)}),
                               {"wall_def", "wall_aligned"});
   CHECK(r.rc == 0);  // the chicane's one connection routes in both jobs
   REQUIRE(r.job_jsons.size() == 2);
