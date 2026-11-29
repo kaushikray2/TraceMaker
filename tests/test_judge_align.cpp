@@ -3,8 +3,9 @@
 // The post-routing clean-up (optimize_vias, lns_vias, tidy sweep) searches re-routes at a dear
 // via price (30 mm in optimize_vias/lns_vias at the defaults) but historically judged whether to
 // keep one at a hardcoded length + 2 mm per via, refusing most of the via removals its own
-// searches found. judge_via_mm carries that judge price: 2.0 is the price it was (inert), -1
-// aligns the judge with the price the producing search paid. The keep rule itself is a
+// searches found. judge_via_mm carries that judge price: 2.0 was the price it was (slice 3's
+// default), -1 aligns the judge with the price the producing search paid; -1 is the
+// default since the issue 67 flip (owner ruling 2026-11-29). The keep rule itself is a
 // transaction - a candidate is kept only if every lifted connection was re-routed and the judged
 // cost fell, else the exact old copper comes back - so no judge price may cost a connection.
 #include <catch2/catch_test_macros.hpp>
@@ -133,13 +134,13 @@ route::RouterOptions options() {
 
 }  // namespace
 
-TEST_CASE("clean-up judge: the price defaults to 2 mm and is inert at 2", "[route][judge_align]") {
-  CHECK(route::RouterOptions{}.judge_via_mm == 2.0);
+TEST_CASE("clean-up judge: the price defaults to -1 (aligned) and is inert at -1", "[route][judge_align]") {
+  CHECK(route::RouterOptions{}.judge_via_mm == -1.0);
   const auto l = load_problem(breakout_problem(), "inert");
   const auto base = route::route_portfolio(l.board, l.rules, options(), 1, {}, 2);
-  route::RouterOptions explicit_two = options();
-  explicit_two.judge_via_mm = 2.0;
-  const auto same = route::route_portfolio(l.board, l.rules, explicit_two, 1, {}, 2);
+  route::RouterOptions explicit_aligned = options();
+  explicit_aligned.judge_via_mm = -1.0;
+  const auto same = route::route_portfolio(l.board, l.rules, explicit_aligned, 1, {}, 2);
   CHECK(base.best.routed == same.best.routed);
   CHECK(base.best.tracks.size() == same.best.tracks.size());
   CHECK(base.best.vias.size() == same.best.vias.size());
@@ -149,7 +150,9 @@ TEST_CASE("clean-up judge: the price defaults to 2 mm and is inert at 2", "[rout
 
 TEST_CASE("clean-up judge: the aligned judge accepts the via trade the 2 mm judge refuses", "[route][judge_align]") {
   const auto l = load_problem(wall_problem(), "wall");
-  const auto refused = route::route_portfolio(l.board, l.rules, options(), 1, {}, 1);
+  route::RouterOptions legacy = options();
+  legacy.judge_via_mm = 2.0;  // pinned: the refusal side of this case is the legacy (pre-flip) judge
+  const auto refused = route::route_portfolio(l.board, l.rules, legacy, 1, {}, 1);
   CHECK(refused.best.routed == 1);
   CHECK(refused.best.vias.size() >= 2);  // the dip survives: +9 mm for -2 vias fails the 2 mm judge
   CHECK(errors(l.board, l.rules, refused.best) == 0);

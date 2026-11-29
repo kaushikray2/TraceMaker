@@ -251,8 +251,10 @@ TEST_CASE("cleanup guard: a trade past a length ceiling is refused, one inside i
   }
   {
     const auto l = load_ruled(wall_problem(), ceil14, "cgc4");
-    const auto r = route::route_portfolio(l.board, l.rules, options(), 1, {}, 1).best;
-    CHECK(r.vias.size() == 2);  // the default 2 mm judge refuses the weave on price alone
+    route::RouterOptions legacy = options();
+    legacy.judge_via_mm = 2.0;  // pinned: this block is the legacy judge, not the flipped default
+    const auto r = route::route_portfolio(l.board, l.rules, legacy, 1, {}, 1).best;
+    CHECK(r.vias.size() == 2);  // the legacy 2 mm judge refuses the weave on price alone
   }
 }
 

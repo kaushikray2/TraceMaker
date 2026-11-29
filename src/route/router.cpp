@@ -4361,7 +4361,7 @@ struct Router::Impl {
   }
 
   // Clean-up pass (after routing, while budget remains): re-route each connection that uses vias with vias made
-  // dearer, in strict mode (no crossing), and keep the new route only if it is cheaper by length + the judge price per via (opt.judge_via_mm, 2 mm by default);
+  // dearer, in strict mode (no crossing), and keep the new route only if it is cheaper by length + the judge price per via (opt.judge_via_mm, -1 = the aligned price by default);
   // otherwise restore the old copper exactly. Comparable in purpose to Freerouting's optimizer stage.
   void emit_track_add(int index) {
     if (!opt.sink) return;
@@ -6523,7 +6523,7 @@ struct Router::Impl {
   }
 
   // Tidy sweep (doc 16 §12): every routed connection is lifted and searched again with nothing else moving (strict, the usual
-  // costs); the new copper is kept only if length + the judge price per via went down (opt.judge_via_mm, 2 mm by default), else the old copper comes back exactly. A route
+  // costs); the new copper is kept only if length + the judge price per via went down (opt.judge_via_mm, -1 = the aligned price by default), else the old copper comes back exactly. A route
   // can only get cheaper, and the room a detour or loop gave up may be what an open connection needs. Longest excess first.
   int tidy_sweep() {
     build_guard();  // issue 86: the sweep runs mid-routing, so it anchors on the state it starts from
@@ -6653,7 +6653,7 @@ struct Router::Impl {
   // positions stay fixed, so connectivity is unchanged. Returns the number of connections changed.
   // Region rip-up and re-route (large-neighbourhood search) around vias: take the connections with copper within
   // 2.5 mm of a via (at most 8), remove them all, route them again with vias made dearer and other copper as a hard
-  // obstacle, and keep the result only if every one routes and length + the judge price per via goes down (opt.judge_via_mm, 2 mm by default); otherwise restore
+  // obstacle, and keep the result only if every one routes and length + the judge price per via goes down (opt.judge_via_mm, -1 = the aligned price by default); otherwise restore
   // the old copper exactly. Unlike single-connection re-routes this can move a neighbour out of the way.
   int lns_vias(int max_attempts) {
     via_cost_mult = 10.0;
