@@ -100,6 +100,40 @@ std::string two_chicane_problem(const char* n0 = "c0", const char* n1 = "c1") {
   return p.dump();
 }
 
+// Three independent chicanes (the two-chicane geometry, one more row): the within_diff_pairs
+// discrimination fixture of issue 87 - a pair plus an unrelated net under one skew rule.
+std::string three_chicane_problem(const char* n0, const char* n1, const char* n2) {
+  json p;
+  p["layerCount"] = 2;
+  p["minTraceWidth"] = 0.12;
+  p["bounds"] = {{"minX", -6.0}, {"maxX", 6.0}, {"minY", -19.5}, {"maxY", 19.5}};
+  json obstacles = json::array(), connections = json::array();
+  auto pad = [&](const std::string& id, double x, double y, const char* comp) {
+    obstacles.push_back({{"type", "rect"}, {"layers", {"top"}}, {"center", {{"x", x}, {"y", y}}}, {"width", 0.6}, {"height", 0.5},
+                         {"connectedTo", {id}}, {"obstacleId", "pad_" + id}, {"componentId", comp}});
+  };
+  auto wall = [&](double x, double y, const std::string& id) {
+    obstacles.push_back({{"type", "rect"}, {"layers", {"top"}}, {"center", {{"x", x}, {"y", y}}}, {"width", 0.8}, {"height", 9.0},
+                         {"obstacleId", id}, {"componentId", "WALL"}});
+  };
+  const char* names[3] = {n0, n1, n2};
+  const char* comps[3] = {"A", "B", "C"};
+  for (int i = 0; i < 3; ++i) {
+    const double c = -13.0 + 13.0 * i;
+    const std::string a = std::string("a") + std::to_string(i), b = std::string("b") + std::to_string(i);
+    pad(a, -4.0, c, comps[i]);
+    pad(b, 4.0, c, comps[i]);
+    wall(-1.1, c + 1.5, "w" + std::to_string(2 * i));
+    wall(1.1, c - 1.5, "w" + std::to_string(2 * i + 1));
+    connections.push_back({{"name", names[i]},
+                           {"pointsToConnect",
+                            {{{"x", -4.0}, {"y", c}, {"layer", "top"}, {"pointId", a}}, {{"x", 4.0}, {"y", c}, {"layer", "top"}, {"pointId", b}}}}});
+  }
+  p["obstacles"] = obstacles;
+  p["connections"] = connections;
+  return p.dump();
+}
+
 // The test_redecomp ball-grid breakout (tests/test_judge_align.cpp): a dense negotiation board
 // where tidy_sweep genuinely finds a trade (see the tidy test below).
 std::string breakout_problem() {
@@ -322,7 +356,7 @@ TEST_CASE("cleanup guard: skew members are clamped at their window floor", "[cle
 TEST_CASE("cleanup guard: within_diff_pairs skew groups are guarded", "[cleanup_guard]") {
   const std::string cond = "\t(condition \"A.NetName == 'D_P' || A.NetName == 'D_N'\")";
   const std::string pair = dru_of({"(rule win", cond.c_str(), "\t(constraint length (min 12mm) (max 40mm))", ")", "(rule prs",
-                                   cond.c_str(), "\t(constraint skew (max 0.5mm)", "\t\t(opt \"within_diff_pairs\"))", ")"});
+                                   cond.c_str(), "\t(constraint skew (max 0.5mm)", "\t\t(within_diff_pairs))", ")"});
   {
     const auto l = load_ruled(two_chicane_problem("D_P", "D_N"), pair, "cgp1");
     const auto r = route::route_portfolio(l.board, l.rules, aligned(), 1, {}, 1).best;
@@ -334,6 +368,35 @@ TEST_CASE("cleanup guard: within_diff_pairs skew groups are guarded", "[cleanup_
     const auto l = load_ruled(two_chicane_problem("D_P", "D_N"), "", "cgp2");
     const auto r = route::route_portfolio(l.board, l.rules, aligned(), 1, {}, 1).best;
     CHECK(r.vias.size() == 0);  // unruled control on the same geometry
+  }
+}
+
+TEST_CASE("cleanup guard: within_diff_pairs splits a rule group into pairs, not the whole group", "[cleanup_guard]") {
+  // Issue 87: with the flag written as KiCad writes it - a bare (within_diff_pairs) list inside
+  // the constraint - build_guard() must split the rule's nets into dp_partner pairs. (The
+  // (opt "within_diff_pairs") form this fixture originally used parses as a constraint value,
+  // leaves the items empty, and the pair-splitting branch never runs; with only the pair's two
+  // nets under the rule the whole-group branch gives the same verdict, which is how the defect
+  // hid.) A third net under the same rule separates the readings: split into pairs, X1 is in no
+  // guarded group and its weave is kept; grouped whole, its weave would be refused with the
+  // pair's. Disabling the pair-splitting branch in build_guard() makes this case fail (6 vias,
+  // X1 at its dip length) - verified when the case was written.
+  const std::string cond3 = "\t(condition \"A.NetName == 'D_P' || A.NetName == 'D_N' || A.NetName == 'X1'\")";
+  const std::string cond2 = "\t(condition \"A.NetName == 'D_P' || A.NetName == 'D_N'\")";
+  const std::string rules = dru_of({"(rule win", cond2.c_str(), "\t(constraint length (min 12mm) (max 40mm))", ")", "(rule prs",
+                                    cond3.c_str(), "\t(constraint skew (max 0.5mm)", "\t\t(within_diff_pairs))", ")"});
+  {
+    const auto l = load_ruled(three_chicane_problem("D_P", "D_N", "X1"), rules, "cgp3");
+    const auto r = route::route_portfolio(l.board, l.rules, aligned(), 1, {}, 1).best;
+    CHECK(r.routed == 3);
+    CHECK(r.vias.size() == 4);  // the pair's two dips survive (2 vias each); X1 contributes none
+    CHECK(net_mm(l, r, "X1") > 17.0);  // X1's weave (17.576) is kept: no group guards it
+    CHECK(non_length_errors(l.board, l.rules, r) == 0);
+  }
+  {
+    const auto l = load_ruled(three_chicane_problem("D_P", "D_N", "X1"), "", "cgp4");
+    const auto r = route::route_portfolio(l.board, l.rules, aligned(), 1, {}, 1).best;
+    CHECK(r.vias.size() == 0);  // unruled control on the same geometry: every weave is kept
   }
 }
 
