@@ -192,6 +192,30 @@ std::string apply_option(RouteJob& job, const std::string& key, const json& v, c
   } else if (key == "no_gpu") {
     if (!get_bool()) return bad("a boolean");
     job.opt.gpu_device = bv ? -1 : default_gpu_device(true);
+  } else if (key == "redecompose") {
+    if (!get_long() || lv < 0 || lv > std::numeric_limits<int>::max()) return bad("a non-negative integer");
+    job.opt.redecomp_every = static_cast<int>(lv);
+  } else if (key == "optimize_copper") {
+    if (!get_bool()) return bad("a boolean");
+    job.optimize_copper = bv;
+  } else if (key == "via_search_mult") {
+    if (!get_double() || !std::isfinite(dv) || dv < 0 || dv > 100) return bad("a number between 0 and 100");
+    job.opt.via_search_mult = dv;
+  } else if (key == "judge_via_mm") {
+    if (!get_double() || !std::isfinite(dv) || dv < -1 || dv > 1000) return bad("a number between -1 and 1000");
+    job.opt.judge_via_mm = dv;
+  } else if (key == "stitch_vias") {
+    // The stitch pass's enabling options (doc 05 section 39, pre-Phase 4): without them the pass
+    // never runs in a batch job, and stitch_pair_transitions above could never take effect there.
+    if (!get_string()) return bad("a string");
+    if (sv != "planes" && sv != "return" && sv != "all") return bad("one of planes, return, all");
+    job.stitch_vias = sv;
+  } else if (key == "stitch_returns") {
+    if (!get_strings()) return bad("an array of strings");
+    job.stitch_returns = av;
+  } else if (key == "stitch_pair_transitions") {
+    if (!get_bool()) return bad("a boolean");
+    job.stitch_pair_transitions = bv;
   } else if (key == "heartbeat" || key == "heartbeat_s") {
     return "option '" + key + "': heartbeat is not available in batch mode (the live progress state is process-wide); route the board singly for a heartbeat";
   } else if (key == "threads") {
