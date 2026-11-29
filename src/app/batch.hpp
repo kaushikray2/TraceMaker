@@ -32,6 +32,16 @@ namespace tmk::app {
 //              "options": {"seed": 7}},   // per-board overrides of the batch options
 //             ...]}
 //
+// Option keys mirror the route flags in snake_case, each validated to its flag's range and
+// defaulting exactly as the flag does when a manifest omits it. The Phase 4 options are
+// included (issue #80): "redecompose", "optimize_copper", "via_search_mult", "judge_via_mm"
+// and "stitch_pair_transitions" - plus "stitch_vias"/"stitch_returns", the stitch pass's
+// enabling options, without which the pass (and so pair-transition stitching) can never run
+// in a batch job. (Explicit pair nets have no manifest form: pair nets are net ids the job
+// resolves from the loaded board, and named pairs already reach batch jobs on their own.)
+// The batch summary totals the jobs' banked redecomp counters (job_redecomp_rounds /
+// job_redecomp_changed, issue #74) across all jobs.
+//
 // Paths are resolved against the manifest's directory. Each board writes the same result
 // JSON a single `route --json` run writes; a board that fails (unreadable, bad option,
 // route error) gets an error result JSON instead and never stops the batch. The return
