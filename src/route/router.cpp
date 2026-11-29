@@ -3359,16 +3359,26 @@ struct Router::Impl {
   std::set<NetId> guard_nets;                          // nets with a ceiling or a group: the guarded nets
   std::set<NetId> guard_bus_nets;                      // members of bus groups (measured by bus_length)
   bool guard_on = false;
+  mutable std::map<std::pair<NetId, bool>, double> guard_floor_cache;  // issue 91: guard_floor() memo
 
   // A net's own window minimum in the given domain (0 when it has none): the floor of the skew clamp.
   double guard_floor(NetId net, bool time) const {
+    // Issue 91: a floor is a pure function of the board's rules, fixed for the whole run, so it
+    // is cached per (net, domain) instead of re-reading the rule engine for every member of
+    // every candidate. The cache is cleared when the guard is rebuilt.
+    const auto key = std::make_pair(net, time);
+    if (const auto it = guard_floor_cache.find(key); it != guard_floor_cache.end()) return it->second;
     const auto& rr = obs->rules();
+    double v = 0.0;
     if (time) {
       const auto k = rr.net_constraint(net, "length");
-      return k && k->time && k->min ? static_cast<double>(*k->min) : 0.0;
+      v = k && k->time && k->min ? static_cast<double>(*k->min) : 0.0;
+    } else {
+      const auto lc = rr.length_constraint(net);
+      v = lc.first ? static_cast<double>(*lc.first) : 0.0;
     }
-    const auto lc = rr.length_constraint(net);
-    return lc.first ? static_cast<double>(*lc.first) : 0.0;
+    guard_floor_cache[key] = v;
+    return v;
   }
   // A net's live value in a domain, measured as the tuners and the DRC measure it.
   double guard_value(NetId net, bool time, bool bus, const std::map<NetId, std::vector<int>>& by) {
@@ -3386,6 +3396,7 @@ struct Router::Impl {
     guard_nets.clear();
     guard_bus_nets.clear();
     guard_on = false;
+    guard_floor_cache.clear();
     const auto& rr = obs->rules();
     const auto by = routed_conns_by_net();
     if (by.empty()) return;
@@ -3418,6 +3429,12 @@ struct Router::Impl {
       std::sort(members.begin(), members.end());
       members.erase(std::unique(members.begin(), members.end()), members.end());
       if (members.size() < 2 || limit <= 0) return;
+      // Issue 91: the same group can arrive twice - a two-net .kicad_dru skew rule is found by
+      // the by_rule loop and again by the diff-pair loop below. A duplicate only repeats the
+      // same checks for every candidate; drop it (before the anchor measurement, so the
+      // duplicate costs nothing at build time either).
+      for (const auto& g0 : guard_groups)
+        if (g0.members == members && g0.time == time && g0.bus == bus && g0.limit == limit) return;
       GuardGroup g;
       g.members = members;
       g.time = time;
@@ -3511,7 +3528,14 @@ struct Router::Impl {
     bool any = false;
     for (NetId n : nets) any = any || guard_nets.count(n);
     if (!any) return out;
-    const auto by = routed_conns_by_net();
+    // Issue 91: the connection map is read only for bus members (bus_length); building it costs
+    // a pass over every connection, so build it only when a bus net is among the snapshot's.
+    std::map<NetId, std::vector<int>> by;
+    for (NetId n : nets)
+      if (guard_bus_nets.count(n)) {
+        by = routed_conns_by_net();
+        break;
+      }
     for (NetId n : nets) {
       if (!guard_nets.count(n)) continue;
       GuardSnap s;
@@ -3535,8 +3559,15 @@ struct Router::Impl {
     for (NetId n : touched) any = any || guard_nets.count(n);
     if (!any) return true;
     const double eps = 1e-3;  // the measures are integral nm / attoseconds; this only absorbs rounding
-    const auto by = routed_conns_by_net();
-    auto after_val = [&](NetId n, bool time, bool bus) { return guard_value(n, time, bus, by); };
+    // Issue 91: the connection map is read only for bus groups; build it on first bus use, not
+    // on every candidate the cost test passes.
+    const std::map<NetId, std::vector<int>> empty_by;
+    std::optional<std::map<NetId, std::vector<int>>> by;
+    auto after_val = [&](NetId n, bool time, bool bus) {
+      if (!bus) return guard_value(n, time, false, empty_by);
+      if (!by) by = routed_conns_by_net();
+      return guard_value(n, time, true, *by);
+    };
     auto before_val = [&](NetId n, bool time, bool bus) {
       const auto it = snap.find(n);
       if (it == snap.end()) return after_val(n, time, bus);
@@ -3558,8 +3589,12 @@ struct Router::Impl {
       bool first = true;
       for (NetId n : g.members) {
         const double fl = guard_floor(n, g.time);
-        const double ca = std::max(after_val(n, g.time, g.bus), fl);
-        const double cb = std::max(before_val(n, g.time, g.bus), fl);
+        const double va = after_val(n, g.time, g.bus);
+        const double ca = std::max(va, fl);
+        // Issue 91: a member absent from the snapshot is unchanged by the trade, so its before
+        // value IS its live value; routing it through before_val() measured it a second time
+        // (a full kicad_measure) for every untouched member of every candidate.
+        const double cb = std::max(snap.count(n) ? before_val(n, g.time, g.bus) : va, fl);
         if (first) {
           lo_a = hi_a = ca;
           lo_b = hi_b = cb;
