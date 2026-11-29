@@ -3300,6 +3300,252 @@ struct Router::Impl {
                                  // negative there means the price the search in progress pays.
     return (opt.judge_via_mm < 0 ? opt.via_cost_mm * via_cost_mult : opt.judge_via_mm) * 1e6;
   }
+  // Issue 86: the rules-aware keep guard for the clean-up via passes (optimize_vias, lns_vias, tidy_sweep).
+  // Those passes run BEFORE the length/delay/skew tuners, and the tuners can only lengthen - so at the
+  // aligned judge price (--judge-via-mm -1) a kept trade could push a ruled net past a ceiling the tuner
+  // can never pull it back under, or stretch one member of a skew group so far that matching the others
+  // becomes impossible (the ruled-board arm, bench/records/phase4a-judge-ruled-arm-2026-11-29.md:
+  // skewrule's worst skew excess went 0.026 mm -> 50.88 mm). The guard is an additional keep condition on
+  // top of the judged-cost test, evaluated only for candidates that already passed it and touch a
+  // guarded net:
+  //   - ceilings only, never floors: a kept trade may not increase a window-ruled net's excess over its
+  //     maximum (a below-minimum state is legitimate pre-tuning; the tuners meander up afterwards);
+  //   - skew is evaluated on floor-clamped members, v~ = max(v, the member's own window minimum) - the
+  //     tuners' lift-then-match order - so a member still below its floor does not count its shortfall
+  //     as spread (this is what lets ddr8's aligned-price win through);
+  //   - an anti-ratchet anchor: each group's clamped extremes are snapshotted when the guard is built
+  //     (at the clean-up phase's via passes; tidy_sweep builds its own per invocation), and no kept
+  //     trade may push a member past max(M~_init, m~_init + L), however many legal steps that takes;
+  //   - and the spread's excess over the limit may never grow: max(0, S~_after - L) <= max(0, S~_before - L).
+  // The rule sources are exactly wants_tuning()'s: the board's length and skew rules (ceilings from
+  // length_constraint and the ps `length` constraint; skew groups by net_rule_with, split into pairs
+  // under within_diff_pairs; pair limits from skew_constraint), opt.buses, opt.pair_skew and
+  // opt.pair_net_skew. Values are measured live (kicad_measure / bus_length) on the candidate state;
+  // no DRC checker is built inside the passes. A board with no ceiling or skew rule leaves the guard
+  // empty, and the passes stay byte-identical at any judge price.
+  struct GuardCeil {
+    NetId net;
+    bool time;   // the ceiling reads the delay (attoseconds), not the length (nm)
+    double max;  // the ceiling, in the same unit
+  };
+  struct GuardGroup {
+    std::vector<NetId> members;  // the group's routed members when the guard was built, ascending
+    bool time;                   // the group's domain: delay vs length
+    bool bus;                    // measure with bus_length (tracks + via heights), not kicad_measure
+    double limit = 0;            // L, in the group's unit
+    double anchor_lo = 0, anchor_hi = 0;  // the members' clamped extremes when the guard was built
+  };
+  std::vector<GuardCeil> guard_ceils;
+  std::vector<GuardGroup> guard_groups;
+  std::map<NetId, std::vector<int>> guard_groups_of;  // member net -> its groups' indices
+  std::set<NetId> guard_nets;                          // nets with a ceiling or a group: the guarded nets
+  std::set<NetId> guard_bus_nets;                      // members of bus groups (measured by bus_length)
+  bool guard_on = false;
+
+  // A net's own window minimum in the given domain (0 when it has none): the floor of the skew clamp.
+  double guard_floor(NetId net, bool time) const {
+    const auto& rr = obs->rules();
+    if (time) {
+      const auto k = rr.net_constraint(net, "length");
+      return k && k->time && k->min ? static_cast<double>(*k->min) : 0.0;
+    }
+    const auto lc = rr.length_constraint(net);
+    return lc.first ? static_cast<double>(*lc.first) : 0.0;
+  }
+  // A net's live value in a domain, measured as the tuners and the DRC measure it.
+  double guard_value(NetId net, bool time, bool bus, const std::map<NetId, std::vector<int>>& by) {
+    if (bus) {
+      const auto it = by.find(net);
+      return it == by.end() ? 0.0 : bus_length(net, it->second);
+    }
+    const auto m = kicad_measure(net);
+    return time ? m.total_delay() : m.total();
+  }
+  void build_guard() {
+    guard_ceils.clear();
+    guard_groups.clear();
+    guard_groups_of.clear();
+    guard_nets.clear();
+    guard_bus_nets.clear();
+    guard_on = false;
+    const auto& rr = obs->rules();
+    const auto by = routed_conns_by_net();
+    if (by.empty()) return;
+    for (const auto& entry : by) {
+      const NetId net = entry.first;
+      if (const auto lc = rr.length_constraint(net); lc.second) {
+        guard_ceils.push_back({net, false, static_cast<double>(*lc.second)});
+        guard_nets.insert(net);
+      }
+      if (const auto k = rr.net_constraint(net, "length"); k && k->time && k->max) {
+        guard_ceils.push_back({net, true, static_cast<double>(*k->max)});
+        guard_nets.insert(net);
+      }
+    }
+    auto add_group = [&](std::vector<NetId> members, bool time, bool bus, double limit) {
+      std::sort(members.begin(), members.end());
+      members.erase(std::unique(members.begin(), members.end()), members.end());
+      if (members.size() < 2 || limit <= 0) return;
+      GuardGroup g;
+      g.members = members;
+      g.time = time;
+      g.bus = bus;
+      g.limit = limit;
+      bool first = true;
+      for (NetId n : members) {
+        const double v = std::max(guard_value(n, time, bus, by), guard_floor(n, time));
+        if (first) {
+          g.anchor_lo = g.anchor_hi = v;
+          first = false;
+        } else {
+          g.anchor_lo = std::min(g.anchor_lo, v);
+          g.anchor_hi = std::max(g.anchor_hi, v);
+        }
+      }
+      const int idx = static_cast<int>(guard_groups.size());
+      guard_groups.push_back(std::move(g));
+      for (NetId n : guard_groups.back().members) {
+        guard_groups_of[n].push_back(idx);
+        guard_nets.insert(n);
+        if (bus) guard_bus_nets.insert(n);
+      }
+    };
+    // The board's skew rules, grouped as tune_delays groups them: by the last rule giving the net a
+    // `skew` constraint, split into pairs when the rule says within_diff_pairs.
+    std::map<int, std::vector<NetId>> by_rule;
+    for (const auto& entry : by)
+      if (const int ri = rr.net_rule_with(entry.first, "skew"); ri >= 0) by_rule[ri].push_back(entry.first);
+    for (auto& [ri, members] : by_rule) {
+      const auto k = rr.net_constraint(members.front(), "skew");
+      if (!k || !k->max) continue;
+      if (std::find(k->items.begin(), k->items.end(), "within_diff_pairs") != k->items.end()) {
+        for (NetId n : members) {
+          const NetId q = rr.dp_partner(n);
+          if (q > n && std::find(members.begin(), members.end(), q) != members.end())
+            add_group({n, q}, k->time, false, static_cast<double>(*k->max));
+        }
+      } else {
+        add_group(members, k->time, false, static_cast<double>(*k->max));
+      }
+    }
+    // Buses: the members tune_bus_skew measures (every connection of the net routed), at the bus limit.
+    std::set<NetId> open;
+    for (const auto& st : cs)
+      if (!st.routed) open.insert(st.c.net);
+    for (const auto& g : opt.buses) {
+      if (g.skew <= 0) continue;
+      std::vector<NetId> members;
+      for (NetId n : g.nets)
+        if (by.count(n) && !open.count(n)) members.push_back(n);
+      add_group(std::move(members), false, true, static_cast<double>(g.skew));
+    }
+    // Differential pairs, with tune_skew's sources and precedence: a board rule for a named pair,
+    // then the pair's own limit (component rules), then --pair-skew-mm.
+    for (const auto& ea : by)
+      for (const auto& eb : by) {
+        const NetId na = ea.first, nb = eb.first;
+        if (na >= nb) continue;
+        const bool named = rr.coupled_diff_pair(na, nb);
+        if (!named && !((opt.pair_skew > 0 || !opt.pair_net_skew.empty()) && pair_wanted(na, nb))) continue;
+        bool have = false;
+        Coord limit = 0;
+        if (const auto rule = named ? rr.skew_constraint(na) : std::nullopt) {
+          limit = *rule;
+          have = true;
+        }
+        if (!have)
+          for (std::size_t k = 0; k < opt.pair_nets.size() && k < opt.pair_net_skew.size(); ++k)
+            if (opt.pair_net_skew[k] > 0 &&
+                ((opt.pair_nets[k].first == na && opt.pair_nets[k].second == nb) || (opt.pair_nets[k].first == nb && opt.pair_nets[k].second == na))) {
+              limit = opt.pair_net_skew[k];
+              have = true;
+            }
+        if (!have && opt.pair_skew > 0 && pair_wanted(na, nb)) {
+          limit = opt.pair_skew;
+          have = true;
+        }
+        if (have) add_group({na, nb}, false, false, static_cast<double>(limit));
+      }
+    guard_on = !guard_nets.empty();
+  }
+  // One guarded net's three measures (the check picks the one each rule reads).
+  struct GuardSnap {
+    double len = 0, delay = 0, buslen = 0;
+  };
+  // The guarded values of the given nets, taken before a trade lifts their copper. Empty when the
+  // guard is off or none of the given nets is guarded.
+  std::map<NetId, GuardSnap> guard_snapshot(const std::vector<NetId>& nets) {
+    std::map<NetId, GuardSnap> out;
+    if (!guard_on) return out;
+    bool any = false;
+    for (NetId n : nets) any = any || guard_nets.count(n);
+    if (!any) return out;
+    const auto by = routed_conns_by_net();
+    for (NetId n : nets) {
+      if (!guard_nets.count(n)) continue;
+      GuardSnap s;
+      const auto m = kicad_measure(n);
+      s.len = m.total();
+      s.delay = m.total_delay();
+      if (guard_bus_nets.count(n)) {
+        const auto it = by.find(n);
+        s.buslen = it == by.end() ? 0.0 : bus_length(n, it->second);
+      }
+      out[n] = s;
+    }
+    return out;
+  }
+  // The guard's verdict on a candidate the judged-cost test already accepted: `touched` are the nets
+  // whose copper the trade changed and `snap` their values from before the lift (guard_snapshot).
+  // A group member absent from `snap` is unchanged by the trade, so its before value is its live one.
+  bool guard_allows(const std::vector<NetId>& touched, const std::map<NetId, GuardSnap>& snap) {
+    if (!guard_on) return true;
+    bool any = false;
+    for (NetId n : touched) any = any || guard_nets.count(n);
+    if (!any) return true;
+    const double eps = 1e-3;  // the measures are integral nm / attoseconds; this only absorbs rounding
+    const auto by = routed_conns_by_net();
+    auto after_val = [&](NetId n, bool time, bool bus) { return guard_value(n, time, bus, by); };
+    auto before_val = [&](NetId n, bool time, bool bus) {
+      const auto it = snap.find(n);
+      if (it == snap.end()) return after_val(n, time, bus);
+      return bus ? it->second.buslen : time ? it->second.delay : it->second.len;
+    };
+    for (const auto& c : guard_ceils) {
+      if (!snap.count(c.net)) continue;  // an untouched net's excess cannot have moved
+      const double va = after_val(c.net, c.time, false), vb = before_val(c.net, c.time, false);
+      if (std::max(0.0, va - c.max) > std::max(0.0, vb - c.max) + eps) return false;
+    }
+    std::set<int> todo;
+    for (NetId n : touched) {
+      const auto it = guard_groups_of.find(n);
+      if (it != guard_groups_of.end()) todo.insert(it->second.begin(), it->second.end());
+    }
+    for (const int gi : todo) {
+      const auto& g = guard_groups[static_cast<std::size_t>(gi)];
+      double lo_a = 0, hi_a = 0, lo_b = 0, hi_b = 0;
+      bool first = true;
+      for (NetId n : g.members) {
+        const double fl = guard_floor(n, g.time);
+        const double ca = std::max(after_val(n, g.time, g.bus), fl);
+        const double cb = std::max(before_val(n, g.time, g.bus), fl);
+        if (first) {
+          lo_a = hi_a = ca;
+          lo_b = hi_b = cb;
+          first = false;
+        } else {
+          lo_a = std::min(lo_a, ca);
+          hi_a = std::max(hi_a, ca);
+          lo_b = std::min(lo_b, cb);
+          hi_b = std::max(hi_b, cb);
+        }
+      }
+      if (first) continue;
+      if (hi_a > std::max(g.anchor_hi, g.anchor_lo + g.limit) + eps) return false;  // the anti-ratchet anchor
+      if (std::max(0.0, hi_a - lo_a - g.limit) > std::max(0.0, hi_b - lo_b - g.limit) + eps) return false;
+    }
+    return true;
+  }
   bool via_retry_on = false;    // the search under way is a via retry (its own nogoods)
   bool bypass_nogoods = false;  // clean-up re-routes are judged on their own  // set when GPU fields cost too much wall-clock time (see search)
   int rip_cap = 0;  // per-connection rip limit (opt.max_rips_per_connection, raised by diversified restarts)
@@ -6280,6 +6526,7 @@ struct Router::Impl {
   // costs); the new copper is kept only if length + the judge price per via went down (opt.judge_via_mm, 2 mm by default), else the old copper comes back exactly. A route
   // can only get cheaper, and the room a detour or loop gave up may be what an open connection needs. Longest excess first.
   int tidy_sweep() {
+    build_guard();  // issue 86: the sweep runs mid-routing, so it anchors on the state it starts from
     struct Old { drc::ItemKind kind; int index; };
     auto cost_of = [&](const std::vector<int>& items) {
       double len = 0;
@@ -6306,6 +6553,7 @@ struct Router::Impl {
       if (out_of_budget()) break;
       auto& st = cs[static_cast<std::size_t>(ci)];
       const double old_cost = cost_of(st.items);
+      const auto gsnap = guard_snapshot({st.c.net});  // issue 86: the net's ruled values before the lift
       std::vector<Old> saved;
       for (int item : st.items) {
         const auto& it = obs->copper().items[static_cast<std::size_t>(item)];
@@ -6315,7 +6563,7 @@ struct Router::Impl {
       st.items.clear();
       current = ci;
       const bool ok = search_and_commit(st.c, false);
-      if (ok && cost_of(st.items) < old_cost - 1e3) {
+      if (ok && cost_of(st.items) < old_cost - 1e3 && guard_allows({st.c.net}, gsnap)) {
         ++done;
         continue;
       }
@@ -6364,6 +6612,7 @@ struct Router::Impl {
       auto& st = cs[static_cast<std::size_t>(ci)];
       int old_v = 0;
       const double old_cost = cost_of(st.items, old_v);
+      const auto gsnap = guard_snapshot({st.c.net});  // issue 86: the net's ruled values before the lift
       std::vector<Old> saved;
       for (int item : st.items) {
         const auto& it = obs->copper().items[static_cast<std::size_t>(item)];
@@ -6377,7 +6626,7 @@ struct Router::Impl {
       const bool ok = search_and_commit(st.c, false);
       int new_v = 0;
       const double new_cost = ok ? cost_of(st.items, new_v) : 0;
-      if (ok && new_cost < old_cost - 1e3) {
+      if (ok && new_cost < old_cost - 1e3 && guard_allows({st.c.net}, gsnap)) {
         ++res.optimized;
         continue;
       }
@@ -6458,6 +6707,12 @@ struct Router::Impl {
           group.push_back(o);
       }
       double before = 0;
+      std::vector<NetId> touched;
+      for (int c : group) {
+        const NetId n = cs[static_cast<std::size_t>(c)].c.net;
+        if (std::find(touched.begin(), touched.end(), n) == touched.end()) touched.push_back(n);
+      }
+      const auto gsnap = guard_snapshot(touched);  // issue 86: the group's ruled values before the lift
       std::vector<std::vector<Old>> saved(group.size());
       for (std::size_t g = 0; g < group.size(); ++g) {
         auto& st = cs[static_cast<std::size_t>(group[g])];
@@ -6486,7 +6741,7 @@ struct Router::Impl {
       double after = 0;
       if (ok)
         for (int c : group) after += conn_cost(cs[static_cast<std::size_t>(c)].items);
-      if (ok && after < before - 1e3) {
+      if (ok && after < before - 1e3 && guard_allows(touched, gsnap)) {
         ++improved;
         continue;
       }
@@ -8623,6 +8878,7 @@ struct Router::Impl {
       // the passes run only on budget left over, exactly as before.
       const double keep_scale = budget_scale;
       if (opt.cleanup_work > 0) budget_scale = std::max(budget_scale, allowance_scale(opt.cleanup_work));
+      build_guard();  // issue 86: anchor the skew groups on this state; the rounds and lns_vias share it
       for (int round = 0; round < 4 && !out_of_budget(); ++round) {  // repeat while connections still improve
         const int before = res.optimized;
         optimize_vias();

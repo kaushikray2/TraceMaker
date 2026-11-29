@@ -1,0 +1,409 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Issue #86: the rules-aware keep guard for the clean-up via passes (optimize_vias, lns_vias,
+// tidy_sweep). At the aligned judge price (--judge-via-mm -1) the passes run BEFORE the length/skew
+// tuners, and the tuners can only lengthen: an unguarded trade can push a ruled net past a length
+// ceiling or ladder a skew group past its limit, and no later stage can undo it (bench record
+// phase4a-judge-ruled-arm-2026-11-29: skewrule excess 0.026 -> 50.88 mm). The guard adds one
+// necessary keep condition on top of the cost test, measured live: window ceilings may not grow
+// (floors never block - below-min is the tuners' normal starting point), and skew groups are
+// judged on members clamped at their own window floor, against an anchor snapshotted when the
+// clean-up phase starts. Unruled boards short-circuit: the passes are byte-identical.
+//
+// Fixtures: the judge-align wall chicane (tests/test_judge_align.cpp). Routing at 3 mm/via picks
+// the layer dip (8 mm of track + 2 vias, measured 11.160 mm with via heights); the clean-up
+// search at 30 mm/via finds the same-layer weave (measured 17.561 mm, 0 vias), which the 2 mm
+// judge refuses (9 mm of track for 2 vias) and the aligned judge keeps (9 < 2 x 30). Calibration
+// on the two-chicane variant: dips 11.161 mm, weaves 17.576 mm (seeded, measured). The dru
+// conditions name the routed nets directly: a class-wide condition would also match the wall
+// obstacles' own net (the SRJ converter makes them pads), and the DRC length/skew checks would
+// report that copper-less net as a phantom fault - the guard itself only ever sees routed nets.
+#include <catch2/catch_test_macros.hpp>
+
+#include <unistd.h>
+
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <initializer_list>
+#include <nlohmann/json.hpp>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "drc/drc.hpp"
+#include "drc/length.hpp"
+#include "io/kicad/board_reader.hpp"
+#include "io/kicad/project_reader.hpp"
+#include "io/srj/srj.hpp"
+#include "route/router.hpp"
+
+namespace fs = std::filesystem;
+using nlohmann::json;
+using namespace tmk;
+
+namespace {
+
+std::string wall_problem() {
+  json p;
+  p["layerCount"] = 2;
+  p["minTraceWidth"] = 0.12;
+  p["bounds"] = {{"minX", -6.0}, {"maxX", 6.0}, {"minY", -7.0}, {"maxY", 7.0}};
+  json obstacles = json::array(), connections = json::array();
+  obstacles.push_back({{"type", "rect"}, {"layers", {"top"}}, {"center", {{"x", -4.0}, {"y", 0.0}}}, {"width", 0.6}, {"height", 0.5},
+                       {"connectedTo", {"a"}}, {"obstacleId", "pad_a"}, {"componentId", "A"}});
+  obstacles.push_back({{"type", "rect"}, {"layers", {"top"}}, {"center", {{"x", 4.0}, {"y", 0.0}}}, {"width", 0.6}, {"height", 0.5},
+                       {"connectedTo", {"b"}}, {"obstacleId", "pad_b"}, {"componentId", "B"}});
+  obstacles.push_back({{"type", "rect"}, {"layers", {"top"}}, {"center", {{"x", -1.1}, {"y", 1.5}}}, {"width", 0.8}, {"height", 9.0},
+                       {"obstacleId", "wall1"}, {"componentId", "WALL"}});
+  obstacles.push_back({{"type", "rect"}, {"layers", {"top"}}, {"center", {{"x", 1.1}, {"y", -1.5}}}, {"width", 0.8}, {"height", 9.0},
+                       {"obstacleId", "wall2"}, {"componentId", "WALL"}});
+  connections.push_back({{"name", "c0"},
+                         {"pointsToConnect",
+                          {{{"x", -4.0}, {"y", 0.0}, {"layer", "top"}, {"pointId", "a"}}, {{"x", 4.0}, {"y", 0.0}, {"layer", "top"}, {"pointId", "b"}}}}});
+  p["obstacles"] = obstacles;
+  p["connections"] = connections;
+  return p.dump();
+}
+
+// Two independent chicanes (see the calibration note in the header): one connection per chicane,
+// far enough apart that neither the weaves nor the walls interact.
+std::string two_chicane_problem(const char* n0 = "c0", const char* n1 = "c1") {
+  json p;
+  p["layerCount"] = 2;
+  p["minTraceWidth"] = 0.12;
+  p["bounds"] = {{"minX", -6.0}, {"maxX", 6.0}, {"minY", -13.5}, {"maxY", 13.5}};
+  json obstacles = json::array(), connections = json::array();
+  auto pad = [&](const char* id, double x, double y, const char* comp) {
+    obstacles.push_back({{"type", "rect"}, {"layers", {"top"}}, {"center", {{"x", x}, {"y", y}}}, {"width", 0.6}, {"height", 0.5},
+                         {"connectedTo", {id}}, {"obstacleId", std::string("pad_") + id}, {"componentId", comp}});
+  };
+  auto wall = [&](double x, double y, const char* id) {
+    obstacles.push_back({{"type", "rect"}, {"layers", {"top"}}, {"center", {{"x", x}, {"y", y}}}, {"width", 0.8}, {"height", 9.0},
+                         {"obstacleId", id}, {"componentId", "WALL"}});
+  };
+  pad("a0", -4.0, -6.5, "A");
+  pad("a1", 4.0, -6.5, "A");
+  wall(-1.1, -5.0, "wa1");
+  wall(1.1, -8.0, "wa2");
+  pad("b0", -4.0, 6.5, "B");
+  pad("b1", 4.0, 6.5, "B");
+  wall(-1.1, 5.0, "wb1");
+  wall(1.1, 8.0, "wb2");
+  connections.push_back({{"name", n0},
+                         {"pointsToConnect",
+                          {{{"x", -4.0}, {"y", -6.5}, {"layer", "top"}, {"pointId", "a0"}}, {{"x", 4.0}, {"y", -6.5}, {"layer", "top"}, {"pointId", "a1"}}}}});
+  connections.push_back({{"name", n1},
+                         {"pointsToConnect",
+                          {{{"x", -4.0}, {"y", 6.5}, {"layer", "top"}, {"pointId", "b0"}}, {{"x", 4.0}, {"y", 6.5}, {"layer", "top"}, {"pointId", "b1"}}}}});
+  p["obstacles"] = obstacles;
+  p["connections"] = connections;
+  return p.dump();
+}
+
+// The test_redecomp ball-grid breakout (tests/test_judge_align.cpp): a dense negotiation board
+// where tidy_sweep genuinely finds a trade (see the tidy test below).
+std::string breakout_problem() {
+  json p;
+  p["layerCount"] = 2;
+  p["minTraceWidth"] = 0.12;
+  p["bounds"] = {{"minX", -10.0}, {"maxX", 10.0}, {"minY", -7.0}, {"maxY", 7.0}};
+  json obstacles = json::array(), connections = json::array();
+  std::vector<std::pair<double, double>> ring;
+  for (int i = 0; i < 8; ++i) ring.push_back({-4.2 + 1.2 * i, 5.2});
+  for (int i = 0; i < 8; ++i) ring.push_back({-4.2 + 1.2 * i, -5.2});
+  for (int i = 0; i < 4; ++i) ring.push_back({-5.2, -1.8 + 1.2 * i});
+  for (int i = 0; i < 4; ++i) ring.push_back({5.2, -1.8 + 1.2 * i});
+  int n = 0;
+  for (int gy = -2; gy <= 2; ++gy)
+    for (int gx = -2; gx <= 2; ++gx) {
+      const double x = 0.8 * gx, y = 0.8 * gy;
+      const bool ball_in_use = !(gx == 0 && gy == 0);
+      const std::string id = "b" + std::to_string(n), tp = "t" + std::to_string(n);
+      obstacles.push_back({{"type", "rect"}, {"layers", {"bottom"}}, {"center", {{"x", x}, {"y", y}}}, {"width", 0.36}, {"height", 0.36},
+                           {"connectedTo", {id}}, {"obstacleId", "pad_" + id}, {"componentId", "bga"}});
+      if (ball_in_use) {
+        const auto [tx, ty] = ring[static_cast<std::size_t>((n * 5) % 24)];
+        obstacles.push_back({{"type", "rect"}, {"layers", {"top"}}, {"center", {{"x", tx}, {"y", ty}}}, {"width", 0.6}, {"height", 0.5},
+                             {"connectedTo", {tp}}, {"obstacleId", "pad_" + tp}, {"componentId", "T" + std::to_string(n)}});
+        connections.push_back({{"name", "c" + std::to_string(n)},
+                               {"pointsToConnect",
+                                {{{"x", x}, {"y", y}, {"layer", "bottom"}, {"pointId", id}}, {{"x", tx}, {"y", ty}, {"layer", "top"}, {"pointId", tp}}}},
+                               {"rootConnectionName", "c" + std::to_string(n)}});
+      }
+      ++n;
+    }
+  p["obstacles"] = obstacles;
+  p["connections"] = connections;
+  return p.dump();
+}
+
+// Join dru source lines (SRJ-converted boards carry no length/skew rules of their own, so the
+// test writes the .kicad_dru next to the converted board).
+std::string dru_of(std::initializer_list<const char*> lines) {
+  std::string s = "(version 1)";
+  s += static_cast<char>(10);
+  for (const char* l : lines) {
+    s += l;
+    s += static_cast<char>(10);
+  }
+  return s;
+}
+
+struct Loaded {
+  model::Board board;
+  model::DesignRules rules;
+};
+
+Loaded load_ruled(const std::string& problem, const std::string& dru, const char* tag) {
+  const auto files = io::srj_to_kicad(io::read_srj(problem));
+  const fs::path dir = fs::temp_directory_path() / (std::string("tm_cleanup_guard_test_") + tag + "_" + std::to_string(::getpid()));
+  fs::create_directories(dir);
+  const fs::path pcb = dir / "b.kicad_pcb";
+  std::ofstream(pcb) << files.pcb;
+  std::ofstream(dir / "b.kicad_pro") << files.pro;
+  if (!dru.empty()) std::ofstream(dir / "b.kicad_dru") << dru;
+  Loaded l{io::read_board_file(pcb.string()).board, io::read_design_rules(pcb.string())};
+  fs::remove_all(dir);
+  return l;
+}
+
+route::RouterOptions options() {
+  route::RouterOptions o;
+  o.work_budget = 4000000;
+  o.time_limit_s = 3600;
+  o.gpu_device = -1;
+  o.txn = 0;
+  return o;
+}
+
+route::RouterOptions aligned() {
+  route::RouterOptions o = options();
+  o.judge_via_mm = -1.0;
+  return o;
+}
+
+// DRC errors that are not length-window faults (the cgf2 case below explains the exception).
+int non_length_errors(model::Board b, const model::DesignRules& r, const route::RouteResult& res) {
+  for (const auto& t : res.tracks) b.tracks.push_back(t);
+  for (const auto& v : res.vias) b.vias.push_back(v);
+  int n = 0;
+  for (const auto& v : drc::run_drc(b, r).violations)
+    if (v.severity == "error" && v.type != "unconnected_items" && v.type != "length_out_of_range") ++n;
+  return n;
+}
+
+int errors(model::Board b, const model::DesignRules& r, const route::RouteResult& res) {
+  for (const auto& t : res.tracks) b.tracks.push_back(t);
+  for (const auto& v : res.vias) b.vias.push_back(v);
+  int n = 0;
+  for (const auto& v : drc::run_drc(b, r).violations)
+    if (v.severity == "error" && v.type != "unconnected_items") ++n;
+  return n;
+}
+
+model::NetId net_id(const model::Board& b, const std::string& name) {
+  for (std::size_t i = 0; i < b.nets.size(); ++i)
+    if (b.nets[i].name == name) return static_cast<model::NetId>(i);
+  return -1;
+}
+
+// A net's KiCad-measured length on the finished board (tracks + via heights), in mm.
+double net_mm(const Loaded& l, const route::RouteResult& res, const std::string& name) {
+  model::Board b = l.board;
+  for (const auto& t : res.tracks) b.tracks.push_back(t);
+  for (const auto& v : res.vias) b.vias.push_back(v);
+  const model::NetId id = net_id(b, name);
+  if (id < 0) return -1;
+  drc::LengthItems li;
+  for (std::size_t i = 0; i < b.pads.size(); ++i)
+    if (b.pads[i].net == id && b.pads[i].copper) li.pads.push_back(static_cast<int>(i));
+  for (std::size_t i = 0; i < b.tracks.size(); ++i)
+    if (b.tracks[i].net == id) li.tracks.push_back(static_cast<int>(i));
+  for (std::size_t i = 0; i < b.vias.size(); ++i)
+    if (b.vias[i].net == id) li.vias.push_back(static_cast<int>(i));
+  const auto vh = drc::via_heights(b, l.rules);
+  return drc::net_length(b, l.rules, vh, li, l.rules.profile_of(l.rules.class_for(name))).total() / 1e6;
+}
+
+}  // namespace
+
+TEST_CASE("cleanup guard: a trade past a length ceiling is refused, one inside it is kept", "[cleanup_guard]") {
+  // The weave measures 17.561 mm against the dip's 11.160 mm: a 14 mm ceiling sits between them.
+  const std::string ceil14 = dru_of({"(rule ceil", "\t(condition \"A.NetName == 'c0'\")", "\t(constraint length (max 14mm))", ")"});
+  const std::string ceil20 = dru_of({"(rule ceil", "\t(condition \"A.NetName == 'c0'\")", "\t(constraint length (max 20mm))", ")"});
+  {
+    const auto l = load_ruled(wall_problem(), ceil14, "cgc1");
+    const auto r = route::route_portfolio(l.board, l.rules, aligned(), 1, {}, 1).best;
+    CHECK(r.routed == 1);
+    CHECK(r.vias.size() == 2);  // the weave would cross the ceiling: the dip survives clean-up
+    CHECK(errors(l.board, l.rules, r) == 0);
+  }
+  {
+    const auto l = load_ruled(wall_problem(), ceil20, "cgc2");
+    const auto r = route::route_portfolio(l.board, l.rules, aligned(), 1, {}, 1).best;
+    CHECK(r.vias.size() == 0);  // the weave stays under a 20 mm ceiling: kept
+    CHECK(errors(l.board, l.rules, r) == 0);
+  }
+  {
+    const auto l = load_ruled(wall_problem(), "", "cgc3");
+    const auto r = route::route_portfolio(l.board, l.rules, aligned(), 1, {}, 1).best;
+    CHECK(r.vias.size() == 0);  // unruled control: the aligned judge keeps the weave
+  }
+  {
+    const auto l = load_ruled(wall_problem(), ceil14, "cgc4");
+    const auto r = route::route_portfolio(l.board, l.rules, options(), 1, {}, 1).best;
+    CHECK(r.vias.size() == 2);  // the default 2 mm judge refuses the weave on price alone
+  }
+}
+
+TEST_CASE("cleanup guard: window floors never block a trade", "[cleanup_guard]") {
+  // The dip (11.160 mm) sits below a 13 mm floor at clean-up time; the tuners meander up
+  // afterwards. A floor must not refuse the trade - only a ceiling may.
+  const std::string floor_only =
+      dru_of({"(rule flr", "\t(condition \"A.NetName == 'c0'\")", "\t(constraint length (min 13mm))", ")"});
+  const std::string floor_and_ceil =
+      dru_of({"(rule flr", "\t(condition \"A.NetName == 'c0'\")", "\t(constraint length (min 13mm) (max 14mm))", ")"});
+  {
+    const auto l = load_ruled(wall_problem(), floor_only, "cgf1");
+    const auto r = route::route_portfolio(l.board, l.rules, aligned(), 1, {}, 1).best;
+    CHECK(r.vias.size() == 0);  // below-min before the trade: the weave is kept
+    CHECK(errors(l.board, l.rules, r) == 0);
+  }
+  {
+    const auto l = load_ruled(wall_problem(), floor_and_ceil, "cgf2");
+    const auto r = route::route_portfolio(l.board, l.rules, aligned(), 1, {}, 1).best;
+    CHECK(r.vias.size() == 2);  // still below the floor, but the weave crosses the 14 mm ceiling
+    // The surviving dip is then meandered up by tune_lengths, whose smallest trombone adds
+    // +6.000 mm (measured: 11.160 -> 17.160 mm) and overshoots this 1 mm window - a pre-existing
+    // tuner granularity, not a guard effect. What is asserted here is the guard's keep decision
+    // and that nothing but that length fault remains.
+    CHECK(non_length_errors(l.board, l.rules, r) == 0);
+  }
+}
+
+TEST_CASE("cleanup guard: skew members are clamped at their window floor", "[cleanup_guard]") {
+  // The ddr8 shape from the ruled-arm record: every group member carries a length window AND the
+  // group a skew limit, and pre-tuning every member sits below its floor. Judged raw, moving one
+  // member from its dip (11.161 mm) to its weave (17.576 mm) opens a 6.4 mm spread and the trade
+  // dies; judged clamped at the 17 mm floor the same move is a 0.576 mm spread inside a 1 mm
+  // limit, and the record's win (fewer vias, members converging on the window) survives.
+  const std::string cond = "\t(condition \"A.NetName == 'c0' || A.NetName == 'c1'\")";
+  const std::string clamped = dru_of({"(rule win", cond.c_str(), "\t(constraint length (min 17mm) (max 40mm))", ")",
+                                      "(rule skw", cond.c_str(), "\t(constraint skew (max 1mm))", ")"});
+  const std::string blocked = dru_of({"(rule win", cond.c_str(), "\t(constraint length (min 12mm) (max 40mm))", ")",
+                                      "(rule skw", cond.c_str(), "\t(constraint skew (max 0.5mm))", ")"});
+  {
+    const auto l = load_ruled(two_chicane_problem(), clamped, "cgs1");
+    const auto r = route::route_portfolio(l.board, l.rules, aligned(), 1, {}, 1).best;
+    CHECK(r.routed == 2);
+    CHECK(r.vias.size() == 0);  // both weaves kept under the clamp
+    CHECK(errors(l.board, l.rules, r) == 0);
+  }
+  {
+    // Floor 12 mm, limit 0.5 mm: clamped, the first weave alone spreads the group 17.576 - 12 =
+    // 5.576 mm and the anchored budget is max(12, 12.5) = 12.5 mm - both weaves are refused.
+    // This is also the ratchet shape: two individually length-legal trades whose joint effect
+    // ladders the group past its limit, stopped because the anchor never re-baselines.
+    const auto l = load_ruled(two_chicane_problem(), blocked, "cgs2");
+    const auto r = route::route_portfolio(l.board, l.rules, aligned(), 1, {}, 1).best;
+    CHECK(r.routed == 2);
+    CHECK(r.vias.size() == 4);
+    CHECK(errors(l.board, l.rules, r) == 0);
+  }
+  {
+    const auto l = load_ruled(two_chicane_problem(), "", "cgs3");
+    const auto r = route::route_portfolio(l.board, l.rules, aligned(), 1, {}, 1).best;
+    CHECK(r.vias.size() == 0);  // unruled control
+  }
+}
+
+TEST_CASE("cleanup guard: within_diff_pairs skew groups are guarded", "[cleanup_guard]") {
+  const std::string cond = "\t(condition \"A.NetName == 'D_P' || A.NetName == 'D_N'\")";
+  const std::string pair = dru_of({"(rule win", cond.c_str(), "\t(constraint length (min 12mm) (max 40mm))", ")", "(rule prs",
+                                   cond.c_str(), "\t(constraint skew (max 0.5mm)", "\t\t(opt \"within_diff_pairs\"))", ")"});
+  {
+    const auto l = load_ruled(two_chicane_problem("D_P", "D_N"), pair, "cgp1");
+    const auto r = route::route_portfolio(l.board, l.rules, aligned(), 1, {}, 1).best;
+    CHECK(r.routed == 2);
+    CHECK(r.vias.size() == 4);  // the pair may not spread: both dips survive
+    CHECK(errors(l.board, l.rules, r) == 0);
+  }
+  {
+    const auto l = load_ruled(two_chicane_problem("D_P", "D_N"), "", "cgp2");
+    const auto r = route::route_portfolio(l.board, l.rules, aligned(), 1, {}, 1).best;
+    CHECK(r.vias.size() == 0);  // unruled control on the same geometry
+  }
+}
+
+TEST_CASE("cleanup guard: option pair-skew groups are guarded", "[cleanup_guard]") {
+  // No .kicad_dru at all: the group comes from RouterOptions (the --pair/--pair-skew source that
+  // wants_tuning() also sees). The two chicanes are declared a pair with a 0.5 mm skew limit.
+  const auto l = load_ruled(two_chicane_problem(), "", "cgo1");
+  const model::NetId a = net_id(l.board, "c0");
+  const model::NetId b = net_id(l.board, "c1");
+  REQUIRE(a >= 0);
+  REQUIRE(b >= 0);
+  {
+    route::RouterOptions o = aligned();
+    o.pair_nets = {{a, b}};
+    o.pair_net_skew = {500'000};
+    const auto r = route::route_portfolio(l.board, l.rules, o, 1, {}, 1).best;
+    CHECK(r.routed == 2);
+    CHECK(r.vias.size() == 4);  // guarded by the options pair alone
+    CHECK(errors(l.board, l.rules, r) == 0);
+  }
+  {
+    route::RouterOptions o = aligned();
+    o.pair_nets = {{a, b}};
+    o.pair_net_skew = {10'000'000};
+    const auto r = route::route_portfolio(l.board, l.rules, o, 1, {}, 1).best;
+    CHECK(r.vias.size() == 0);  // a 10 mm limit admits the 6.4 mm spread: kept
+  }
+  {
+    const auto r = route::route_portfolio(l.board, l.rules, aligned(), 1, {}, 1).best;
+    CHECK(r.vias.size() == 0);  // no pair declared: unguarded control
+  }
+}
+
+TEST_CASE("cleanup guard: tidy_sweep trades are guarded", "[cleanup_guard]") {
+  // On the breakout board tidy_sweep finds exactly one trade (seeded, measured): it shortens c18
+  // by 0.008 mm at equal vias. c18 is the shorter member of an options pair with c1, so the
+  // shortening GROWS the pair spread by the same 0.008 mm. The test measures the tidy-off spread
+  // itself and places the pair limit inside that delta: 0.004 mm above the spread tidy starts
+  // from. With the limit there the trade must be refused; with a loose limit it must be kept.
+  // (The chicane fixtures cannot exercise tidy: their re-route at the routing via price finds the
+  // incumbent again, so tidy never has a candidate there. Calibration: c18 8.237 -> 8.229 mm,
+  // c1 unchanged, exactly one tidied connection, vias unchanged at 35 with the pair declared.)
+  const auto l = load_ruled(breakout_problem(), "", "cgt0");
+  const model::NetId a = net_id(l.board, "c18");
+  const model::NetId b = net_id(l.board, "c1");
+  REQUIRE(a >= 0);
+  REQUIRE(b >= 0);
+  auto run = [&](bool tidy_on, Coord skew) {
+    route::RouterOptions o = options();
+    o.optimize = false;
+    o.tidy = tidy_on ? 1 : 0;
+    o.pair_nets = {{a, b}};
+    o.pair_net_skew = {skew};
+    return route::route_portfolio(l.board, l.rules, o, 1, {}, 1).best;
+  };
+  const auto off = run(false, 0);
+  REQUIRE(off.routed == 24);
+  const double c18_off = net_mm(l, off, "c18");
+  const double spread = net_mm(l, off, "c1") - c18_off;
+  REQUIRE(c18_off > 0);
+  REQUIRE(spread > 0);
+  {
+    const auto r = run(true, static_cast<Coord>((spread + 0.004) * 1e6));
+    CHECK(r.routed == 24);
+    CHECK(r.tidied == 0);  // the spread may not grow past the limit: the tidy trade is refused
+    CHECK(std::abs(net_mm(l, r, "c18") - c18_off) < 0.001);
+    CHECK(errors(l.board, l.rules, r) == 0);
+  }
+  {
+    const auto r = run(true, static_cast<Coord>((spread + 0.1) * 1e6));
+    CHECK(r.tidied >= 1);  // a loose limit admits the trade
+    CHECK(net_mm(l, r, "c18") < c18_off - 0.004);
+    CHECK(errors(l.board, l.rules, r) == 0);
+  }
+}
