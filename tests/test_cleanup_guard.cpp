@@ -400,6 +400,37 @@ TEST_CASE("cleanup guard: within_diff_pairs splits a rule group into pairs, not 
   }
 }
 
+TEST_CASE("cleanup guard: a pre-routed pair half still guards the routed half", "[cleanup_guard]") {
+  // Issue 88: build_guard() formed its groups from routed_conns_by_net() alone, so a net whose
+  // copper is entirely pre-existing on the input board never joined its group - a locked pair
+  // half beside a routed one left the routed half unguarded (the one-member candidate set is
+  // dropped by add_group()). Stage 1 routes the pair unruled at the legacy judge, so both dips
+  // survive; stage 2 loads the same board with D_P's copper already on it - D_P's connection is
+  // implicit there, exactly as a pre-routed board presents it - under the pair's rules, and
+  // routes at the aligned judge. On the unfixed code D_N's weave is kept (0 vias).
+  const std::string cond = "\t(condition \"A.NetName == 'D_P' || A.NetName == 'D_N'\")";
+  const std::string rules = dru_of({"(rule win", cond.c_str(), "\t(constraint length (min 12mm) (max 40mm))", ")", "(rule prs",
+                                    cond.c_str(), "\t(constraint skew (max 0.5mm)", "\t\t(within_diff_pairs))", ")"});
+  const auto l1 = load_ruled(two_chicane_problem("D_P", "D_N"), "", "cgq1");
+  route::RouterOptions legacy = options();
+  legacy.judge_via_mm = 2.0;  // the dips survive stage 1: D_P's pre-routed copper is a dip
+  const auto first = route::route_portfolio(l1.board, l1.rules, legacy, 1, {}, 1).best;
+  REQUIRE(first.routed == 2);
+  REQUIRE(first.vias.size() == 4);
+  const model::NetId dp = net_id(l1.board, "D_P");
+  REQUIRE(dp >= 0);
+  auto l2 = load_ruled(two_chicane_problem("D_P", "D_N"), rules, "cgq2");
+  for (const auto& t : first.tracks)
+    if (t.net == dp) l2.board.tracks.push_back(t);
+  for (const auto& v : first.vias)
+    if (v.net == dp) l2.board.vias.push_back(v);
+  const auto r = route::route_portfolio(l2.board, l2.rules, aligned(), 1, {}, 1).best;
+  CHECK(r.routed == 1);      // routed counts the search-routed connections: D_N alone;
+                             // D_P was already joined by its pre-existing copper (implicit)
+  CHECK(r.vias.size() == 2);  // D_N's dip survives: its weave would spread the pair against the
+                              // locked D_P (clamped at its 12 mm floor) by 5.576 mm, past 0.5
+}
+
 TEST_CASE("cleanup guard: option pair-skew groups are guarded", "[cleanup_guard]") {
   // No .kicad_dru at all: the group comes from RouterOptions (the --pair/--pair-skew source that
   // wants_tuning() also sees). The two chicanes are declared a pair with a 0.5 mm skew limit.

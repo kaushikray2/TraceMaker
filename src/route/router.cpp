@@ -3329,7 +3329,8 @@ struct Router::Impl {
     double max;  // the ceiling, in the same unit
   };
   struct GuardGroup {
-    std::vector<NetId> members;  // the group's routed members when the guard was built, ascending
+    std::vector<NetId> members;  // the group's members when the guard was built, ascending (routed
+                                 // connections, plus nets with pre-existing copper - issue 88)
     bool time;                   // the group's domain: delay vs length
     bool bus;                    // measure with bus_length (tracks + via heights), not kicad_measure
     double limit = 0;            // L, in the group's unit
@@ -3371,6 +3372,20 @@ struct Router::Impl {
     const auto& rr = obs->rules();
     const auto by = routed_conns_by_net();
     if (by.empty()) return;
+    // Issue 88: the candidates for the rule groups and the pair loop below. A net whose copper is
+    // entirely pre-existing on the input board (pre-routed / locked) has no routed connection, so
+    // `by` never names it - but its length is fixed copper a routed group member must be judged
+    // against; without it, a pair with one locked half shrinks below add_group()'s size floor and
+    // the routed half goes unguarded. Seed the candidates from every net carrying live connection
+    // copper (tracks, arcs, vias) as well; guard_value measures that copper live, so the group
+    // anchors stay exact. Bus membership further down keeps tune_bus_skew's own rule (it measures
+    // routed connections only).
+    std::set<NetId> cand;
+    for (const auto& entry : by) cand.insert(entry.first);
+    for (const auto& it : obs->copper().items)
+      if (!it.removed && it.net > 0 &&
+          (it.kind == drc::ItemKind::Track || it.kind == drc::ItemKind::Arc || it.kind == drc::ItemKind::Via))
+        cand.insert(it.net);
     for (const auto& entry : by) {
       const NetId net = entry.first;
       if (const auto lc = rr.length_constraint(net); lc.second) {
@@ -3413,8 +3428,8 @@ struct Router::Impl {
     // The board's skew rules, grouped as tune_delays groups them: by the last rule giving the net a
     // `skew` constraint, split into pairs when the rule says within_diff_pairs.
     std::map<int, std::vector<NetId>> by_rule;
-    for (const auto& entry : by)
-      if (const int ri = rr.net_rule_with(entry.first, "skew"); ri >= 0) by_rule[ri].push_back(entry.first);
+    for (const NetId n : cand)
+      if (const int ri = rr.net_rule_with(n, "skew"); ri >= 0) by_rule[ri].push_back(n);
     for (auto& [ri, members] : by_rule) {
       const auto k = rr.net_constraint(members.front(), "skew");
       if (!k || !k->max) continue;
@@ -3441,9 +3456,8 @@ struct Router::Impl {
     }
     // Differential pairs, with tune_skew's sources and precedence: a board rule for a named pair,
     // then the pair's own limit (component rules), then --pair-skew-mm.
-    for (const auto& ea : by)
-      for (const auto& eb : by) {
-        const NetId na = ea.first, nb = eb.first;
+    for (const NetId na : cand)
+      for (const NetId nb : cand) {
         if (na >= nb) continue;
         const bool named = rr.coupled_diff_pair(na, nb);
         if (!named && !((opt.pair_skew > 0 || !opt.pair_net_skew.empty()) && pair_wanted(na, nb))) continue;
