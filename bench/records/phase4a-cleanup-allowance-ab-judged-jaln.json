@@ -1,0 +1,86 @@
+[
+ {
+  "board": "LeeChee_1800",
+  "vias": 254,
+  "segments": 3151,
+  "added_errors": {},
+  "added_total": 0,
+  "error_gate": "unknown",
+  "clean": false,
+  "routed": 1103,
+  "connections": 1160,
+  "optimize_copper": null
+ },
+ {
+  "board": "MonApollo_analog-board",
+  "vias": 423,
+  "segments": 3314,
+  "added_errors": {},
+  "added_total": 0,
+  "error_gate": "pass",
+  "clean": false,
+  "routed": 1088,
+  "connections": 1190,
+  "optimize_copper": null
+ },
+ {
+  "board": "jadonk_PocketBone",
+  "vias": 98,
+  "segments": 753,
+  "added_errors": {},
+  "added_total": 0,
+  "error_gate": "pass",
+  "clean": false,
+  "routed": 201,
+  "connections": 202,
+  "optimize_copper": null
+ },
+ {
+  "board": "kitspace_PSLab",
+  "vias": 188,
+  "segments": 1227,
+  "added_errors": {},
+  "added_total": 0,
+  "error_gate": "pass",
+  "clean": true,
+  "routed": 339,
+  "connections": 339,
+  "optimize_copper": null
+ },
+ {
+  "board": "mechkeys_MF68+10",
+  "vias": 97,
+  "segments": 1350,
+  "added_errors": {},
+  "added_total": 0,
+  "error_gate": "pass",
+  "clean": false,
+  "routed": 375,
+  "connections": 415,
+  "optimize_copper": null
+ },
+ {
+  "board": "rvi_v2x_hardware_V2X",
+  "vias": 294,
+  "segments": 1684,
+  "added_errors": {},
+  "added_total": 0,
+  "error_gate": "pass",
+  "clean": false,
+  "routed": 457,
+  "connections": 479,
+  "optimize_copper": null
+ },
+ {
+  "board": "tiny-8088_Computer",
+  "vias": 81,
+  "segments": 935,
+  "added_errors": {},
+  "added_total": 0,
+  "error_gate": "pass",
+  "clean": false,
+  "routed": 255,
+  "connections": 284,
+  "optimize_copper": null
+ }
+]
