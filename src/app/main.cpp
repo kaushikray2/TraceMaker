@@ -1181,7 +1181,15 @@ static int run_main(int argc, char** argv) {
       ->check(CLI::Range(0.0, 100.0))
       ->group("");
   route->add_option("--judge-via-mm", ropt.judge_via_mm, "Clean-up judge: track length (mm) one via is worth when the post-routing clean-up (optimize_vias, lns_vias, tidy sweep) decides whether to keep a re-route; -1 = the price the clean-up search itself paid (30 at the defaults); 2 = the price it was")
-      ->check(CLI::Range(-1.0, 1000.0))
+      ->check(CLI::Validator{[](std::string& v) -> std::string {
+                double d = 0;
+                try {
+                  d = std::stod(v);
+                } catch (...) {
+                  return "not a number";
+                }
+                return tmk::app::judge_via_mm_valid(d) ? std::string{} : std::string{"--judge-via-mm must be exactly -1 or a number between 0 and 1000"};
+              }, "exactly -1 or a number between 0 and 1000", "--judge-via-mm"})
       ->group("");
   route->add_option("--cleanup-work", ropt.cleanup_work, "Clean-up allowance: work units the via clean-up (optimize_vias, lns_vias) may spend past the search budget (0 = none: it runs only on budget left over)")
       ->check(CLI::NonNegativeNumber)

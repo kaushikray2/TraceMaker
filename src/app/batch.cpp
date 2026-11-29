@@ -203,7 +203,7 @@ std::string apply_option(RouteJob& job, const std::string& key, const json& v, c
     if (!get_double() || !std::isfinite(dv) || dv < 0 || dv > 100) return bad("a number between 0 and 100");
     job.opt.via_search_mult = dv;
   } else if (key == "judge_via_mm") {
-    if (!get_double() || !std::isfinite(dv) || dv < -1 || dv > 1000) return bad("a number between -1 and 1000");
+    if (!get_double() || !std::isfinite(dv) || !judge_via_mm_valid(dv)) return bad("exactly -1 or a number between 0 and 1000");
     job.opt.judge_via_mm = dv;
   } else if (key == "stitch_vias") {
     // The stitch pass's enabling options (doc 05 section 39, pre-Phase 4): without them the pass
