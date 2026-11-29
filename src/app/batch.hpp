@@ -39,6 +39,8 @@ namespace tmk::app {
 // enabling options, without which the pass (and so pair-transition stitching) can never run
 // in a batch job. (Explicit pair nets have no manifest form: pair nets are net ids the job
 // resolves from the loaded board, and named pairs already reach batch jobs on their own.)
+// The batch summary totals the jobs' banked redecomp counters (job_redecomp_rounds /
+// job_redecomp_changed, issue #74) across all jobs.
 //
 // Paths are resolved against the manifest's directory. Each board writes the same result
 // JSON a single `route --json` run writes; a board that fails (unreadable, bad option,

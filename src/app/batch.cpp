@@ -66,6 +66,7 @@ struct Spec {
 struct Record {
   int exit_code = 1;
   int routed = 0, connections = 0;
+  long job_redecomp_rounds = 0, job_redecomp_changed = 0;  // issue 80: the job summary's banked redecomp totals (issue 74), summed into the batch totals
   double wall_s = 0;
   double peak_rss_mb = -1;
   std::string error;
@@ -381,6 +382,8 @@ int run_batch(const std::string& manifest_path, int threads_override, const std:
         rec.routed = res.result.routed;
         rec.connections = res.result.connections;
         if (res.summary.contains("peak_rss_mb") && res.summary["peak_rss_mb"].is_number()) rec.peak_rss_mb = res.summary["peak_rss_mb"].get<double>();
+        if (res.summary.contains("job_redecomp_rounds") && res.summary["job_redecomp_rounds"].is_number()) rec.job_redecomp_rounds = res.summary["job_redecomp_rounds"].get<long>();
+        if (res.summary.contains("job_redecomp_changed") && res.summary["job_redecomp_changed"].is_number()) rec.job_redecomp_changed = res.summary["job_redecomp_changed"].get<long>();
       } catch (const std::exception& e) {
         rec.exit_code = 1;
         rec.error = e.what();
@@ -399,6 +402,7 @@ int run_batch(const std::string& manifest_path, int threads_override, const std:
 
   const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - batch_t0).count();
   int completed = 0, partial = 0, failed = 0;
+  long batch_redecomp_rounds = 0, batch_redecomp_changed = 0;
   double batch_peak_rss_mb = -1;
   json jobs = json::array();
   for (std::size_t i = 0; i < specs.size(); ++i) {
@@ -406,6 +410,12 @@ int run_batch(const std::string& manifest_path, int threads_override, const std:
     json j{{"name", specs[i].name}, {"input", specs[i].job.in}, {"output", specs[i].job.out}, {"json", specs[i].json_path},
            {"exit_code", rec.exit_code}, {"routed", rec.routed}, {"connections", rec.connections}, {"wall_s", rec.wall_s}};
     if (rec.peak_rss_mb >= 0) j["process_peak_rss_mb"] = rec.peak_rss_mb;  // the job peak is the process high-water mark (getrusage), not this board alone; the batch peak is reported once, on the batch object
+    if (rec.job_redecomp_rounds > 0) {  // as the job summary reports them: both keys, when the job banked any rounds
+      j["job_redecomp_rounds"] = rec.job_redecomp_rounds;
+      j["job_redecomp_changed"] = rec.job_redecomp_changed;
+    }
+    batch_redecomp_rounds += rec.job_redecomp_rounds;
+    batch_redecomp_changed += rec.job_redecomp_changed;
     if (!rec.error.empty()) j["error"] = rec.error;
     jobs.push_back(std::move(j));
     batch_peak_rss_mb = std::max(batch_peak_rss_mb, rec.peak_rss_mb);
@@ -418,6 +428,13 @@ int run_batch(const std::string& manifest_path, int threads_override, const std:
                                 {"boards_failed", failed}, {"peak_workers_granted", peak_granted}}},
                      {"jobs", std::move(jobs)}};
   if (batch_peak_rss_mb >= 0) summary["batch"]["peak_rss_mb"] = batch_peak_rss_mb;
+  // Issue 80: the batch totals of the jobs' banked redecomp counters. A stage a rescue superseded inside
+  // one job counts in that job's job_redecomp_* (issue 74); summing those across the batch is the only
+  // level where every stage of every job is counted - the winner-scoped redecomp_* never leaves its job.
+  if (batch_redecomp_rounds > 0) {
+    summary["batch"]["job_redecomp_rounds"] = batch_redecomp_rounds;
+    summary["batch"]["job_redecomp_changed"] = batch_redecomp_changed;
+  }
   if (!summary_out.empty()) {
     std::ofstream(summary_out) << summary.dump(1) << "\n";
   } else {
