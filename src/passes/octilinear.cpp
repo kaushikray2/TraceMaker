@@ -35,7 +35,8 @@ bool off_octilinear_segment(Point a, Point b) {
 }
 
 OctilinearResult octilinear_tracks(const model::Board& board, const model::DesignRules& rules, std::vector<model::Track>& tracks,
-                                   const std::vector<model::Via>& vias, const OctilinearOptions& opt) {
+                                   const std::vector<model::Via>& vias, const OctilinearOptions& opt,
+                                   std::vector<std::int64_t>* track_ids) {
   OctilinearResult res;
   // The router's obstacle model over the board and the new copper, as the widening pass uses it (rule 1).
   model::Board w = board;
@@ -125,12 +126,19 @@ OctilinearResult octilinear_tracks(const model::Board& board, const model::Desig
     else ++res.no_room;
   }
   std::vector<model::Track> out;
+  std::vector<std::int64_t> out_ids;  // issue 82: parallel to out, when track_ids is given
   out.reserve(tracks.size() + static_cast<std::size_t>(res.replaced));
   for (std::size_t i = 0; i < tracks.size(); ++i) {
-    if (replacement[i].empty()) out.push_back(tracks[i]);
-    else out.insert(out.end(), replacement[i].begin(), replacement[i].end());
+    if (replacement[i].empty()) {
+      out.push_back(tracks[i]);
+      if (track_ids) out_ids.push_back((*track_ids)[i]);
+    } else {
+      out.insert(out.end(), replacement[i].begin(), replacement[i].end());
+      if (track_ids) out_ids.insert(out_ids.end(), replacement[i].size(), -1);  // the dogleg legs are new copper
+    }
   }
   tracks = std::move(out);
+  if (track_ids) track_ids->assign(out_ids.begin(), out_ids.end());
   return res;
 }
 
