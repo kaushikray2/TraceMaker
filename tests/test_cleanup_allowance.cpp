@@ -248,3 +248,28 @@ TEST_CASE("clean-up allowance: a run that ends away from its best state cleans u
   CHECK(res.best.vias.size() <= dry.best.vias.size());
   CHECK(errors(l.board, l.rules, res.best) == 0);
 }
+
+TEST_CASE("clean-up allowance: a time-stopped run cleans up only with an allowance", "[route][cleanup_allowance]") {
+  // Issue 89: the breakout board under a 60M work budget and a 1 s time limit stops on TIME with
+  // most of its work unspent, on any machine. Before the fix, allowance_scale() priced the
+  // allowance on the work axis alone - (expansions + cleanup_work) / work_budget, far below the
+  // current budget scale - so the time cap stayed shut and the clean-up admitted zero searches.
+  // The assertions are the search counts and the time-stop flag, never the amounts (a wall-clock
+  // stop is machine-paced by definition); that the allowance cannot cost a connection is the
+  // keep rule's transaction property, covered exactly by the work-budget cases above.
+  const auto l = load_problem(breakout_problem(), "timestop");
+  route::RouterOptions dry = options();
+  dry.work_budget = 60'000'000;
+  dry.time_limit_s = 1.0;  // the wall clock, not the work budget, ends the search
+  const auto stopped = route::route_portfolio(l.board, l.rules, dry, 1, {}, 1);
+  REQUIRE(stopped.best.routed > 0);
+  CHECK(stopped.best.time_limited);               // the construction really is a time stop
+  CHECK(cleanup_of(stopped.best).searches == 0);  // and without an allowance nothing cleans up
+  route::RouterOptions wet = dry;
+  wet.cleanup_work = 2'000'000;
+  const auto res = route::route_portfolio(l.board, l.rules, wet, 1, {}, 1);
+  CHECK(res.best.time_limited);
+  CHECK(cleanup_of(res.best).searches > 0);  // the allowance reopens the time cap (issue 89)
+  CHECK(cleanup_of(res.best).expansions > 0);
+  CHECK(errors(l.board, l.rules, res.best) == 0);
+}

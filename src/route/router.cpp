@@ -540,7 +540,24 @@ struct Router::Impl {
   // The budget scale that leaves `work` more work units from now: on the work budget, or under a time limit alone the
   // time that much work takes at this run's average rate so far (wall time only stops the job, rule 5).
   double allowance_scale(long work) const {
-    if (opt.work_budget > 0) return (static_cast<double>(res.expansions) + static_cast<double>(work)) / static_cast<double>(opt.work_budget);
+    if (opt.work_budget > 0) {
+      const double by_work = (static_cast<double>(res.expansions) + static_cast<double>(work)) / static_cast<double>(opt.work_budget);
+      if (opt.time_limit_s <= 0) return by_work;
+      // Issue 89: out_of_budget() scales BOTH caps by budget_scale, so a scale computed on the
+      // work axis alone does not reopen a run the TIME cap stopped with work unspent:
+      // (expansions + work) / work_budget comes out below the current scale, std::max keeps the
+      // old one, and the already-passed time cap stays shut - Trap A for time-stopped boards.
+      // Take the time-axis scale as well (the rate estimate the time-only case below makes) and
+      // keep the larger: the allowance must reopen whichever cap actually stopped the run. A
+      // work-stopped run is unchanged - it stopped with elapsed below its time cap, which makes
+      // its time-axis scale the smaller of the two. Only time-stopped runs see a larger scale,
+      // and those are already outside the seeded determinism contract: wall time is a safety
+      // net, and the stop is reported (time_limited), never read by the search.
+      const double t = elapsed();
+      const double rate = res.expansions > 0 && t > 0 ? static_cast<double>(res.expansions) / t : 0;
+      const double by_time = rate > 0 ? (t + static_cast<double>(work) / rate) / opt.time_limit_s : t / opt.time_limit_s;
+      return std::max(by_work, by_time);
+    }
     const double t = elapsed();
     const double rate = res.expansions > 0 && t > 0 ? static_cast<double>(res.expansions) / t : 0;
     return rate > 0 ? (t + static_cast<double>(work) / rate) / opt.time_limit_s : t / opt.time_limit_s;
