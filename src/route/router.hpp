@@ -416,6 +416,15 @@ struct WorkProfile {
 struct RouteResult {
   std::vector<model::Track> tracks;  // new copper, in commit order
   std::vector<model::Via> vias;
+  // Issue 82: the viewer id of each item of `tracks` / `vias`, parallel to them: the id the item was
+  // announced under on the run's event sink, which is its index in the router's working board (the viewer
+  // protocol numbers a board's tracks and vias by their vector index). Filled only when the run streamed
+  // (RouterOptions::sink set): a silent run's working-board indices name a board nobody saw, so its result
+  // carries no identity and consumers must not invent any. A stage that rewrites the copper keeps these
+  // vectors parallel to it; an id of -1 marks an item a stage created, whose real id only the caller can
+  // allocate (route_job does, when it announces the stage's copper).
+  std::vector<std::int64_t> track_ids;
+  std::vector<std::int64_t> via_ids;
   std::vector<ConnRoute> conn_routes;  // the same copper per connection (best state), for a warm start
   long search_mem_limited = 0;         // searches that --search-mem made lighter, drew in or refused (D199)
   std::vector<ConnRoute> final_routes;  // the state the search ended in (RouterOptions::keep_final): legal, perhaps worse than the best

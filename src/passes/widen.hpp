@@ -3,6 +3,7 @@
 // Power track widening (doc 05 §39.1): after routing, new tracks that are narrower than they should be are made
 // wider where the exact check allows it. Only the width of new, unlocked tracks changes: nothing is moved, and no
 // other copper is touched.
+#include <cstdint>
 #include <map>
 #include <string>
 #include <vector>
@@ -61,6 +62,10 @@ WidenResult widen_tracks(const model::Board& board, const model::DesignRules& ru
 // starts just outside the pad, as a designer draws it. The neck runs from the end point for half the pad's larger side plus 0.2 mm (the
 // whole track if it is shorter). Only tracks at 0, 45 or 90 degrees are split, so the split point lies exactly on the track and the result
 // is copper the track already covered: no clearance can get worse and nothing needs checking again. Returns the number of necks made.
-int neck_at_pads(const model::Board& board, std::vector<model::Track>& tracks, const std::vector<Coord>& floor_by_net);
+// Issue 82: `track_ids`, when given, holds the viewer id of each track (parallel to `tracks`) and is kept
+// parallel: a split's main piece keeps the track's id, and each neck piece is marked -1 for the caller to
+// allocate a real id for.
+int neck_at_pads(const model::Board& board, std::vector<model::Track>& tracks, const std::vector<Coord>& floor_by_net,
+                 std::vector<std::int64_t>* track_ids = nullptr);
 
 }  // namespace tmk::passes

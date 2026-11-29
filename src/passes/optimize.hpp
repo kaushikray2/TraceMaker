@@ -33,6 +33,7 @@
 // as the router saw it; the caller judges the result by unconnected items per net and drops it if any net
 // is worse. Input copper is never modified. Everything is integer geometry visited in a fixed order, so
 // the result is deterministic.
+#include <cstdint>
 #include <vector>
 
 #include "model/board.hpp"
@@ -57,7 +58,11 @@ struct OptimizeResult {
 
 // `board` is the board as the router saw it (without the new copper); `tracks` and `vias` are the run's new
 // copper and are rewritten in place (collapsed jogs removed, replacement and merged tracks in their place).
+// Issue 82: `track_ids` / `via_ids`, when given, hold the viewer id of each track / via (parallel to them)
+// and are rewritten in lockstep: a merged-away or collapsed item's id goes with it, and an item the pass
+// creates (a merged or replacement track) is marked -1 for the caller to allocate a real id for.
 OptimizeResult optimize_copper(const model::Board& board, const model::DesignRules& rules, std::vector<model::Track>& tracks,
-                               std::vector<model::Via>& vias, const OptimizeOptions& opt);
+                               std::vector<model::Via>& vias, const OptimizeOptions& opt,
+                               std::vector<std::int64_t>* track_ids = nullptr, std::vector<std::int64_t>* via_ids = nullptr);
 
 }  // namespace tmk::passes

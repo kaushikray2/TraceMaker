@@ -7830,6 +7830,7 @@ struct Router::Impl {
     int best_routed = -1;
     std::vector<model::Track> best_tracks;
     std::vector<model::Via> best_vias;
+    std::vector<std::int64_t> best_track_ids, best_via_ids;  // issue 82: the working-board index (viewer id) of each best track/via
     std::vector<std::vector<OldItem>> best_items;  // per connection, for restoring the best state into the live board
     std::vector<Connection> best_conns;            // per connection, its pad pairing in that same state (issue 72): redecompose()
                                                    // re-pairs live connections, so the pairing is part of the snapshot
@@ -7837,6 +7838,8 @@ struct Router::Impl {
       best_routed = res.routed;
       best_tracks.clear();
       best_vias.clear();
+      best_track_ids.clear();
+      best_via_ids.clear();
       best_items.assign(cs.size(), {});
       best_conns.assign(cs.size(), {});
       for (std::size_t ci = 0; ci < cs.size(); ++ci) best_conns[ci] = cs[ci].c;
@@ -7848,8 +7851,13 @@ struct Router::Impl {
       for (const auto& st : cs)
         for (int item : st.items) {
           const auto& it = obs->copper().items[static_cast<std::size_t>(item)];
-          if (it.kind == drc::ItemKind::Via) best_vias.push_back(b.vias[static_cast<std::size_t>(it.index)]);
-          else best_tracks.push_back(b.tracks[static_cast<std::size_t>(it.index)]);
+          if (it.kind == drc::ItemKind::Via) {
+            best_vias.push_back(b.vias[static_cast<std::size_t>(it.index)]);
+            best_via_ids.push_back(it.index);
+          } else {
+            best_tracks.push_back(b.tracks[static_cast<std::size_t>(it.index)]);
+            best_track_ids.push_back(it.index);
+          }
         }
       res.bus_lanes = res.bus_left = 0;
       for (std::size_t i = 0; i < conn_bundle.size(); ++i)
@@ -8109,13 +8117,18 @@ struct Router::Impl {
         ++taken;
         for (const auto& t : it->second->tracks) {
           b.tracks.push_back(t);
-          st.items.push_back(obs->add_track(static_cast<int>(b.tracks.size() - 1), static_cast<int>(ci)));
+          const int id = static_cast<int>(b.tracks.size() - 1);
+          st.items.push_back(obs->add_track(id, static_cast<int>(ci)));
           near_mark(st.items.back(), +1);
+          emit_track_add(id);  // issue 82: adopted copper is announced like routed copper, so the viewer
+                               // holds it under the index the result later carries as its id
         }
         for (const auto& v : it->second->vias) {
           b.vias.push_back(v);
-          st.items.push_back(obs->add_via(static_cast<int>(b.vias.size() - 1), static_cast<int>(ci)));
+          const int id = static_cast<int>(b.vias.size() - 1);
+          st.items.push_back(obs->add_via(id, static_cast<int>(ci)));
           near_mark(st.items.back(), +1);
+          emit_via_add(id);
         }
         st.routed = true;
         ++res.routed;
@@ -8602,6 +8615,12 @@ struct Router::Impl {
     }
     res.tracks = std::move(best_tracks);
     res.vias = std::move(best_vias);
+    // Issue 82: the result carries the items' viewer ids only when this run streamed them; a silent
+    // run's indices name a working board nobody saw, so its result carries no identity.
+    if (opt.sink) {
+      res.track_ids = std::move(best_track_ids);
+      res.via_ids = std::move(best_via_ids);
+    }
     for (std::size_t ci = 0; ci < cs.size(); ++ci) {
       const auto& st = cs[ci];
       if (!best_unrouted[ci]) continue;

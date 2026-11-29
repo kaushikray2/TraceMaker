@@ -113,7 +113,7 @@ bool pad_covers(const model::Board& w, Point p) {
 
 // Stage A: collinear merges. One sweep decides from a fresh index and applies merges that share no track;
 // sweeps repeat until nothing merges (a straight run collapses over a few sweeps).
-int merge_sweeps(model::Board& w, std::size_t base_t) {
+int merge_sweeps(model::Board& w, std::size_t base_t, std::vector<std::int64_t>* wt) {
   int total = 0;
   for (;;) {
     const Index ix = build_index(w);
@@ -155,6 +155,8 @@ int merge_sweeps(model::Board& w, std::size_t base_t) {
     for (const auto& [i, m] : rewrites) w.tracks[static_cast<std::size_t>(i)] = m;
     std::sort(drops.begin(), drops.end(), std::greater<>());
     for (const int j : drops) w.tracks.erase(w.tracks.begin() + j);
+    if (wt)  // issue 82: a merged-away track's viewer id goes with it (the rewritten survivor keeps its own)
+      for (const int j : drops) wt->erase(wt->begin() + (j - static_cast<int>(base_t)));
   }
 }
 
@@ -229,14 +231,19 @@ bool find_jog(const model::Board& w, const Index& ix, std::size_t base_t, std::s
 }  // namespace
 
 OptimizeResult optimize_copper(const model::Board& board, const model::DesignRules& rules, std::vector<model::Track>& tracks,
-                               std::vector<model::Via>& vias, const OptimizeOptions& opt) {
+                               std::vector<model::Via>& vias, const OptimizeOptions& opt,
+                               std::vector<std::int64_t>* track_ids, std::vector<std::int64_t>* via_ids) {
   OptimizeResult res;
   model::Board w = board;
   const std::size_t base_t = w.tracks.size(), base_v = w.vias.size();
   w.tracks.insert(w.tracks.end(), tracks.begin(), tracks.end());
   w.vias.insert(w.vias.end(), vias.begin(), vias.end());
+  // Issue 82: the new copper's viewer ids, parallel to the appended region of w; kept in lockstep with it.
+  std::vector<std::int64_t> wt, wv;
+  if (track_ids) wt = *track_ids;
+  if (via_ids) wv = *via_ids;
 
-  res.merged = merge_sweeps(w, base_t);
+  res.merged = merge_sweeps(w, base_t, track_ids ? &wt : nullptr);
 
   // Stage B, one net at a time. The obstacle model is rebuilt per net from the current board, so a net
   // never sees another net's stale state; within a net, what the pass removed or added is the net's own
@@ -276,18 +283,25 @@ OptimizeResult optimize_copper(const model::Board& board, const model::DesignRul
       t.layer = jog.layer;
       t.net = net;
       w.tracks.push_back(t);
+      if (track_ids) wt.push_back(-1);  // the replacement track is new copper; the caller allocates its id
       std::vector<int> tv{jog.v1, jog.v2};
       std::sort(tv.begin(), tv.end(), std::greater<>());
-      for (const int v : tv) w.vias.erase(w.vias.begin() + v);
+      for (const int v : tv) {
+        w.vias.erase(w.vias.begin() + v);
+        if (via_ids) wv.erase(wv.begin() + (v - static_cast<int>(base_v)));
+      }
       w.tracks.erase(w.tracks.begin() + jog.mid);
+      if (track_ids) wt.erase(wt.begin() + (jog.mid - static_cast<int>(base_t)));
       ++res.collapsed;
     }
   }
 
-  res.merged += merge_sweeps(w, base_t);  // a collapse leaves two collinear joins behind
+  res.merged += merge_sweeps(w, base_t, track_ids ? &wt : nullptr);  // a collapse leaves two collinear joins behind
 
   tracks.assign(w.tracks.begin() + static_cast<long>(base_t), w.tracks.end());
   vias.assign(w.vias.begin() + static_cast<long>(base_v), w.vias.end());
+  if (track_ids) track_ids->assign(wt.begin(), wt.end());
+  if (via_ids) via_ids->assign(wv.begin(), wv.end());
   return res;
 }
 
