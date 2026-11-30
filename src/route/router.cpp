@@ -6595,6 +6595,81 @@ struct Router::Impl {
   // Tidy sweep (doc 16 §12): every routed connection is lifted and searched again with nothing else moving (strict, the usual
   // costs); the new copper is kept only if length + the judge price per via went down (opt.judge_via_mm, -1 = the aligned price by default), else the old copper comes back exactly. A route
   // can only get cheaper, and the room a detour or loop gave up may be what an open connection needs. Longest excess first.
+  // Issue 94: strict-rules legality for the after-route clean-up passes (optimize_vias, lns_vias).
+  // A round of the clearance ramp runs this Impl under relaxed rules, so a trade's new copper is
+  // committed legal under the RELAXED clearance - and the next warm start's state recheck, which
+  // judges by the board's own rules (opt.strict_rules), drops the whole route as not legal and
+  // the connection is lost without the search ever reporting it open (measured on
+  // Hardware_Playground_E3_Pcb_rev0.3: 315 routed with clean-up starved, 310 with it; the
+  // dropped routes are exactly the traded ones, illegal against fixed copper by less than the
+  // ramp's 0.08 mm). A re-search whose copper only the relaxed rules accept is a failed
+  // re-search: the passes therefore mirror the board in a second Obstacles built on the strict
+  // rules and keep a trade only if its new copper is legal there too (the same
+  // segment_state/via_state verdicts the recheck applies); otherwise the old copper is restored
+  // exactly, like any other rejected trade. The mirror follows only the items the passes
+  // themselves lift, commit and restore. With no ramp (strict rules == run rules) it never
+  // builds and the passes are byte-identical.
+  std::unique_ptr<Obstacles> strict_obs;
+  std::vector<int> strict_item_of;  // obs item -> strict_obs item, -1 = not mirrored
+  bool strict_relaxed() const {
+    if (!opt.strict_rules || opt.strict_rules == &rules) return false;
+    const auto& sr = *opt.strict_rules;
+    if (rules.minimums.clearance < sr.minimums.clearance) return true;
+    for (std::size_t i = 0; i < rules.classes.size() && i < sr.classes.size(); ++i)
+      if (rules.classes[i].clearance < sr.classes[i].clearance) return true;
+    return false;
+  }
+  void strict_begin() {
+    strict_obs.reset();
+    strict_item_of.clear();
+    if (!strict_relaxed()) return;
+    strict_obs = std::make_unique<Obstacles>(b, *opt.strict_rules);
+    strict_obs->set_soft_zones(opt.soft_zones);
+    strict_obs->set_soft_mask_graphics(opt.soft_mask_graphics);
+    strict_obs->set_soft_bridged_masks(opt.soft_bridged_masks);
+    strict_obs->set_soft_pad_masks(opt.soft_pad_masks);
+    strict_obs->set_soft_copper_graphics(opt.soft_copper_graphics);
+    strict_obs->set_vias_off_pads(opt.vias_off_pads, static_cast<Coord>(opt.vias_off_pads_below_mm * 1e6));
+    strict_item_of.assign(obs->copper().items.size(), -1);
+    for (std::size_t i = 0; i < obs->copper().items.size(); ++i) {
+      const auto& it = obs->copper().items[i];
+      if (it.removed || it.owner < 0) continue;
+      strict_item_of[i] = it.kind == drc::ItemKind::Via ? strict_obs->add_via(it.index, it.owner) : strict_obs->add_track(it.index, it.owner);
+    }
+  }
+  void strict_end() {
+    strict_obs.reset();
+    strict_item_of.clear();
+  }
+  void strict_mirror_add(int item, int owner) {
+    if (!strict_obs) return;
+    const auto& it = obs->copper().items[static_cast<std::size_t>(item)];
+    if (static_cast<std::size_t>(item) >= strict_item_of.size()) strict_item_of.resize(static_cast<std::size_t>(item) + 1, -1);
+    strict_item_of[static_cast<std::size_t>(item)] =
+        it.kind == drc::ItemKind::Via ? strict_obs->add_via(it.index, owner) : strict_obs->add_track(it.index, owner);
+  }
+  void strict_mirror_remove(int item) {
+    if (!strict_obs) return;
+    if (static_cast<std::size_t>(item) < strict_item_of.size() && strict_item_of[static_cast<std::size_t>(item)] >= 0) {
+      strict_obs->remove_item(strict_item_of[static_cast<std::size_t>(item)]);
+      strict_item_of[static_cast<std::size_t>(item)] = -1;
+    }
+  }
+  bool strict_legal(const std::vector<int>& items) const {
+    if (!strict_obs) return true;
+    for (int item : items) {
+      const auto& it = obs->copper().items[static_cast<std::size_t>(item)];
+      if (it.kind == drc::ItemKind::Via) {
+        const auto& v = b.vias[static_cast<std::size_t>(it.index)];
+        if (strict_obs->via_state(v.pos, v.size, v.drill, v.net, 0, false, nullptr) == 2) return false;
+      } else {
+        const auto& t = b.tracks[static_cast<std::size_t>(it.index)];
+        if (strict_obs->segment_state(t.a, t.b, t.layer, t.width, t.net, false, nullptr) == 2) return false;
+      }
+    }
+    return true;
+  }
+
   int tidy_sweep() {
     build_guard();  // issue 86: the sweep runs mid-routing, so it anchors on the state it starts from
     struct Old { drc::ItemKind kind; int index; };
@@ -6689,14 +6764,16 @@ struct Router::Impl {
         saved.push_back({it.kind, it.index});
         if (opt.sink) emit(std::string("{\"type\":\"") + (it.kind == drc::ItemKind::Via ? "via_remove" : "track_remove") + "\",\"id\":" + std::to_string(it.index) + "}");
         remove_routed(item);
+        strict_mirror_remove(item);
       }
       st.items.clear();
       current = ci;
       soft = false;
       const bool ok = search_and_commit(st.c, false);
+      for (int item : st.items) strict_mirror_add(item, ci);
       int new_v = 0;
       const double new_cost = ok ? cost_of(st.items, new_v) : 0;
-      if (ok && new_cost < old_cost - 1e3 && guard_allows({st.c.net}, gsnap)) {
+      if (ok && new_cost < old_cost - 1e3 && guard_allows({st.c.net}, gsnap) && strict_legal(st.items)) {
         ++res.optimized;
         continue;
       }
@@ -6704,11 +6781,13 @@ struct Router::Impl {
         const auto& it = obs->copper().items[static_cast<std::size_t>(item)];
         if (opt.sink) emit(std::string("{\"type\":\"") + (it.kind == drc::ItemKind::Via ? "via_remove" : "track_remove") + "\",\"id\":" + std::to_string(it.index) + "}");
         remove_routed(item);
+        strict_mirror_remove(item);
       }
       st.items.clear();
       for (const auto& o : saved) {
         const int id = o.kind == drc::ItemKind::Via ? obs->add_via(o.index, ci) : obs->add_track(o.index, ci);
         near_mark(id, +1);
+        strict_mirror_add(id, ci);
         if (o.kind == drc::ItemKind::Via) emit_via_add(o.index);
         else emit_track_add(o.index);
         st.items.push_back(id);
@@ -6792,6 +6871,7 @@ struct Router::Impl {
           saved[g].push_back({it.kind, it.index});
           if (opt.sink) emit(std::string("{\"type\":\"") + (it.kind == drc::ItemKind::Via ? "via_remove" : "track_remove") + "\",\"id\":" + std::to_string(it.index) + "}");
           remove_routed(item);
+          strict_mirror_remove(item);
         }
         st.items.clear();
       }
@@ -6809,9 +6889,14 @@ struct Router::Impl {
         }
       }
       double after = 0;
+      bool legal = ok;
       if (ok)
-        for (int c : group) after += conn_cost(cs[static_cast<std::size_t>(c)].items);
-      if (ok && after < before - 1e3 && guard_allows(touched, gsnap)) {
+        for (int c : group) {
+          after += conn_cost(cs[static_cast<std::size_t>(c)].items);
+          for (int item : cs[static_cast<std::size_t>(c)].items) strict_mirror_add(item, c);
+          legal = strict_legal(cs[static_cast<std::size_t>(c)].items) && legal;
+        }
+      if (ok && after < before - 1e3 && guard_allows(touched, gsnap) && legal) {
         ++improved;
         continue;
       }
@@ -6821,11 +6906,13 @@ struct Router::Impl {
           const auto& it = obs->copper().items[static_cast<std::size_t>(item)];
           if (opt.sink) emit(std::string("{\"type\":\"") + (it.kind == drc::ItemKind::Via ? "via_remove" : "track_remove") + "\",\"id\":" + std::to_string(it.index) + "}");
           remove_routed(item);
+          strict_mirror_remove(item);
         }
         st.items.clear();
         for (const auto& o : saved[g]) {
           const int id = o.kind == drc::ItemKind::Via ? obs->add_via(o.index, group[g]) : obs->add_track(o.index, group[g]);
           near_mark(id, +1);
+          strict_mirror_add(id, group[g]);
           if (o.kind == drc::ItemKind::Via) emit_via_add(o.index);
           else emit_track_add(o.index);
           st.items.push_back(id);
@@ -8931,7 +9018,15 @@ struct Router::Impl {
     // without such rules keep the old behaviour (the best state as it was snapshotted).
     // A run carrying a clean-up allowance restores for the same reason (issue 84): the allowance buys clean-up on the
     // returned state, and the block below runs only on the best state - without the restore it is skipped whole.
-    if (opt.optimize && best_routed > 0 && res.routed != best_routed && !best_items.empty() && (wants_tuning() || opt.cleanup_work > 0)) restore_best();
+    // Issue 94: only when the best state is COMPLETE. On an incomplete board the restore (and the
+    // funded clean-up it enables) reshapes the very state the later rounds and the route_job rescue
+    // inherit, and on congested boards that cost completion (Hardware_Playground_E3_Pcb_rev0.3 under
+    // the gate protocol: 315 routed with the allowance off, 310 with it spent in every round) - the
+    // allowance there changed results even in rounds where it bought no clean-up at all. An
+    // incomplete board therefore behaves exactly as if the allowance were 0: no restore for
+    // clean-up, and the passes below run only on budget left over.
+    if (opt.optimize && best_routed > 0 && res.routed != best_routed && !best_items.empty() &&
+        (wants_tuning() || (opt.cleanup_work > 0 && best_routed == res.connections))) restore_best();
     if (opt.optimize && best_routed > 0 && res.routed == best_routed) {
       // Pairs split by negotiation: coupled again where they fit now (each attempt restores the old copper on failure).
       if (opt.diff_pairs || !opt.pair_nets.empty()) {
@@ -8947,7 +9042,16 @@ struct Router::Impl {
       // at the cap does, otherwise runs no via clean-up at all (Trap A). 0 = no allowance (the default):
       // the passes run only on budget left over, exactly as before.
       const double keep_scale = budget_scale;
-      if (opt.cleanup_work > 0) budget_scale = std::max(budget_scale, allowance_scale(opt.cleanup_work));
+      // Issue 94: the allowance is spent only on a COMPLETE state. Funded clean-up on an
+      // incomplete board re-routes connections the later rounds and the route_job rescue
+      // still build on, and on congested boards the trades cost more completion than the
+      // vias they save are worth (Hardware_Playground_E3_Pcb_rev0.3 under the gate protocol:
+      // 315 routed with clean-up starved, 310 with it funded throughout). An incomplete
+      // state keeps the pre-allowance behaviour - the passes run on budget left over - so
+      // the search trajectory is untouched; the funded via reduction belongs to the
+      // finished board, where a trade can no longer starve a connection that is still open.
+      if (opt.cleanup_work > 0 && res.routed == res.connections) budget_scale = std::max(budget_scale, allowance_scale(opt.cleanup_work));
+      strict_begin();  // issue 94: mirror this state under the strict rules for the clean-up keep checks
       build_guard();  // issue 86: anchor the skew groups on this state; the rounds and lns_vias share it
       for (int round = 0; round < 4 && !out_of_budget(); ++round) {  // repeat while connections still improve
         const int before = res.optimized;
@@ -8955,6 +9059,7 @@ struct Router::Impl {
         if (res.optimized == before) break;
       }
       if (!out_of_budget()) res.optimized += lns_vias(400);
+      strict_end();
       budget_scale = keep_scale;
       for (int round = 0; round < 3; ++round) {
         const int n = smooth_paths();
@@ -9505,7 +9610,7 @@ PortfolioResult route_portfolio(const model::Board& board, const model::DesignRu
       if (base.ramp_via_fixed) rr.via_fixed_clearance_extra = delta;
       ramp_rules.push_back(std::move(rr));
     }
-    for (auto& v : vs) v.o.state_recheck = true;
+    for (auto& v : vs) { v.o.state_recheck = true; v.o.strict_rules = &rules; }  // issue 94: the recheck judges by the board rules; clean-up must too
   }
   std::vector<int> stage_routed(ramp_rules.size(), -1);  // the best count of each relaxed stage (PortfolioResult::ramp_stages)
   std::size_t stage = base.ramp_late ? ramp_rules.size() : 0;  // late: the board's own rules first

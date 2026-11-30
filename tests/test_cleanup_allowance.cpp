@@ -214,20 +214,23 @@ TEST_CASE("clean-up allowance: a budget-starved run cleans up only with an allow
   CHECK(errors(l.board, l.rules, unbound.best) == 0);
 }
 
-TEST_CASE("clean-up allowance: a run that ends away from its best state cleans up only with an allowance", "[route][cleanup_allowance]") {
-  // Issue 84 (Trap A-prime): the clean-up block runs only when the live state IS the best
-  // state, and the restore_best() above it fired only for boards with length/delay/skew
-  // rules (wants_tuning). An unruled run whose search ended away from its best state
-  // skipped the whole block, allowance included - --cleanup-work was inert on exactly
-  // the budget-starved runs it was bought for (in the issue-81 A/B, the winning stages
-  // on MonApollo / MF68+10 / rvi_v2x recorded 0 clean-up searches this way). The restore
-  // now also fires when an allowance is present; with cleanup_work == 0 nothing changes.
-  const auto l = load_problem(breakout_problem(), "away");
-  // Calibration on this fixture (seeded, measured): at budgets 1.20M-1.35M the run ends
-  // away from its best state - with an allowance it still runs ZERO clean-up searches on
-  // unfixed code, where at 1.05M-1.15M (the run ends AT its best: Trap A, issue 81) the
-  // same allowance admits 108. 1.3M sits in the middle of the away-from-best plateau
-  // (1.20M-1.35M all produce identical totals), clear of both cliffs.
+TEST_CASE("clean-up allowance: an incomplete board is untouched by the allowance (issue 94)", "[route][cleanup_allowance]") {
+  // Issue 84 (Trap A-prime) made restore_best() fire when an allowance is present, so an
+  // unruled run whose search ended away from its best state still reached the clean-up block:
+  // without the restore the block - allowance included - was skipped whole. Issue 94 re-scopes
+  // that restore (and the allowance raise in the block) to a COMPLETE best state. On an
+  // incomplete board the restore and the funded trades reshape the state the later rounds and
+  // the route_job rescue inherit, and on congested boards that cost completion: under the
+  // Phase 4 gate protocol Hardware_Playground_E3_Pcb_rev0.3 routed 315 with the allowance off
+  // and 310 with it spent in every round, and the 92-board comparison against phase-3-end (no
+  // allowance exists there) lost connections on 12 boards. An incomplete board now behaves
+  // exactly as if cleanup_work were 0 - the passes run only on budget left over - and the
+  // funded clean-up belongs to the finished board, where a trade can no longer starve a
+  // connection that is still open. This is the away-from-best construction of issue 84 (the
+  // breakout board at 1.3M, best 22 of 24, the run ends away from its best state): before the
+  // issue-94 fix the allowance admitted clean-up searches here (the old assertions of this
+  // case); now it must change nothing at all.
+  const auto l = load_problem(breakout_problem(), "incomplete");
   route::RouterOptions zero = options();
   zero.work_budget = 1'300'000;
   const auto dry = route::route_portfolio(l.board, l.rules, zero, 1, {}, 1);
@@ -241,35 +244,40 @@ TEST_CASE("clean-up allowance: a run that ends away from its best state cleans u
   route::RouterOptions allowed = zero;
   allowed.cleanup_work = 4'000'000;
   const auto res = route::route_portfolio(l.board, l.rules, allowed, 1, {}, 1);
-  CHECK(res.best.routed == dry.best.routed);  // the restore + clean-up never cost a connection
-  CHECK(cleanup_of(res.best).searches > 0);   // the allowance now reaches the via passes
-  CHECK(cleanup_of(res.best).expansions > 0);
-  CHECK(res.best.optimized > 0);  // and the returned board carries the clean-up's keeps
-  CHECK(res.best.vias.size() <= dry.best.vias.size());
+  CHECK(res.best.routed == dry.best.routed);
+  CHECK(cleanup_of(res.best).searches == 0);  // the allowance buys nothing on an incomplete board
+  CHECK(cleanup_of(res.best).expansions == 0);
+  CHECK(cleanup_of(res.best).commits == 0);
+  CHECK(res.best.optimized == dry.best.optimized);
+  CHECK(res.best.vias.size() == dry.best.vias.size());
+  CHECK(res.best.tracks.size() == dry.best.tracks.size());
   CHECK(errors(l.board, l.rules, res.best) == 0);
 }
 
-TEST_CASE("clean-up allowance: a time-stopped run cleans up only with an allowance", "[route][cleanup_allowance]") {
-  // Issue 89: the breakout board under a 60M work budget and a 1 s time limit stops on TIME with
-  // most of its work unspent, on any machine. Before the fix, allowance_scale() priced the
-  // allowance on the work axis alone - (expansions + cleanup_work) / work_budget, far below the
-  // current budget scale - so the time cap stayed shut and the clean-up admitted zero searches.
-  // The assertions are the search counts and the time-stop flag, never the amounts (a wall-clock
-  // stop is machine-paced by definition); that the allowance cannot cost a connection is the
-  // keep rule's transaction property, covered exactly by the work-budget cases above.
-  const auto l = load_problem(breakout_problem(), "timestop");
+TEST_CASE("clean-up allowance: a time-stopped incomplete run is untouched by the allowance (issue 94)", "[route][cleanup_allowance]") {
+  // Issue 89 priced the allowance on both budget axes (allowance_scale takes the max of the
+  // work and time axes) so a time-stopped run's clean-up is not choked by the work-axis scale.
+  // That pricing stands, and still governs the clean-up of complete boards. But the run in the
+  // issue-89 construction - the breakout board under a 60M work budget and a 1 s time limit -
+  // stops INCOMPLETE, and after issue 94 the allowance is inert on an incomplete board on
+  // either axis: the searches the old version of this case admitted here are exactly the
+  // funded clean-up the gate now reserves for finished boards. The assertions are the search
+  // counts and the time-stop flag, never amounts (a wall-clock stop is machine-paced by
+  // definition); searches == 0 with an allowance present is the deterministic invariant.
+  const auto l = load_problem(breakout_problem(), "timestop94");
   route::RouterOptions dry = options();
   dry.work_budget = 60'000'000;
   dry.time_limit_s = 1.0;  // the wall clock, not the work budget, ends the search
   const auto stopped = route::route_portfolio(l.board, l.rules, dry, 1, {}, 1);
   REQUIRE(stopped.best.routed > 0);
   CHECK(stopped.best.time_limited);               // the construction really is a time stop
-  CHECK(cleanup_of(stopped.best).searches == 0);  // and without an allowance nothing cleans up
+  CHECK(stopped.best.routed < stopped.best.connections);  // and the board is incomplete at the stop
+  CHECK(cleanup_of(stopped.best).searches == 0);  // without an allowance nothing cleans up
   route::RouterOptions wet = dry;
   wet.cleanup_work = 2'000'000;
   const auto res = route::route_portfolio(l.board, l.rules, wet, 1, {}, 1);
   CHECK(res.best.time_limited);
-  CHECK(cleanup_of(res.best).searches > 0);  // the allowance reopens the time cap (issue 89)
-  CHECK(cleanup_of(res.best).expansions > 0);
+  CHECK(cleanup_of(res.best).searches == 0);  // the allowance is inert on an incomplete board (issue 94)
+  CHECK(cleanup_of(res.best).expansions == 0);
   CHECK(errors(l.board, l.rules, res.best) == 0);
 }
