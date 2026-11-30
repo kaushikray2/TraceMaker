@@ -1,0 +1,131 @@
+# TraceMaker (fork) — Pivot Plan: the engine for the KiCad AI Router
+
+**Drafted:** 2026-11-29. **Pivot base:** `tm-phase4-cpu` @ `4b0db5d`. `main` is at `cbd07bb` (= phase-3-end + close-out + a README commit).
+**Supersedes:** the master-plan Phases 4–8 sequence (Docmost). Phases 1–3 stay as recorded history.
+**Role:** TraceMaker is the routing and placement **engine** that the KiCad AI Router pins and drives. Its roadmap is set by what the AI Router needs (see `ai-router-pivot-plan.md`), not by an independent product goal. Work the AI Router does not consume is parked.
+
+## Rules
+1. **The customer is the AI Router.** Every item names the AI Router phase that consumes it. No consumer means parked.
+2. **Measure the premise first.** A cause tally, an oracle or a baseline on the gate corpus comes before any build.
+3. **One deterministic gate protocol for both gates and A/Bs:** seeded, 8 variants, a work budget calibrated so the median wall is about 120 s on the gate box, judged by the untruncated KiCad DRC judge.
+4. **Contract stability.** The CLI/JSON surface the AI Router uses is versioned. A breaking change needs a version bump and an AI Router PR in the same release window.
+5. **Unchanged:** byte-identity and determinism gates; GPU/CUDA/Metal abandoned (2026-11-26); ML parked.
+
+---
+
+## T0 — Pivot freeze & preservation (1 day)
+
+### T0.1 Push local-only work first (owner, from zorinbox-1)
+These lanes are implemented but unpushed:
+- `tm-phase4-26-reporting` @ `4a5770e4` — #26 reporting half: `vias_by_layer_pair`, `length_by_layer`, per-variant rows. Lane-verified; boards byte-identical.
+- `tm-phase4-layer-mst` @ `c9ad9bae` — `--layer-aware-mst`, A/B still running.
+
+```
+git push origin tm-phase4-26-reporting tm-phase4-layer-mst
+```
+Also copy `~/workspace/tracemaker-programme-notes.md` into `bench/records/notes/` (or an archive). It is cited as the source of most measured values.
+
+### T0.2 Tags (annotated, pushed)
+```
+git tag -a pivot-2026-11-29        4b0db5d -m "TraceMaker pivot: tm-phase4-cpu before the engine-service plan"
+git tag -a phase-1-end             91fd302 -m "Phase 1 tip (tm-phase1; upstream PR DingoOz/TraceMaker#96)"
+git tag -a archive/tm-phase4-26-reporting 4a5770e4 -m "#26 reporting half, unmerged at pivot"
+git tag -a archive/tm-phase4-layer-mst    c9ad9bae -m "--layer-aware-mst slice, A/B running at pivot"
+git push origin --tags
+```
+
+### T0.3 Branch cleanup (after tags)
+Verified at pivot: every `tm-phase4*` sub-branch, `tm-phase2-cpu`, `tm-phase3-cpu`, `tm-fix-*` and `tm-copyright-headers` has 0 commits not in `tm-phase4-cpu`. They can be deleted once their tips are tagged:
+```
+for b in tm-phase4-84-85 tm-phase4-86-guard tm-phase4-audit2-fixes tm-phase4-batch-options \
+         tm-phase4-cleanup-allowance tm-phase4-flip-87-91 tm-phase4-gate-measure tm-phase4-ruled-arm \
+         tm-phase4-viewer-identity tm-phase4a-fixes tm-phase4a-judge-align tm-phase4a-optimize \
+         tm-phase4a-via-econ tm-phase4b-fixes tm-phase4b-topology tm-phase4c-fixes tm-phase4c-si \
+         tm-fix-cli-reference tm-fix-gcc15-optional tm-copyright-headers; do
+  git tag -a "archive/$b" "origin/$b" -m "merged into tm-phase4-cpu; archived at pivot"; done
+git push origin --tags   # then delete the branches on GitHub
+```
+- Keep `tm-phase1` until PR #96 resolves; it is tagged `phase-1-end`.
+- `tm-phase2-cpu` and `tm-phase3-cpu` are covered by `phase-2-end` / `phase-3-end`.
+
+### T0.4 Backup
+`git bundle create tracemaker-pivot-2026-11-29.bundle --all`. Store it off-host and record the sha here.
+
+### T0.5 Feature preservation inventory (`docs/pivot-inventory.md`)
+
+| Feature (implemented) | Branch / tag | Disposition |
+|---|---|---|
+| Phase 1–2: paged/tiled NodeStore, radix heap, flat maps, determinism contract (`--deterministic`), `--route-open-only`, bystander-safe `--reroute-window/-net`, exit codes + `exit_reason`, heartbeat, `route-batch` | main / phase-2-end | **Kept, core contract** |
+| Phase 3: escape proofs + `--finish-rip-walls` v2, `--escape-plan` / `--escape-release-open` / `--escape-stubs` (opt-in), chains clique, per-layer widths (#37), `--pair-negotiate` (#38), versioned work accounting | main / phase-3-end | **Kept**; completion value measured in T2 |
+| 4A: `--optimize-copper`, `--via-search-mult`, `--judge-via-mm` (default −1), `--cleanup-work`, rules-aware keep guard (#86) | tm-phase4-cpu | **Kept** (merged at T1); no further via-polish slices |
+| 4B: `--redecompose` | tm-phase4-cpu | **Kept, opt-in**; no further slices unless T2's tally shows topology opens |
+| 4C: `--stitch-pair-transitions` | tm-phase4-cpu | **Kept**; consumed by AI Router Phase 5 |
+| #26 reporting half | tm-phase4-26-reporting | **Merge in T1** |
+| `--layer-aware-mst` | tm-phase4-layer-mst | **Finish its A/B in T1**; merge only if it meets its own guardrail |
+| Placer (`tracemaker-place`: full / routable / refine / eco / closure, `--scratch`, `--flip`, decap ties) | main | **Kept; consumed by AI Router Phase 3** via the adapter |
+| Session server / daemon (doc 19) | main | **Kept; hardened in T3** for the AI Router finisher |
+| Audits (`return-paths`, `pairs`, `buses`, `escape`, `walled`, `causes`, `chains`, `footprint-check`, `fit-rules`, `cuts`) | main | **Kept; consumed by AI Router Phases 2/4/6** |
+| crules (193 rules, impedance), generated pours, grid/return stitching, `--widen-power/-net` | main | **Kept; consumed by AI Router Phases 2/5** |
+| GPU / CUDA / Metal code | in tree, dormant | **Abandoned**; leave dormant, no work |
+
+---
+
+## T1 — Close Phase 4 & cut a release the AI Router can pin (1 week)
+
+1. Merge `main`'s README commit (`cbd07bb`) and `tm-phase4-26-reporting` into `tm-phase4-cpu`.
+2. Finish the `--layer-aware-mst` A/B (seeded; guardrail is zero completion loss). Merge only if it passes; otherwise keep the archive tag.
+3. **Re-scope the Phase 4 gate** (owner ruling). Proposal:
+   - ≥ 20% via reduction at equal completion vs the phase-3-end baseline on the fully-routed-in-both set, with 0 added DRC;
+   - the crosstalk criterion deferred until a report-only crosstalk audit exists.
+   - Record the measured state (median 1.31× headline, flat 1.746× at equal completion) as the honest close.
+4. Merge `tm-phase4-cpu` → `development` → `main`. Tag `phase-4-end`.
+5. **AI Router handoff note:** flags added since phase-2-end, defaults changed (`--judge-via-mm -1`), work accounting v2, new JSON fields.
+
+**Exit:** `phase-4-end` tagged with full ctest and both determinism gates green; the handoff note is filed in the AI Router repo (its Phase 1, item 3).
+
+---
+
+## T2 — Measurement first: protocol and cause tally (1–2 weeks)
+
+1. **Untruncated DRC judge** (Phase 2 Step 6 Lane A, still open): zero "unknown" boards.
+2. **Deterministic gate protocol** (rule 3). Re-baseline phase-4-end on tiers B/C/D. This replaces both the 120 s unseeded gate and the 60M 1-variant A/B protocol.
+3. **Residual cause tally** over the whole gate corpus via `causes` / `chains --causes`: boxed_in / walled / no_path_bare / too_deep / modelling, per tier.
+4. **Measure Phase 3 machinery under the new protocol:** rip-walls v2, escape-plan as a per-board variant, escape-stubs, clique, pair-negotiate. Park the ones that do nothing.
+
+**Exit:** a published tally plus a baseline. It decides T3's order.
+
+---
+
+## T3 — What the AI Router needs from the engine (ordered by AI Router phase)
+
+| # | Item | Consumed by | Premise / exit / kill |
+|---|---|---|---|
+| T3.1 | **Contract v1**: versioned JSON schemas for route/place/audit outputs; `--intent FILE` reader (subset; unknown sections warn); a placement report JSON (findings, cluster distances, RUDY/escape grid) | AI Router Ph. 2–3 | Exit: AI Router adapter tests pass against the schemas |
+| T3.2 | **Placer constraints from intent**: clusters (radius), separations (HV/quiet/hot-loop), anchors, rooms, decap Hungarian assignment, test-point placement | AI Router Ph. 3 | Exit: intent-aware ≥ intent-blind on the doc 14 re-placement sets. Kill: no gain on completion or constraint satisfaction |
+| T3.3 | **Negotiation under work budgets (5.0)**: strict cap from pass 0, soft shared-cost search on strict failure, bounded passes, best-so-far across passes, multiplicative present cost | AI Router Ph. 4 | Premise: p4b §5, M22. Exit: ≥ 5 more gate boards fully routed at equal work. Kill: < 2 |
+| T3.4 | **Pin-access-first (5.1)**: per-pad exit probe; 0–1-exit pins first with soft obstacles or a reserved corridor; escape options chosen per board | AI Router Ph. 4 | Premise: the T2 tally boxed_in share. Exit: boxed-in residuals −25% on tier D / srj20 |
+| T3.5 | **Windowed negotiated reroute** behind `--reroute-window` (5.0 in a window) — only if the AI Router Ph. 4 A/B chooses engine finishing | AI Router Ph. 4 | Exit: closes ≥ 2 named residuals the AI Router finisher cannot |
+| T3.6 | **Session server hardening**: route-selected-nets, place-unlocked, transactions, replay under the AI Router's concurrency | AI Router Ph. 3–4 | Exit: the AI Router finisher runs one session per job |
+| T3.7 | **Finishing primitives on request**: RF via fences, thermal via arrays, xNet-aware length/delay targets, teardrop preservation / regeneration | AI Router Ph. 5 | Built only when the AI Router Ph. 5 A/B selects the engine for that capability |
+| T3.8 | **Release binaries per AI Router release**: Linux x86_64 (backend); Windows / macOS for desktop if the AI Router ships native desktop routing | AI Router releases | Exit: sha-pinned artifacts attached to each tag |
+
+---
+
+## Parked (revisit only on an AI Router request or T2 evidence)
+- **5A** conflict-driven chains + CP-SAT window solver: needs the tally to show deadlock cliques ≥ 10% of residual opens.
+- **5B** OLUTE Steiner: needs a decomposition oracle showing a worthwhile ceiling. 4B measured topology as a small lever.
+- **5C** adaptive portfolio control: after T3.3 / T3.4. Cheap once options are measured.
+- **5D** BSP single-board parallelism: speed only, conditional on profiles.
+- **Further 4A via polish:** stopped; vias move with search behaviour (T3.3).
+- **4C crosstalk in A\*** and corridor meanders: parked; a report-only crosstalk audit can be done if the AI Router sign-off asks for it.
+- **Phase 6A multi-physics:** DC IR drop is owned by the AI Router (its Phase 6). Thermal / HDI in-loop: parked.
+- **Phase 6B open benchmark publishing:** reuse `pcbworld_d3`; the AI Router publishes the product scoreboard.
+- **Phase 7 GPU:** abandoned. **Phase 8 ML:** parked.
+
+## Upstream
+- Keep `upstream-fork-base` and PR DingoOz/TraceMaker#96.
+- Offer upstream any generic fixes (determinism, correctness). Programme-specific features stay in the fork.
+
+## Tracking
+- This file becomes `docs/programme-plan.md` (Windows-safe; the root `plan.md` / `PLAN.md` clash is resolved by pointing `plan.md` here).
+- One milestone per T-phase. Status is updated in the same commit that changes it.
