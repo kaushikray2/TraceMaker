@@ -25,6 +25,8 @@ git push origin tm-phase4-26-reporting tm-phase4-layer-mst
 ```
 Also copy `~/workspace/tracemaker-programme-notes.md` into `bench/records/notes/` (or an archive). It is cited as the source of most measured values.
 
+Status (2026-11-29): DONE - both branches pushed and ls-remote verified (tm-phase4-26-reporting @ 4a5770e4; tm-phase4-layer-mst @ aff9067e, the implementation commit c9ad9bae plus its A/B record commit); the notes are archived in bench/records/notes/ via PR #92.
+
 ### T0.2 Tags (annotated, pushed)
 ```
 git tag -a pivot-2026-11-29        4b0db5d -m "TraceMaker pivot: tm-phase4-cpu before the engine-service plan"
@@ -33,6 +35,8 @@ git tag -a archive/tm-phase4-26-reporting 4a5770e4 -m "#26 reporting half, unmer
 git tag -a archive/tm-phase4-layer-mst    c9ad9bae -m "--layer-aware-mst slice, A/B running at pivot"
 git push origin --tags
 ```
+
+Status (2026-11-29): DONE - 24 annotated tags pushed and ls-remote verified (pivot-2026-11-29, phase-1-end, 22 archive/*).
 
 ### T0.3 Branch cleanup (after tags)
 Verified at pivot: every `tm-phase4*` sub-branch, `tm-phase2-cpu`, `tm-phase3-cpu`, `tm-fix-*` and `tm-copyright-headers` has 0 commits not in `tm-phase4-cpu`. They can be deleted once their tips are tagged:
@@ -48,8 +52,14 @@ git push origin --tags   # then delete the branches on GitHub
 - Keep `tm-phase1` until PR #96 resolves; it is tagged `phase-1-end`.
 - `tm-phase2-cpu` and `tm-phase3-cpu` are covered by `phase-2-end` / `phase-3-end`.
 
+Status (2026-11-29): DONE - containment verified for all 20 listed branches (0 commits not in tm-phase4-cpu) and every archive tag pushed; the branch deletions themselves await the owner's explicit "yes".
+
 ### T0.4 Backup
 `git bundle create tracemaker-pivot-2026-11-29.bundle --all`. Store it off-host and record the sha here.
+
+Recorded: sha256 d63e58652c36650f8a259a7d1e399a42514d857ff13b3c1e6a9f746bebe21c29 (69.6 MB; `git bundle verify`: complete history), stored at ~/Documents/workspace/agent-runs/tm-relay/tracemaker-pivot-2026-11-29.bundle on the zorinbox.
+
+Status (2026-11-29): DONE.
 
 ### T0.5 Feature preservation inventory (`docs/pivot-inventory.md`)
 
@@ -68,13 +78,18 @@ git push origin --tags   # then delete the branches on GitHub
 | crules (193 rules, impedance), generated pours, grid/return stitching, `--widen-power/-net` | main | **Kept; consumed by AI Router Phases 2/5** |
 | GPU / CUDA / Metal code | in tree, dormant | **Abandoned**; leave dormant, no work |
 
+Status (2026-11-29): DONE - inventory written to docs/pivot-inventory.md (paths and proving tests verified against the tree at 4b0db5d); landed via PR #92, merged into tm-phase4-cpu at bbc96e0.
+
 ---
 
 ## T1 — Close Phase 4 & cut a release the AI Router can pin (1 week)
 
 1. Merge `main`'s README commit (`cbd07bb`) and `tm-phase4-26-reporting` into `tm-phase4-cpu`.
+   Status (2026-11-29): IN PROGRESS - merged at 694eb17 (PR #92 at bbc96e0, main at 64ed9c9, #26 reporting at 694eb17); container verification in progress; the push is gated on full ctest plus both determinism gates green.
 2. Finish the `--layer-aware-mst` A/B (seeded; guardrail is zero completion loss). Merge only if it passes; otherwise keep the archive tag.
+   Status (2026-11-29): KILLED (guardrail failed, not merged; preserved by archive/tm-phase4-layer-mst) - A/B on 10 boards under the seeded protocol (seed 1, variants 1, threads 4, work 60000000, cleanup-work 20000000; OFF arm reproduces the Phase 4 gate campaign exactly): completion 5659 routed / 429 open -> 5656 / 432 (losses kitspace_d20_tri_r0.3 -4 routed and rvi_v2x -7; MonApollo +8); vias 2226 -> 1985 (-241, -10.8%); 0 added DRC in both arms on all 10 boards. Record: bench/records/phase4a-layer-mst-ab-2026-11-29.md on tm-phase4-layer-mst @ aff9067e.
 3. **Re-scope the Phase 4 gate** (owner ruling). Proposal:
+   Status (2026-11-29): IN PROGRESS - the proposal with measured numbers goes to the owner once the T1.1 verification lands.
    - ≥ 20% via reduction at equal completion vs the phase-3-end baseline on the fully-routed-in-both set, with 0 added DRC;
    - the crosstalk criterion deferred until a report-only crosstalk audit exists.
    - Record the measured state (median 1.31× headline, flat 1.746× at equal completion) as the honest close.
