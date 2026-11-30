@@ -6609,6 +6609,19 @@ struct Router::Impl {
   // exactly, like any other rejected trade. The mirror follows only the items the passes
   // themselves lift, commit and restore. With no ramp (strict rules == run rules) it never
   // builds and the passes are byte-identical.
+  // Issue 96: the mirror must hold the LIVE set only, one copy of each item. The Obstacles
+  // constructor loads build_copper(b), which walks every track and via in b - the live routed
+  // items plus every ripped item the searches left in the append-only arrays - all as fixed
+  // (owner -1) copper. The first construction ADDED a second copy of every live routed item
+  // on top of that base, and strict_mirror_remove dropped only the added copy, so a lifted
+  // connection's old copper stayed in the mirror for the rest of the pass and every accepted
+  // trade left phantom copper behind: later trades were judged against copper that is not on
+  // the board and legal ones were refused (measured at strict_begin: mirror 2.0x-3.0x the
+  // live set - E3 2875 vs 1442 items, MonApollo up to 10600 vs 3589, m2fc 9399 vs 3152; the
+  // surplus is the duplicated live items plus up to ~3.4k ripped items). The construction
+  // below therefore CLAIMS the base copy of each live routed item as its mirrored copy (no
+  // second copy is added), so a lift removes the item outright. Copies stay owner -1, the
+  // treatment the state recheck itself gives routed copper in the board it rebuilds.
   std::unique_ptr<Obstacles> strict_obs;
   std::vector<int> strict_item_of;  // obs item -> strict_obs item, -1 = not mirrored
   bool strict_relaxed() const {
@@ -6631,10 +6644,44 @@ struct Router::Impl {
     strict_obs->set_soft_copper_graphics(opt.soft_copper_graphics);
     strict_obs->set_vias_off_pads(opt.vias_off_pads, static_cast<Coord>(opt.vias_off_pads_below_mm * 1e6));
     strict_item_of.assign(obs->copper().items.size(), -1);
-    for (std::size_t i = 0; i < obs->copper().items.size(); ++i) {
-      const auto& it = obs->copper().items[i];
-      if (it.removed || it.owner < 0) continue;
-      strict_item_of[i] = it.kind == drc::ItemKind::Via ? strict_obs->add_via(it.index, it.owner) : strict_obs->add_track(it.index, it.owner);
+    {
+      // (kind, index) -> the base item build_copper loaded for it. Routed items are claimed,
+      // never duplicated; an item the base does not hold (or a duplicate claim) gets one
+      // fresh fixed copy instead.
+      std::map<std::pair<int, int>, int> base_of;
+      const auto& base_items = strict_obs->copper().items;
+      for (std::size_t j = 0; j < base_items.size(); ++j) {
+        const auto& bit = base_items[j];
+        if (bit.removed || (bit.kind != drc::ItemKind::Track && bit.kind != drc::ItemKind::Via)) continue;
+        base_of.emplace(std::make_pair(static_cast<int>(bit.kind), bit.index), static_cast<int>(j));
+      }
+      std::vector<char> claimed(base_items.size(), 0);
+      for (std::size_t i = 0; i < obs->copper().items.size(); ++i) {
+        const auto& it = obs->copper().items[i];
+        if (it.removed || it.owner < 0) continue;
+        const auto found = base_of.find(std::make_pair(static_cast<int>(it.kind), it.index));
+        if (found != base_of.end() && !claimed[static_cast<std::size_t>(found->second)]) {
+          claimed[static_cast<std::size_t>(found->second)] = 1;
+          strict_item_of[i] = found->second;
+        } else {
+          strict_item_of[i] = it.kind == drc::ItemKind::Via ? strict_obs->add_via(it.index, -1) : strict_obs->add_track(it.index, -1);
+        }
+      }
+      // Every base routed item that no live item claimed is ripped copper the searches left
+      // in b: remove it, so the mirror holds fixed copper and the live set only.
+      // Fixed board copper (owner -1 in the live model) keeps its base copy; a base track or
+      // via whose index no live item references at all is dead. Live fixed items are exactly
+      // the live items with owner < 0, so mark base items by (kind, index) over ALL live items.
+      std::map<std::pair<int, int>, int> live_any;
+      for (std::size_t i = 0; i < obs->copper().items.size(); ++i) {
+        const auto& it = obs->copper().items[i];
+        if (it.removed || (it.kind != drc::ItemKind::Track && it.kind != drc::ItemKind::Via)) continue;
+        live_any.emplace(std::make_pair(static_cast<int>(it.kind), it.index), 1);
+      }
+      for (const auto& [key, base_id] : base_of) {
+        if (claimed[static_cast<std::size_t>(base_id)]) continue;
+        if (live_any.find(key) == live_any.end()) strict_obs->remove_item(base_id);
+      }
     }
   }
   void strict_end() {
@@ -6643,10 +6690,11 @@ struct Router::Impl {
   }
   void strict_mirror_add(int item, int owner) {
     if (!strict_obs) return;
+    (void)owner;  // issue 96: mirrored copies are fixed (owner -1), as the recheck treats them
     const auto& it = obs->copper().items[static_cast<std::size_t>(item)];
     if (static_cast<std::size_t>(item) >= strict_item_of.size()) strict_item_of.resize(static_cast<std::size_t>(item) + 1, -1);
     strict_item_of[static_cast<std::size_t>(item)] =
-        it.kind == drc::ItemKind::Via ? strict_obs->add_via(it.index, owner) : strict_obs->add_track(it.index, owner);
+        it.kind == drc::ItemKind::Via ? strict_obs->add_via(it.index, -1) : strict_obs->add_track(it.index, -1);
   }
   void strict_mirror_remove(int item) {
     if (!strict_obs) return;
