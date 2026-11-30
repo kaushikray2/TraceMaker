@@ -174,6 +174,23 @@ void copy_project_files(const std::string& in, const std::string& out) {
 }
 }  // namespace
 
+nlohmann::json vias_by_layer_pair_json(const model::Board& b, const std::vector<model::Via>& vias) {
+  std::map<std::string, long> by_pair;  // std::map: the object's keys come out sorted, as the summary's other maps do
+  for (const auto& v : vias) ++by_pair[b.copper_name(v.layer_top) + "-" + b.copper_name(v.layer_bottom)];
+  nlohmann::json j = nlohmann::json::object();
+  for (const auto& [pair, n] : by_pair) j[pair] = n;
+  return j;
+}
+
+nlohmann::json length_by_layer_json(const model::Board& b, const std::vector<model::Track>& tracks) {
+  std::map<std::string, double> by_layer;  // nm, summed per layer in commit order
+  for (const auto& t : tracks)
+    by_layer[b.copper_name(t.layer)] += std::hypot(static_cast<double>(t.b.x - t.a.x), static_cast<double>(t.b.y - t.a.y));
+  nlohmann::json j = nlohmann::json::object();
+  for (const auto& [layer, l] : by_layer) j[layer] = l / 1e6;
+  return j;
+}
+
 std::vector<route::BusGroup> resolve_buses(const model::Board& b, const model::DesignRules& rules, const std::vector<std::string>& specs,
                                            bool detect, double skew_mm, std::vector<std::string>* notes) {
   std::vector<route::BusGroup> out;
@@ -1221,8 +1238,16 @@ RouteJobResult run_route_job(RouteJob job) {
       for (std::size_t i = 0; i < pr.variants.size(); ++i) {
         log(fmt("  variant %d %-30s routed %d in %.1f s%s", pr.indices[i], pr.variants[i].c_str(), pr.routed[i], pr.seconds[i],
                 static_cast<int>(i) == pr.best_variant ? "  <- best" : ""));
-        nlohmann::json row{{"variant", pr.indices[i]}, {"name", pr.variants[i]}, {"routed", pr.routed[i]}, {"seconds", pr.seconds[i]},
+        nlohmann::json row{{"variant", pr.indices[i]}, {"name", pr.variants[i]}, {"routed", pr.routed[i]}, {"vias", pr.vias[i]},
+                           {"length_mm", pr.length[i] / 1e6}, {"seconds", pr.seconds[i]},
                            {"best", static_cast<int>(i) == pr.best_variant}};
+        // Issue 26: the winning run's clean-up accounting, as its result already carries it (connections the
+        // via clean-up improved, connections the tidy sweep shortened). Only the winner's row carries it:
+        // the other variants' results are gone by now, and no new accounting is invented for them.
+        if (static_cast<int>(i) == pr.best_variant) {
+          row["optimized"] = pr.best.optimized;
+          row["tidied"] = pr.best.tidied;
+        }
         if (round > 0) row["round"] = round;
         r.rows.push_back(std::move(row));
         int& best = pr.indices[i] >= route::kAdvisedIndex ? r.advised_best : r.unadvised_best;
@@ -2497,6 +2522,15 @@ RouteJobResult run_route_job(RouteJob job) {
                  {"escape_corridor_mm", res.escape_corridor_mm}, {"package_pin_edges", res.package_pin_edges}, {"line_crossings", res.line_crossings}, {"escape_reclaimed", res.escape_reclaimed}, {"escape_released_open", res.escape_released_open},
                  {"bundle_groups", res.bundle_groups}, {"bundle_spines", res.bundle_spines}, {"bundle_conns", res.bundle_conns}, {"bundle_lanes", res.bundle_lanes}, {"tunnels", res.tunnels}};
   if (!variant_rows.empty()) out.summary["variants"] = std::move(variant_rows);
+  {  // Issue 26 (reporting): the result's copper broken down by layer. The total is the commit-order sum
+     // the portfolio's winner order compares, so the winning variant's row reports the same length_mm;
+     // the per-layer values sum to it within the serialization's rounding.
+    double length_nm = 0;
+    for (const auto& t : res.tracks) length_nm += std::hypot(static_cast<double>(t.b.x - t.a.x), static_cast<double>(t.b.y - t.a.y));
+    out.summary["length_mm"] = length_nm / 1e6;
+    out.summary["vias_by_layer_pair"] = vias_by_layer_pair_json(lb.board, res.vias);
+    out.summary["length_by_layer"] = length_by_layer_json(lb.board, res.tracks);
+  }
   {  // Stage 2B #18: where the job's wall time went, plus the process peak RSS. `other` is the residual
      // (after-route passes, analyses, report assembly), so the stages always sum to `seconds`.
     const double other_s = std::max(0.0, job_seconds - (parse_s + search_s + repair_s + refill_s + save_s));

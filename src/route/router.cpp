@@ -9399,6 +9399,8 @@ PortfolioResult route_portfolio(const model::Board& board, const model::DesignRu
     for (std::size_t i = 0; i < vs.size(); ++i) {
       pr.variants.push_back(vs[i].name);
       pr.routed.push_back(ran[i] ? last[i].routed : 0);
+      pr.vias.push_back(ran[i] ? static_cast<int>(last[i].vias.size()) : 0);
+      pr.length.push_back(ran[i] ? length(last[i]) : 0.0);
       pr.seconds.push_back(spent[i]);  // the job log and summary read one entry per variant
       pr.work.push_back(work[i]);
     }
@@ -9721,6 +9723,8 @@ PortfolioResult route_portfolio(const model::Board& board, const model::DesignRu
   for (std::size_t i = 0; i < rs.size(); ++i) {
     pr.variants.push_back(vs[i].name);
     pr.routed.push_back(rs[i].routed);
+    pr.vias.push_back(static_cast<int>(rs[i].vias.size()));
+    pr.length.push_back(length(rs[i]));
     pr.seconds.push_back(rs[i].seconds);
     pr.work.push_back(work_sum[i]);
     if (i > 0 && better(i, best)) best = i;

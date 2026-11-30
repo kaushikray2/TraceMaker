@@ -218,6 +218,13 @@ struct RouteJobResult {
 // Throws std::exception on unreadable input.
 RouteJobResult run_route_job(RouteJob job);
 
+// Issue 26 (reporting): a routed result's copper broken down by layer, for the route summary. Each via is
+// counted once, under the pair of its outer copper layers by name ("F.Cu-B.Cu"), however many layers it
+// spans; each track's length is summed under its own layer, in mm. The two objects' values sum to the
+// result's via count and its total track length.
+nlohmann::json vias_by_layer_pair_json(const model::Board& b, const std::vector<model::Via>& vias);
+nlohmann::json length_by_layer_json(const model::Board& b, const std::vector<model::Track>& tracks);
+
 // The layer-count advisor (`route --try-layers`, doc 05 §53, M20 C3): routes the board with each copper layer count in `counts`,
 // fewest first, and stops at the first that completes (exit code 0: everything routed and, with soft zones, nothing unconnected after
 // the refill). Its board is written to `job.out` and its summary returned, with a "layers" object listing every count tried. A count
