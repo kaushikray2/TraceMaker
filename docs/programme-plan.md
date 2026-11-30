@@ -89,12 +89,14 @@ Status (2026-11-29): DONE - inventory written to docs/pivot-inventory.md (paths 
 2. Finish the `--layer-aware-mst` A/B (seeded; guardrail is zero completion loss). Merge only if it passes; otherwise keep the archive tag.
    Status (2026-11-29): KILLED (guardrail failed, not merged; preserved by archive/tm-phase4-layer-mst) - A/B on 10 boards under the seeded protocol (seed 1, variants 1, threads 4, work 60000000, cleanup-work 20000000; OFF arm reproduces the Phase 4 gate campaign exactly): completion 5659 routed / 429 open -> 5656 / 432 (losses kitspace_d20_tri_r0.3 -4 routed and rvi_v2x -7; MonApollo +8); vias 2226 -> 1985 (-241, -10.8%); 0 added DRC in both arms on all 10 boards. Record: bench/records/phase4a-layer-mst-ab-2026-11-29.md on tm-phase4-layer-mst @ aff9067e.
 3. **Re-scope the Phase 4 gate** (owner ruling). Proposal:
-   Status (2026-11-29): IN PROGRESS - the proposal with measured numbers goes to the owner once the T1.1 verification lands.
+   Status (2026-11-30): DONE - owner ruling 2026-11-30: adopt the re-scoped gate wording and close Phase 4 on the honest record (the >=20% criterion is NOT met on the fully-routed-in-both set: -1.0% vias, totals 1470 vs 1485; 0 added DRC on all 92 boards; median headline 1.310x). The --layer-aware-mst record (-10.8% vias, 0 added DRC) is cited as the measured path toward the criterion, not counted as achieved; its portfolio-variant re-measurement is T2 item 5.
    - ≥ 20% via reduction at equal completion vs the phase-3-end baseline on the fully-routed-in-both set, with 0 added DRC;
    - the crosstalk criterion deferred until a report-only crosstalk audit exists.
    - Record the measured state (median 1.31× headline, flat 1.746× at equal completion) as the honest close.
 4. Merge `tm-phase4-cpu` → `development` → `main`. Tag `phase-4-end`.
+   Status (2026-11-30): IN PROGRESS.
 5. **AI Router handoff note:** flags added since phase-2-end, defaults changed (`--judge-via-mm -1`), work accounting v2, new JSON fields.
+   Status (2026-11-30): IN PROGRESS.
 
 **Exit:** `phase-4-end` tagged with full ctest and both determinism gates green; the handoff note is filed in the AI Router repo (its Phase 1, item 3).
 
@@ -143,5 +145,5 @@ Status (2026-11-29): DONE - inventory written to docs/pivot-inventory.md (paths 
 - Offer upstream any generic fixes (determinism, correctness). Programme-specific features stay in the fork.
 
 ## Tracking
-- This file becomes `docs/programme-plan.md` (Windows-safe; the root `plan.md` / `PLAN.md` clash is resolved by pointing `plan.md` here).
+- This file is `docs/programme-plan.md`. The root `plan.md` was removed at phase-4-end: it collided with upstream's `PLAN.md` on case-insensitive filesystems (a pointer file collides exactly as much as a full one); readers are pointed here from `README.md`.
 - One milestone per T-phase. Status is updated in the same commit that changes it.

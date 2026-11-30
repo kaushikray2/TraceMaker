@@ -250,3 +250,7 @@ violations directly and is not affected by the cap.
 - If a default flip ships without a guard, the exposed class on this
   evidence is skew-ruled groups; the window classes show no measured
   harm. This record makes no recommendation.
+
+## Errata (2026-11-30)
+
+- The sentence attributing skewrule's growth on /DQ0, /DQ1, /DQ4 to the skew tuner is mechanistically wrong: no tuner runs on skewrule's rule class (tune_delays needs time-domain rules, tune_skew is diff-pair-only, tune_bus_skew needs --buses; skewrule ran without --buses). All growth came from clean-up trades in optimize_vias / lns_vias under the unguarded aligned judge (~14.1 mm per via saved on average). The data and the Trap B conclusion stand; the corrected mechanism strengthens them. (First posted on #67, 2026-11-29.)

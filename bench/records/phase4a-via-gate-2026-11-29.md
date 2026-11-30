@@ -201,3 +201,7 @@ summary.json, per-board outputs and route.json), copied to ~/tm-gate-wt/bench/re
 zorinbox-1. Wall clock 2026-11-29 23:16:08Z -> 23:37:07Z for all three tiers (B 16.4 min,
 D 19.8 min, C 21.0 min, concurrent, --jobs 5 each); total router CPU 15,466 s. Aggregation:
 bench/via_baseline.py-compatible extraction plus the matched-set cuts in this record.
+
+## Errata (2026-11-30, owner audit)
+
+- The aggregate totals quoted in this record are sums over different board subsets: total_tm_vias = 7713 sums the 83 matched boards with ref_vias > 0 (all 90 matched boards sum to 7733), while baseline_total_tm_vias = 12070 sums all matched boards (the 83 ref_vias > 0 boards sum to 12045). Every median (1.310x / 1.667x; equal-completion 1.746x / 1.737x), the 1470 vs 1485 equal-completion totals, the 38 vs 64 fully-routed counts and the 0 added DRC verdict were independently recomputed from the JSON companion and are unaffected.
