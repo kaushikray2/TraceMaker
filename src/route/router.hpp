@@ -284,6 +284,7 @@ struct RouterOptions {
   double radial_penalty_mm = 10;  // what such an edge costs in the spanning tree
   int redecomp_every = 0;       // issue 68 (Phase 4B): re-run the spanning-tree decomposition of still-open multi-pin nets every N negotiation passes, at every restart, and as the live PathFinder history map grows, edge weights priced with that history; 0 = off (the plan is computed once, as before)
   double redecomp_hist = 1.0;   // weight of the sampled history congestion in a re-decomposition edge price
+  bool layer_aware_mst = false;  // issue 67 (Phase 4A): spanning-tree pricing in plan() and redecompose() charges via_cost_mm * 1e6 for an edge whose endpoints' copper layer sets are disjoint, so a two-sided net's tree clusters same-side pads and bridges sides once instead of interleaving; false = the layer-blind tree it was
   bool escape_second_ring = false;  // second-ring balls escape between two outer balls instead of by dog-bone
   // Escape planning version 2 (route/escape_flow.hpp): deep ball-grid arrays get min-cost-flow channel and layer
   // assignment; other dense packages keep version 1's corridors. Implies escape_plan.

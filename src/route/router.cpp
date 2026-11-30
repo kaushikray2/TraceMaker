@@ -964,6 +964,19 @@ struct Router::Impl {
     return opt.radial_penalty_mm * 1e6;
   }
 
+  // Issue 67 (Phase 4A): layer-aware spanning-tree pricing, shared by plan() and redecompose().
+  // An edge whose endpoints have no copper layer in common cannot be routed without a via, so it
+  // costs via_cost_mm * 1e6 (nm, the radial term's units) on top of its geometric weight: same-side
+  // edges always win, and a two-sided multi-pin net's tree bridges sides once instead of at every
+  // interleaved pad. The endpoints here are contracted clusters (pads already joined by copper),
+  // and a cluster's layer set is the union of its pads' masks (Pad::copper): a cluster spanning
+  // both sides already has its bridge in copper, so it is never charged for bridging. A pad with
+  // copper on every layer (a through-hole pad) shares a layer with everything and is never charged.
+  double layer_penalty(model::LayerMask ma, model::LayerMask mb) const {
+    if (!opt.layer_aware_mst) return 0;
+    return (ma & mb) == 0 ? opt.via_cost_mm * 1e6 : 0;
+  }
+
   std::vector<Connection> plan(drc::UnionFind& uf) {
     const auto& cm = obs->copper();
     struct Cluster { std::vector<int> pads, zones; };
@@ -1013,6 +1026,12 @@ struct Router::Impl {
             if (const int fp = b.pads[static_cast<std::size_t>(pa)].footprint; fp >= 0 && dense_footprint(fp)) ++pins_on[fp];
       // Prim over clusters; a pad may connect to another cluster's pad or into its zone fill (plane).
       const std::size_t k = groups.size();
+      // Issue 67: each cluster's copper layer set, the union of its pads' masks, for the
+      // layer-aware tree pricing in upd() below. (Zone edges are plane drops, not pad-to-pad
+      // edges, and are never charged; a zone-only cluster has no pads and takes no pad edge.)
+      std::vector<model::LayerMask> group_mask(k, 0);
+      for (std::size_t g = 0; g < k; ++g)
+        for (int pa : groups[g].pads) group_mask[g] |= b.pads[static_cast<std::size_t>(pa)].copper;
       std::vector<std::uint8_t> in(k, 0);
       std::vector<double> best(k, 1e300);
       std::vector<Connection> how(k);
@@ -1020,6 +1039,7 @@ struct Router::Impl {
       auto upd = [&](std::size_t from) {
         for (std::size_t j = 0; j < k; ++j) {
           if (in[j]) continue;
+          const double lpen = layer_penalty(group_mask[from], group_mask[j]);
           auto consider = [&](int pa, int pb, int zb, double d) {
             if (d < best[j]) {
               best[j] = d;
@@ -1033,14 +1053,14 @@ struct Router::Impl {
               const double centre = std::hypot(static_cast<double>(A.x - B.x), static_cast<double>(A.y - B.y));
               const double rpen = radial_cost(pa, pb, pins_on);
               if (!by_gap) {
-                consider(pa, pb, -1, centre + rpen);
+                consider(pa, pb, -1, centre + rpen + lpen);
                 continue;
               }
               // Copper to copper, not centre to centre: a pin beside a large pad of its net (a QFN's exposed pad,
               // a wide power pad) is nearer to it than to the next pin of the row, and the pin-to-pin connection
               // may have to hop over a foreign pin between them. The centre distance breaks ties.
               if (centre * 1e-3 + rpen >= best[j]) continue;  // even touching copper would not beat the best so far
-              consider(pa, pb, -1, pad_gap(pa, pb, centre) + centre * 1e-3 + rpen);
+              consider(pa, pb, -1, pad_gap(pa, pb, centre) + centre * 1e-3 + rpen + lpen);
             }
             for (int z : groups[j].zones)
               if (reaches(pa, z)) consider(pa, -1, z, zone_dist(A, z));
@@ -4181,6 +4201,19 @@ struct Router::Impl {
       if (opt.radial_supply)
         for (const auto& p : b.pads)
           if (p.net == net && p.copper != 0 && p.footprint >= 0 && dense_footprint(p.footprint)) ++pins_on[p.footprint];
+      // Issue 67: each contracted cluster's copper layer set, the union over every pad of the
+      // net that the routed connections have joined into it (not only the open connections'
+      // endpoint pads in pads_of): a cluster spanning both sides already has its bridge in
+      // routed copper and is never charged for bridging (the plan() rule).
+      std::vector<model::LayerMask> cluster_mask(k, 0);
+      for (std::size_t pi = 0; pi < b.pads.size(); ++pi) {
+        const auto& p = b.pads[pi];
+        if (p.net != net || pad_item[pi] < 0) continue;
+        const auto it = cluster_of.find(find(init_root[static_cast<std::size_t>(pad_item[pi])]));
+        if (it != cluster_of.end()) cluster_mask[static_cast<std::size_t>(it->second)] |= p.copper;
+      }
+      for (std::size_t g = 0; g < k; ++g)
+        for (int pa : pads_of[g]) cluster_mask[g] |= b.pads[static_cast<std::size_t>(pa)].copper;
       auto edge_weight = [&](int pa, int pb) -> double {
         const Point A = b.pads[static_cast<std::size_t>(pa)].pos;
         const Point B = b.pads[static_cast<std::size_t>(pb)].pos;
@@ -4206,9 +4239,10 @@ struct Router::Impl {
       auto upd = [&](std::size_t from) {
         for (std::size_t j = 0; j < k; ++j) {
           if (in[j]) continue;
+          const double lpen = layer_penalty(cluster_mask[from], cluster_mask[j]);  // issue 67: added outside edge_weight, so the history cap (10% of the geometric base, inside edge_weight) is computed without it
           for (int pa : pads_of[from])
             for (int pb : pads_of[j]) {
-              const double w = edge_weight(pa, pb);
+              const double w = edge_weight(pa, pb) + lpen;
               if (w < best[j]) {
                 best[j] = w;
                 how[j] = {pa, pb};

@@ -210,6 +210,9 @@ std::string apply_option(RouteJob& job, const std::string& key, const json& v, c
     // the other Phase 4 keys - the two branches developed in parallel off the same base.
     if (!get_long() || lv < 0) return bad("a non-negative integer");
     job.opt.cleanup_work = lv;
+  } else if (key == "layer_aware_mst") {
+    if (!get_bool()) return bad("a boolean");
+    job.opt.layer_aware_mst = bv;
   } else if (key == "stitch_vias") {
     // The stitch pass's enabling options (doc 05 section 39, pre-Phase 4): without them the pass
     // never runs in a batch job, and stitch_pair_transitions above could never take effect there.

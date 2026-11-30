@@ -42,7 +42,8 @@ inline bool judge_via_mm_valid(double v) { return v == -1.0 || (v >= 0.0 && v <=
 // Option keys mirror the route flags in snake_case, each validated to its flag's range and
 // defaulting exactly as the flag does when a manifest omits it. The Phase 4 options are
 // included (issue #80): "redecompose", "optimize_copper", "via_search_mult", "judge_via_mm"
-// and "stitch_pair_transitions", and "cleanup_work" (issue #85) - plus
+// and "stitch_pair_transitions", and "cleanup_work" (issue #85), and "layer_aware_mst"
+// (issue #67) - plus
 // "stitch_vias"/"stitch_returns", the stitch pass's
 // enabling options, without which the pass (and so pair-transition stitching) can never run
 // in a batch job. (Explicit pair nets have no manifest form: pair nets are net ids the job
