@@ -94,9 +94,9 @@ Status (2026-11-29): DONE - inventory written to docs/pivot-inventory.md (paths 
    - the crosstalk criterion deferred until a report-only crosstalk audit exists.
    - Record the measured state (median 1.31× headline, flat 1.746× at equal completion) as the honest close.
 4. Merge `tm-phase4-cpu` → `development` → `main`. Tag `phase-4-end`.
-   Status (2026-11-30): IN PROGRESS.
+   Status (2026-11-30): IN PROGRESS - the identical-protocol completion comparison (bench/records/phase4-completion-comparison-2026-11-30.md) showed phase-4-end (6f3764b) losing completion on 12 boards vs phase-3-end (fully routed 38 vs 38, different boards; routed connections 30,463 vs 30,468; 0 added DRC). Owner ruling 2026-11-30 (option 2): Phase 4 REOPENED for one fix (issue #94 - a clean-up re-search that fails must restore the pre-trade state unconditionally); re-run the identical comparison; tag only if the pass bar (zero completion loss on every board) is met AND the owner confirms. Phase 4 status: IN PROGRESS.
 5. **AI Router handoff note:** flags added since phase-2-end, defaults changed (`--judge-via-mm -1`), work accounting v2, new JSON fields.
-   Status (2026-11-30): IN PROGRESS.
+   Status (2026-11-30): HELD behind T1.4 (owner ruling 2026-11-30: no Handoff Note until the completion re-run passes and he confirms).
 
 **Exit:** `phase-4-end` tagged with full ctest and both determinism gates green; the handoff note is filed in the AI Router repo (its Phase 1, item 3).
 
