@@ -102,6 +102,8 @@ Status (2026-11-29): DONE - inventory written to docs/pivot-inventory.md (paths 
 
 ---
 
+**Issue 99 step 1 — guard_walls stale-price frequency (measured 2026-11-30):** 0 occurrences on the 92-board corpus under finish + guard-walls (0 stale states created, 0 keep decisions consuming an unproven price; guard pricing exercised on 90 of 92 boards, 246 priced rungs). Record: bench/records/phase4-guardfreq-99-2026-11-30.md. The fix proposed in issue 99 waits for the owner's ruling on these numbers.
+
 ## T2 — Measurement first: protocol and cause tally (1–2 weeks)
 
 1. **Untruncated DRC judge** (Phase 2 Step 6 Lane A, still open): zero "unknown" boards.
