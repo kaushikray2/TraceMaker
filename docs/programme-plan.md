@@ -102,7 +102,7 @@ Status (2026-11-29): DONE - inventory written to docs/pivot-inventory.md (paths 
 
 ---
 
-**Issue 99 step 1 — guard_walls stale-price frequency (measured 2026-11-30):** 0 occurrences on the 92-board corpus under finish + guard-walls (0 stale states created, 0 keep decisions consuming an unproven price; guard pricing exercised on 90 of 92 boards, 246 priced rungs). Record: bench/records/phase4-guardfreq-99-2026-11-30.md. The fix proposed in issue 99 waits for the owner's ruling on these numbers.
+**Issue 99 step 1 — guard_walls stale-price frequency (measured 2026-11-30):** 0 occurrences on the 92-board corpus under finish + guard-walls (0 stale states created, 0 keep decisions consuming an unproven price; guard pricing exercised on 90 of 92 boards, 246 priced rungs). Record: bench/records/phase4-guardfreq-99-2026-11-30.md. Owner ruling 2026-11-30: the full fix is PARKED as measured-zero; build only the defence-in-depth check (structured warning + additive "guard_unproven" summary counter at the keep decision, no change to the decision itself), sequenced AFTER the issue 96 merge / phase-4-end work. Acceptance: byte-identical routed boards on all 92 gate boards, full ctest + both determinism gates green, a unit test forcing the stale state. Re-measure trigger: after T3.3 or T3.4 lands, or if guard_unproven is ever non-zero in a gate run - build the full fix then. Issue 99 stays open (guard-only).
 
 ## T2 — Measurement first: protocol and cause tally (1–2 weeks)
 
