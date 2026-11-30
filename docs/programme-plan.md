@@ -85,7 +85,7 @@ Status (2026-11-29): DONE - inventory written to docs/pivot-inventory.md (paths 
 ## T1 — Close Phase 4 & cut a release the AI Router can pin (1 week)
 
 1. Merge `main`'s README commit (`cbd07bb`) and `tm-phase4-26-reporting` into `tm-phase4-cpu`.
-   Status (2026-11-29): IN PROGRESS - merged at 694eb17 (PR #92 at bbc96e0, main at 64ed9c9, #26 reporting at 694eb17); container verification in progress; the push is gated on full ctest plus both determinism gates green.
+   Status (2026-11-29): DONE - merged at 694eb17 (PR #92 at bbc96e0, main at 64ed9c9, #26 reporting at 694eb17) and pushed, ls-remote verified. Container verification fully green: build + cli.md check exit 0; tm_tests 420 passed / 16 skipped, 2,496,074 assertions; full ctest 588 tests, 0 failed (560 passed, 28 standing tool/fixture skips); thread_determinism, seed_determinism and deterministic_mode all Passed. Byte-identity: routed boards from 694eb17 vs 4b0db5d are identical on the #26 proof boards (kitspace_PSLab sha256 aee17d33..., jadonk_PocketBone sha256 136ae8ec...) under the seeded protocol - the #26 reporting merge does not change routing.
 2. Finish the `--layer-aware-mst` A/B (seeded; guardrail is zero completion loss). Merge only if it passes; otherwise keep the archive tag.
    Status (2026-11-29): KILLED (guardrail failed, not merged; preserved by archive/tm-phase4-layer-mst) - A/B on 10 boards under the seeded protocol (seed 1, variants 1, threads 4, work 60000000, cleanup-work 20000000; OFF arm reproduces the Phase 4 gate campaign exactly): completion 5659 routed / 429 open -> 5656 / 432 (losses kitspace_d20_tri_r0.3 -4 routed and rvi_v2x -7; MonApollo +8); vias 2226 -> 1985 (-241, -10.8%); 0 added DRC in both arms on all 10 boards. Record: bench/records/phase4a-layer-mst-ab-2026-11-29.md on tm-phase4-layer-mst @ aff9067e.
 3. **Re-scope the Phase 4 gate** (owner ruling). Proposal:
@@ -106,6 +106,7 @@ Status (2026-11-29): DONE - inventory written to docs/pivot-inventory.md (paths 
 2. **Deterministic gate protocol** (rule 3). Re-baseline phase-4-end on tiers B/C/D. This replaces both the 120 s unseeded gate and the 60M 1-variant A/B protocol.
 3. **Residual cause tally** over the whole gate corpus via `causes` / `chains --causes`: boxed_in / walled / no_path_bare / too_deep / modelling, per tier.
 4. **Measure Phase 3 machinery under the new protocol:** rip-walls v2, escape-plan as a per-board variant, escape-stubs, clique, pair-negotiate. Park the ones that do nothing.
+5. **Layer-aware MST as a portfolio variant** (measurement only, no code change; the slice stays KILLED as a default per T1.2): re-measure `--layer-aware-mst` under the deterministic gate protocol as a portfolio variant the gate picks per board. First measure seed noise on the OFF arm for kitspace_d20_tri_r0.3, rvi_v2x and MonApollo (seeds 1-5), so the T1 A/B deltas (-4 / -7 / +8 routed) can be judged against the noise band. Kill criterion for the portfolio arm: any added DRC, or no via reduction on the boards where it wins. T1 A/B record: bench/records/phase4a-layer-mst-ab-2026-11-29.md (-10.8% vias, 0 added DRC).
 
 **Exit:** a published tally plus a baseline. It decides T3's order.
 
