@@ -524,6 +524,8 @@ struct PortfolioResult {
   std::vector<int> indices;            // portfolio variant index per position
   std::vector<std::string> variants;   // description per variant
   std::vector<int> routed;             // routed count per variant
+  std::vector<int> vias;               // via count per variant (issue 26)
+  std::vector<double> length;          // track length per variant, nm, summed in commit order as the winner order compares (issue 26)
   std::vector<double> seconds;         // wall time per variant (its own clock)
   std::vector<WorkProfile> work;       // work profile per variant, over every round
   // Sibling early-stop (issue #20): a variant completed and the shared deadline cancelled the rest.
