@@ -384,10 +384,15 @@ TEST_CASE("batch: cleanup-work in a manifest drives the clean-up allowance; a ne
   const fs::path dir = fs::temp_directory_path() / ("tm_batch_p4_cleanup_" + std::to_string(::getpid()));
   fs::remove_all(dir);
   const fs::path pcb = write_problem2(dir);
-  // Calibrated on this fixture (seeded, measured): at a 4M work budget the winning
+  // Calibrated on this fixture (seeded, measured): the board routes 31/32 at every
+  // budget up to 20M (one connection is unroutable), and at a 4M work budget the winning
   // stage spends its budget routing, so without an allowance the job's clean-up runs
-  // zero searches; cleanup_work = 4M admits 69 searches and the returned board drops
-  // 31 -> 27 vias at the same 31/32 completion.
+  // zero searches. Before issue 94, cleanup_work = 4M admitted 69 searches here and the
+  // returned board dropped 31 -> 27 vias at the same 31/32 completion; issue 94 spends
+  // the allowance only on a completely routed board (funded clean-up on an incomplete
+  // board cost completion against phase-3-end - see test_cleanup_allowance), so on this
+  // fixture the key now lands but is inert, exactly as the CLI flag is. The funded path
+  // on complete boards is covered by the [cleanup_allowance] cases.
   const json base = {{"variants", 1}, {"work", 4000000}};
   json allowed = base;
   allowed["cleanup_work"] = 4000000;
@@ -409,8 +414,8 @@ TEST_CASE("batch: cleanup-work in a manifest drives the clean-up allowance; a ne
   const auto& with = r.job_jsons[1];
   CHECK(!with.contains("error"));  // the key is accepted (unknown option before the fix)
   CHECK(with.value("routed", 0) == omit.value("routed", 0));
-  CHECK(cleanup_searches(with) > 0);  // and it lands: the allowance drives the job's clean-up
-  CHECK(with.value("vias", 0) < omit.value("vias", 0));
+  CHECK(cleanup_searches(with) == 0);  // it lands, and is inert on this incomplete board (issue 94)
+  CHECK(with.value("vias", 0) == omit.value("vias", 0));
   const auto& zero = r.job_jsons[2];
   CHECK(!zero.contains("error"));
   CHECK(cleanup_searches(zero) == 0);
@@ -418,3 +423,4 @@ TEST_CASE("batch: cleanup-work in a manifest drives the clean-up allowance; a ne
   CHECK(r.job_jsons[3].value("error", std::string()).find("cleanup_work") != std::string::npos);
   fs::remove_all(dir);
 }
+

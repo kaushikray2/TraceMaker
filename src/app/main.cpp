@@ -1191,7 +1191,7 @@ static int run_main(int argc, char** argv) {
                 return tmk::app::judge_via_mm_valid(d) ? std::string{} : std::string{"--judge-via-mm must be exactly -1 or a number between 0 and 1000"};
               }, "exactly -1 or a number between 0 and 1000", "--judge-via-mm"})
       ->group("");
-  route->add_option("--cleanup-work", ropt.cleanup_work, "Clean-up allowance: work units the via clean-up (optimize_vias, lns_vias) may spend past the search budget (0 = none: it runs only on budget left over)")
+  route->add_option("--cleanup-work", ropt.cleanup_work, "Clean-up allowance: work units the via clean-up (optimize_vias, lns_vias) may spend past the search budget once the board is completely routed (0 = none: it runs only on budget left over)")
       ->check(CLI::NonNegativeNumber)
       ->group("");
   route->add_option("--order", ropt.order, "Connection order: 0 shortest first, 1 longest first, 2 jittered, 3 deep package pins first, 4 most crossings first")->group("");

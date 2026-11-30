@@ -236,6 +236,9 @@ struct RouterOptions {
   // runs only on budget left over). Under a time limit the allowance is converted to time at the run's own
   // work rate, as recouple_work is. Issue #81 (Trap A): a run that spends its whole budget routing otherwise
   // runs no via clean-up at all; the re-coupling above has had its own allowance since D175.
+  // Issue #94: the allowance is spent only on a completely routed board - on an incomplete board the
+  // funded clean-up (and the restore that enables it) reshaped states later rounds and the rescue
+  // inherit, and cost completion against phase-3-end; there it runs only on budget left over, as with 0.
   long cleanup_work = 0;
   // Pair legs may also leave a pad straight out along one of 8 directions before turning towards the coupled
   // section, for end pads whose neighbours block every direct leg (issue #67 cause 3).
@@ -385,6 +388,11 @@ struct RouterOptions {
   // Shared by portfolio variants (wall-clock mode only): when one variant has routed everything at time T, the
   // others may continue until 2T + 5 s; a variant that is complete always finishes its clean-up.
   std::atomic<double>* deadline = nullptr;
+  // The board's own rules, set by route() on variants of a run whose rounds use relaxed stage
+  // rules (the clearance ramp): a clean-up trade committed under the relaxed rules can be
+  // illegal under these, and the warm-start state recheck then drops the whole route, silently
+  // losing the connection (issue #94). The clean-up passes judge their trades against them.
+  const model::DesignRules* strict_rules = nullptr;
   // Recording: every variant buffers its events and only the winning variant's are forwarded to `sink`
   // (each message gains a leading "t" field, seconds since that variant started).
   bool buffer_events = false;
