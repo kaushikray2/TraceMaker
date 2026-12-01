@@ -170,7 +170,8 @@ WidenResult widen_tracks(const model::Board& board, const model::DesignRules& ru
   return res;
 }
 
-int neck_at_pads(const model::Board& board, std::vector<model::Track>& tracks, const std::vector<Coord>& floor_by_net) {
+int neck_at_pads(const model::Board& board, std::vector<model::Track>& tracks, const std::vector<Coord>& floor_by_net,
+                 std::vector<std::int64_t>* track_ids) {
   struct PadEnd {
     std::vector<geom::Shape> shapes;
     geom::Box box;
@@ -196,15 +197,20 @@ int neck_at_pads(const model::Board& board, std::vector<model::Track>& tracks, c
   };
   int necks = 0;
   std::vector<model::Track> out;
+  std::vector<std::int64_t> out_ids;  // issue 82: parallel to out, when track_ids is given
   out.reserve(tracks.size());
-  for (const auto& t0 : tracks) {
+  for (std::size_t ti = 0; ti < tracks.size(); ++ti) {
+    const auto& t0 = tracks[ti];
+    const std::int64_t id0 = track_ids ? (*track_ids)[ti] : 0;
     if (t0.locked || t0.net <= 0 || static_cast<std::size_t>(t0.net) >= pads.size()) {
       out.push_back(t0);
+      if (track_ids) out_ids.push_back(id0);
       continue;
     }
     const Coord fl = static_cast<std::size_t>(t0.net) < floor_by_net.size() ? floor_by_net[static_cast<std::size_t>(t0.net)] : 0;
     // Pieces from a to b; the a end first, then the b end of the remaining piece.
     std::vector<model::Track> pieces{t0};
+    std::vector<std::int64_t> piece_ids{id0};  // parallel to pieces: the main piece keeps the track's id
     for (const bool at_b : {false, true}) {
       model::Track& t = at_b ? pieces.back() : pieces.front();
       const Point e = at_b ? t.b : t.a, o = at_b ? t.a : t.b;
@@ -233,18 +239,22 @@ int neck_at_pads(const model::Board& board, std::vector<model::Track>& tracks, c
         neck.width = nw;
         pieces.back() = rest;
         pieces.push_back(neck);
+        if (track_ids) piece_ids.push_back(-1);  // the neck piece is new copper; the rest keeps the id
       } else {
         neck.b = m;
         neck.width = nw;
         rest.a = m;
         pieces.front() = rest;
         pieces.insert(pieces.begin(), neck);
+        if (track_ids) piece_ids.insert(piece_ids.begin(), -1);
       }
       ++necks;
     }
     out.insert(out.end(), pieces.begin(), pieces.end());
+    if (track_ids) out_ids.insert(out_ids.end(), piece_ids.begin(), piece_ids.end());
   }
   tracks = std::move(out);
+  if (track_ids) track_ids->assign(out_ids.begin(), out_ids.end());
   return necks;
 }
 

@@ -448,6 +448,7 @@ struct Router::Impl {
   }
   double via_mult_of(NetId n) const { return n >= 0 && static_cast<std::size_t>(n) < net_via_mult.size() ? net_via_mult[static_cast<std::size_t>(n)] : 1.0; }
   core::FlatU64U16 history;  // contested lattice cells (PathFinder history cost); flat map: ~1e8 finds per large job
+  std::size_t redecomp_hist_mark = 0;  // issue 68: history size at the last re-decomposition round (the growth trigger)
   std::vector<int> init_root;        // copper item -> initial cluster root (fixed copper)
   // With soft zones: routed copper item -> initial clusters of the same-net plane fills it touches, so a via that
   // passes through several planes of its net joins all of them (`joined`). Teardrops are no planes.
@@ -509,6 +510,7 @@ struct Router::Impl {
   live::Slot* lslot = nullptr;  // this router's row on the live page (nullptr: not shown)
   Impl(const model::Board& in, const model::DesignRules& r, const RouterOptions& o) : rules(r), opt(o), b(in) {
     lslot = live::slot(opt.live_name.empty() ? "router" : opt.live_name);
+    via_cost_mult = std::max(0.0, o.via_search_mult);  // issue 67: the routing via price (clean-up stages set their own)
     // Advice regions and other in-memory rule areas: part of the working copy only, so every obstacle test sees them.
     b.zones.insert(b.zones.end(), opt.extra_zones.begin(), opt.extra_zones.end());
     // Name-pattern matching is too costly for per-cell lookups.
@@ -538,7 +540,24 @@ struct Router::Impl {
   // The budget scale that leaves `work` more work units from now: on the work budget, or under a time limit alone the
   // time that much work takes at this run's average rate so far (wall time only stops the job, rule 5).
   double allowance_scale(long work) const {
-    if (opt.work_budget > 0) return (static_cast<double>(res.expansions) + static_cast<double>(work)) / static_cast<double>(opt.work_budget);
+    if (opt.work_budget > 0) {
+      const double by_work = (static_cast<double>(res.expansions) + static_cast<double>(work)) / static_cast<double>(opt.work_budget);
+      if (opt.time_limit_s <= 0) return by_work;
+      // Issue 89: out_of_budget() scales BOTH caps by budget_scale, so a scale computed on the
+      // work axis alone does not reopen a run the TIME cap stopped with work unspent:
+      // (expansions + work) / work_budget comes out below the current scale, std::max keeps the
+      // old one, and the already-passed time cap stays shut - Trap A for time-stopped boards.
+      // Take the time-axis scale as well (the rate estimate the time-only case below makes) and
+      // keep the larger: the allowance must reopen whichever cap actually stopped the run. A
+      // work-stopped run is unchanged - it stopped with elapsed below its time cap, which makes
+      // its time-axis scale the smaller of the two. Only time-stopped runs see a larger scale,
+      // and those are already outside the seeded determinism contract: wall time is a safety
+      // net, and the stop is reported (time_limited), never read by the search.
+      const double t = elapsed();
+      const double rate = res.expansions > 0 && t > 0 ? static_cast<double>(res.expansions) / t : 0;
+      const double by_time = rate > 0 ? (t + static_cast<double>(work) / rate) / opt.time_limit_s : t / opt.time_limit_s;
+      return std::max(by_work, by_time);
+    }
     const double t = elapsed();
     const double rate = res.expansions > 0 && t > 0 ? static_cast<double>(res.expansions) / t : 0;
     return rate > 0 ? (t + static_cast<double>(work) / rate) / opt.time_limit_s : t / opt.time_limit_s;
@@ -930,6 +949,21 @@ struct Router::Impl {
   }
   bool dense_footprint(int fp) { return footprint_pitch(fp) > 0; }
 
+  // --radial-supply pricing, shared by plan() and redecompose() (issue 73): an edge between two pins of
+  // one dense package costs radial_penalty when the net has 3+ pins on that package, so each pin fans
+  // out to its own capacitor instead of chaining pin to pin. pins_on: footprint -> this net's pins on it.
+  double radial_cost(int pa, int pb, const std::map<int, int>& pins_on) {
+    if (!opt.radial_supply) return 0;
+    const auto& A = b.pads[static_cast<std::size_t>(pa)];
+    const auto& B = b.pads[static_cast<std::size_t>(pb)];
+    if (A.footprint < 0 || A.footprint != B.footprint) return 0;
+    const auto it = pins_on.find(A.footprint);
+    if (it == pins_on.end() || it->second < 3) return 0;
+    const Coord pt = footprint_pitch(A.footprint);
+    if (std::min(A.size_x, A.size_y) > pt || std::min(B.size_x, B.size_y) > pt) return 0;  // an exposed pad is the net's own plane, not a pin
+    return opt.radial_penalty_mm * 1e6;
+  }
+
   std::vector<Connection> plan(drc::UnionFind& uf) {
     const auto& cm = obs->copper();
     struct Cluster { std::vector<int> pads, zones; };
@@ -977,17 +1011,6 @@ struct Router::Impl {
         for (const auto& g : groups)
           for (int pa : g.pads)
             if (const int fp = b.pads[static_cast<std::size_t>(pa)].footprint; fp >= 0 && dense_footprint(fp)) ++pins_on[fp];
-      auto radial_cost = [&](int pa, int pb) -> double {
-        if (!opt.radial_supply) return 0;
-        const auto& A = b.pads[static_cast<std::size_t>(pa)];
-        const auto& B = b.pads[static_cast<std::size_t>(pb)];
-        if (A.footprint < 0 || A.footprint != B.footprint) return 0;
-        const auto it = pins_on.find(A.footprint);
-        if (it == pins_on.end() || it->second < 3) return 0;
-        const Coord pt = footprint_pitch(A.footprint);
-        if (std::min(A.size_x, A.size_y) > pt || std::min(B.size_x, B.size_y) > pt) return 0;  // an exposed pad is the net's own plane, not a pin
-        return opt.radial_penalty_mm * 1e6;
-      };
       // Prim over clusters; a pad may connect to another cluster's pad or into its zone fill (plane).
       const std::size_t k = groups.size();
       std::vector<std::uint8_t> in(k, 0);
@@ -1008,7 +1031,7 @@ struct Router::Impl {
             for (int pb : groups[j].pads) {
               const Point B = b.pads[static_cast<std::size_t>(pb)].pos;
               const double centre = std::hypot(static_cast<double>(A.x - B.x), static_cast<double>(A.y - B.y));
-              const double rpen = radial_cost(pa, pb);
+              const double rpen = radial_cost(pa, pb, pins_on);
               if (!by_gap) {
                 consider(pa, pb, -1, centre + rpen);
                 continue;
@@ -3289,7 +3312,306 @@ struct Router::Impl {
   Coord micro_drill(NetId net) const { return std::max(netclass(net).uvia_drill, rules.minimums.microvia_drill); }
   bool blind_ok = false;    // blind/buried vias allowed (board setting, more than two layers)
   bool fields_off = false;
-  double via_cost_mult = 1.0;   // raised by the clean-up pass
+  double via_cost_mult = 1.0;   // the search via-price multiplier: opt.via_search_mult while routing, raised by the clean-up pass
+  double judge_via_nm() const {  // issue 67 slice 3: the clean-up judge via price in nm (RouterOptions::judge_via_mm);
+                                 // negative there means the price the search in progress pays.
+    return (opt.judge_via_mm < 0 ? opt.via_cost_mm * via_cost_mult : opt.judge_via_mm) * 1e6;
+  }
+  // Issue 86: the rules-aware keep guard for the clean-up via passes (optimize_vias, lns_vias, tidy_sweep).
+  // Those passes run BEFORE the length/delay/skew tuners, and the tuners can only lengthen - so at the
+  // aligned judge price (--judge-via-mm -1) a kept trade could push a ruled net past a ceiling the tuner
+  // can never pull it back under, or stretch one member of a skew group so far that matching the others
+  // becomes impossible (the ruled-board arm, bench/records/phase4a-judge-ruled-arm-2026-11-29.md:
+  // skewrule's worst skew excess went 0.026 mm -> 50.88 mm). The guard is an additional keep condition on
+  // top of the judged-cost test, evaluated only for candidates that already passed it and touch a
+  // guarded net:
+  //   - ceilings only, never floors: a kept trade may not increase a window-ruled net's excess over its
+  //     maximum (a below-minimum state is legitimate pre-tuning; the tuners meander up afterwards);
+  //   - skew is evaluated on floor-clamped members, v~ = max(v, the member's own window minimum) - the
+  //     tuners' lift-then-match order - so a member still below its floor does not count its shortfall
+  //     as spread (this is what lets ddr8's aligned-price win through);
+  //   - an anti-ratchet anchor: each group's clamped extremes are snapshotted when the guard is built
+  //     (at the clean-up phase's via passes; tidy_sweep builds its own per invocation), and no kept
+  //     trade may push a member past max(M~_init, m~_init + L), however many legal steps that takes;
+  //   - and the spread's excess over the limit may never grow: max(0, S~_after - L) <= max(0, S~_before - L).
+  // The rule sources are exactly wants_tuning()'s: the board's length and skew rules (ceilings from
+  // length_constraint and the ps `length` constraint; skew groups by net_rule_with, split into pairs
+  // under within_diff_pairs; pair limits from skew_constraint), opt.buses, opt.pair_skew and
+  // opt.pair_net_skew. Values are measured live (kicad_measure / bus_length) on the candidate state;
+  // no DRC checker is built inside the passes. A board with no ceiling or skew rule leaves the guard
+  // empty, and the passes stay byte-identical at any judge price.
+  struct GuardCeil {
+    NetId net;
+    bool time;   // the ceiling reads the delay (attoseconds), not the length (nm)
+    double max;  // the ceiling, in the same unit
+  };
+  struct GuardGroup {
+    std::vector<NetId> members;  // the group's members when the guard was built, ascending (routed
+                                 // connections, plus nets with pre-existing copper - issue 88)
+    bool time;                   // the group's domain: delay vs length
+    bool bus;                    // measure with bus_length (tracks + via heights), not kicad_measure
+    double limit = 0;            // L, in the group's unit
+    double anchor_lo = 0, anchor_hi = 0;  // the members' clamped extremes when the guard was built
+  };
+  std::vector<GuardCeil> guard_ceils;
+  std::vector<GuardGroup> guard_groups;
+  std::map<NetId, std::vector<int>> guard_groups_of;  // member net -> its groups' indices
+  std::set<NetId> guard_nets;                          // nets with a ceiling or a group: the guarded nets
+  std::set<NetId> guard_bus_nets;                      // members of bus groups (measured by bus_length)
+  bool guard_on = false;
+  mutable std::map<std::pair<NetId, bool>, double> guard_floor_cache;  // issue 91: guard_floor() memo
+
+  // A net's own window minimum in the given domain (0 when it has none): the floor of the skew clamp.
+  double guard_floor(NetId net, bool time) const {
+    // Issue 91: a floor is a pure function of the board's rules, fixed for the whole run, so it
+    // is cached per (net, domain) instead of re-reading the rule engine for every member of
+    // every candidate. The cache is cleared when the guard is rebuilt.
+    const auto key = std::make_pair(net, time);
+    if (const auto it = guard_floor_cache.find(key); it != guard_floor_cache.end()) return it->second;
+    const auto& rr = obs->rules();
+    double v = 0.0;
+    if (time) {
+      const auto k = rr.net_constraint(net, "length");
+      v = k && k->time && k->min ? static_cast<double>(*k->min) : 0.0;
+    } else {
+      const auto lc = rr.length_constraint(net);
+      v = lc.first ? static_cast<double>(*lc.first) : 0.0;
+    }
+    guard_floor_cache[key] = v;
+    return v;
+  }
+  // A net's live value in a domain, measured as the tuners and the DRC measure it.
+  double guard_value(NetId net, bool time, bool bus, const std::map<NetId, std::vector<int>>& by) {
+    if (bus) {
+      const auto it = by.find(net);
+      return it == by.end() ? 0.0 : bus_length(net, it->second);
+    }
+    const auto m = kicad_measure(net);
+    return time ? m.total_delay() : m.total();
+  }
+  void build_guard() {
+    guard_ceils.clear();
+    guard_groups.clear();
+    guard_groups_of.clear();
+    guard_nets.clear();
+    guard_bus_nets.clear();
+    guard_on = false;
+    guard_floor_cache.clear();
+    const auto& rr = obs->rules();
+    const auto by = routed_conns_by_net();
+    if (by.empty()) return;
+    // Issue 88: the candidates for the rule groups and the pair loop below. A net whose copper is
+    // entirely pre-existing on the input board (pre-routed / locked) has no routed connection, so
+    // `by` never names it - but its length is fixed copper a routed group member must be judged
+    // against; without it, a pair with one locked half shrinks below add_group()'s size floor and
+    // the routed half goes unguarded. Seed the candidates from every net carrying live connection
+    // copper (tracks, arcs, vias) as well; guard_value measures that copper live, so the group
+    // anchors stay exact. Bus membership further down keeps tune_bus_skew's own rule (it measures
+    // routed connections only).
+    std::set<NetId> cand;
+    for (const auto& entry : by) cand.insert(entry.first);
+    for (const auto& it : obs->copper().items)
+      if (!it.removed && it.net > 0 &&
+          (it.kind == drc::ItemKind::Track || it.kind == drc::ItemKind::Arc || it.kind == drc::ItemKind::Via))
+        cand.insert(it.net);
+    for (const auto& entry : by) {
+      const NetId net = entry.first;
+      if (const auto lc = rr.length_constraint(net); lc.second) {
+        guard_ceils.push_back({net, false, static_cast<double>(*lc.second)});
+        guard_nets.insert(net);
+      }
+      if (const auto k = rr.net_constraint(net, "length"); k && k->time && k->max) {
+        guard_ceils.push_back({net, true, static_cast<double>(*k->max)});
+        guard_nets.insert(net);
+      }
+    }
+    auto add_group = [&](std::vector<NetId> members, bool time, bool bus, double limit) {
+      std::sort(members.begin(), members.end());
+      members.erase(std::unique(members.begin(), members.end()), members.end());
+      if (members.size() < 2 || limit <= 0) return;
+      // Issue 91: the same group can arrive twice - a two-net .kicad_dru skew rule is found by
+      // the by_rule loop and again by the diff-pair loop below. A duplicate only repeats the
+      // same checks for every candidate; drop it (before the anchor measurement, so the
+      // duplicate costs nothing at build time either).
+      for (const auto& g0 : guard_groups)
+        if (g0.members == members && g0.time == time && g0.bus == bus && g0.limit == limit) return;
+      GuardGroup g;
+      g.members = members;
+      g.time = time;
+      g.bus = bus;
+      g.limit = limit;
+      bool first = true;
+      for (NetId n : members) {
+        const double v = std::max(guard_value(n, time, bus, by), guard_floor(n, time));
+        if (first) {
+          g.anchor_lo = g.anchor_hi = v;
+          first = false;
+        } else {
+          g.anchor_lo = std::min(g.anchor_lo, v);
+          g.anchor_hi = std::max(g.anchor_hi, v);
+        }
+      }
+      const int idx = static_cast<int>(guard_groups.size());
+      guard_groups.push_back(std::move(g));
+      for (NetId n : guard_groups.back().members) {
+        guard_groups_of[n].push_back(idx);
+        guard_nets.insert(n);
+        if (bus) guard_bus_nets.insert(n);
+      }
+    };
+    // The board's skew rules, grouped as tune_delays groups them: by the last rule giving the net a
+    // `skew` constraint, split into pairs when the rule says within_diff_pairs.
+    std::map<int, std::vector<NetId>> by_rule;
+    for (const NetId n : cand)
+      if (const int ri = rr.net_rule_with(n, "skew"); ri >= 0) by_rule[ri].push_back(n);
+    for (auto& [ri, members] : by_rule) {
+      const auto k = rr.net_constraint(members.front(), "skew");
+      if (!k || !k->max) continue;
+      if (std::find(k->items.begin(), k->items.end(), "within_diff_pairs") != k->items.end()) {
+        for (NetId n : members) {
+          const NetId q = rr.dp_partner(n);
+          if (q > n && std::find(members.begin(), members.end(), q) != members.end())
+            add_group({n, q}, k->time, false, static_cast<double>(*k->max));
+        }
+      } else {
+        add_group(members, k->time, false, static_cast<double>(*k->max));
+      }
+    }
+    // Buses: the members tune_bus_skew measures (every connection of the net routed), at the bus limit.
+    std::set<NetId> open;
+    for (const auto& st : cs)
+      if (!st.routed) open.insert(st.c.net);
+    for (const auto& g : opt.buses) {
+      if (g.skew <= 0) continue;
+      std::vector<NetId> members;
+      for (NetId n : g.nets)
+        if (by.count(n) && !open.count(n)) members.push_back(n);
+      add_group(std::move(members), false, true, static_cast<double>(g.skew));
+    }
+    // Differential pairs, with tune_skew's sources and precedence: a board rule for a named pair,
+    // then the pair's own limit (component rules), then --pair-skew-mm.
+    for (const NetId na : cand)
+      for (const NetId nb : cand) {
+        if (na >= nb) continue;
+        const bool named = rr.coupled_diff_pair(na, nb);
+        if (!named && !((opt.pair_skew > 0 || !opt.pair_net_skew.empty()) && pair_wanted(na, nb))) continue;
+        bool have = false;
+        Coord limit = 0;
+        if (const auto rule = named ? rr.skew_constraint(na) : std::nullopt) {
+          limit = *rule;
+          have = true;
+        }
+        if (!have)
+          for (std::size_t k = 0; k < opt.pair_nets.size() && k < opt.pair_net_skew.size(); ++k)
+            if (opt.pair_net_skew[k] > 0 &&
+                ((opt.pair_nets[k].first == na && opt.pair_nets[k].second == nb) || (opt.pair_nets[k].first == nb && opt.pair_nets[k].second == na))) {
+              limit = opt.pair_net_skew[k];
+              have = true;
+            }
+        if (!have && opt.pair_skew > 0 && pair_wanted(na, nb)) {
+          limit = opt.pair_skew;
+          have = true;
+        }
+        if (have) add_group({na, nb}, false, false, static_cast<double>(limit));
+      }
+    guard_on = !guard_nets.empty();
+  }
+  // One guarded net's three measures (the check picks the one each rule reads).
+  struct GuardSnap {
+    double len = 0, delay = 0, buslen = 0;
+  };
+  // The guarded values of the given nets, taken before a trade lifts their copper. Empty when the
+  // guard is off or none of the given nets is guarded.
+  std::map<NetId, GuardSnap> guard_snapshot(const std::vector<NetId>& nets) {
+    std::map<NetId, GuardSnap> out;
+    if (!guard_on) return out;
+    bool any = false;
+    for (NetId n : nets) any = any || guard_nets.count(n);
+    if (!any) return out;
+    // Issue 91: the connection map is read only for bus members (bus_length); building it costs
+    // a pass over every connection, so build it only when a bus net is among the snapshot's.
+    std::map<NetId, std::vector<int>> by;
+    for (NetId n : nets)
+      if (guard_bus_nets.count(n)) {
+        by = routed_conns_by_net();
+        break;
+      }
+    for (NetId n : nets) {
+      if (!guard_nets.count(n)) continue;
+      GuardSnap s;
+      const auto m = kicad_measure(n);
+      s.len = m.total();
+      s.delay = m.total_delay();
+      if (guard_bus_nets.count(n)) {
+        const auto it = by.find(n);
+        s.buslen = it == by.end() ? 0.0 : bus_length(n, it->second);
+      }
+      out[n] = s;
+    }
+    return out;
+  }
+  // The guard's verdict on a candidate the judged-cost test already accepted: `touched` are the nets
+  // whose copper the trade changed and `snap` their values from before the lift (guard_snapshot).
+  // A group member absent from `snap` is unchanged by the trade, so its before value is its live one.
+  bool guard_allows(const std::vector<NetId>& touched, const std::map<NetId, GuardSnap>& snap) {
+    if (!guard_on) return true;
+    bool any = false;
+    for (NetId n : touched) any = any || guard_nets.count(n);
+    if (!any) return true;
+    const double eps = 1e-3;  // the measures are integral nm / attoseconds; this only absorbs rounding
+    // Issue 91: the connection map is read only for bus groups; build it on first bus use, not
+    // on every candidate the cost test passes.
+    const std::map<NetId, std::vector<int>> empty_by;
+    std::optional<std::map<NetId, std::vector<int>>> by;
+    auto after_val = [&](NetId n, bool time, bool bus) {
+      if (!bus) return guard_value(n, time, false, empty_by);
+      if (!by) by = routed_conns_by_net();
+      return guard_value(n, time, true, *by);
+    };
+    auto before_val = [&](NetId n, bool time, bool bus) {
+      const auto it = snap.find(n);
+      if (it == snap.end()) return after_val(n, time, bus);
+      return bus ? it->second.buslen : time ? it->second.delay : it->second.len;
+    };
+    for (const auto& c : guard_ceils) {
+      if (!snap.count(c.net)) continue;  // an untouched net's excess cannot have moved
+      const double va = after_val(c.net, c.time, false), vb = before_val(c.net, c.time, false);
+      if (std::max(0.0, va - c.max) > std::max(0.0, vb - c.max) + eps) return false;
+    }
+    std::set<int> todo;
+    for (NetId n : touched) {
+      const auto it = guard_groups_of.find(n);
+      if (it != guard_groups_of.end()) todo.insert(it->second.begin(), it->second.end());
+    }
+    for (const int gi : todo) {
+      const auto& g = guard_groups[static_cast<std::size_t>(gi)];
+      double lo_a = 0, hi_a = 0, lo_b = 0, hi_b = 0;
+      bool first = true;
+      for (NetId n : g.members) {
+        const double fl = guard_floor(n, g.time);
+        const double va = after_val(n, g.time, g.bus);
+        const double ca = std::max(va, fl);
+        // Issue 91: a member absent from the snapshot is unchanged by the trade, so its before
+        // value IS its live value; routing it through before_val() measured it a second time
+        // (a full kicad_measure) for every untouched member of every candidate.
+        const double cb = std::max(snap.count(n) ? before_val(n, g.time, g.bus) : va, fl);
+        if (first) {
+          lo_a = hi_a = ca;
+          lo_b = hi_b = cb;
+          first = false;
+        } else {
+          lo_a = std::min(lo_a, ca);
+          hi_a = std::max(hi_a, ca);
+          lo_b = std::min(lo_b, cb);
+          hi_b = std::max(hi_b, cb);
+        }
+      }
+      if (first) continue;
+      if (hi_a > std::max(g.anchor_hi, g.anchor_lo + g.limit) + eps) return false;  // the anti-ratchet anchor
+      if (std::max(0.0, hi_a - lo_a - g.limit) > std::max(0.0, hi_b - lo_b - g.limit) + eps) return false;
+    }
+    return true;
+  }
   bool via_retry_on = false;    // the search under way is a via retry (its own nogoods)
   bool bypass_nogoods = false;  // clean-up re-routes are judged on their own  // set when GPU fields cost too much wall-clock time (see search)
   int rip_cap = 0;  // per-connection rip limit (opt.max_rips_per_connection, raised by diversified restarts)
@@ -3772,6 +4094,196 @@ struct Router::Impl {
     return find(ra) == find(rb);
   }
 
+  // Issue 68 (Phase 4B): congestion-weighted re-decomposition. plan() fixed the spanning tree of each
+  // multi-pin net before the first pass; negotiation has since priced the contested cells into the
+  // history map, but the tree never changed, so a bus net keeps the pairing that congestion made wrong.
+  // At a pass boundary or a restart this re-runs Prim over the clusters the routed connections of a net have already
+  // joined (the joined_roots contraction), with edge weight = plan distance + history sampled along the
+  // (the triggers: every N passes, every restart, and whenever the history map has grown by half again)
+  // pad-pair segment, and rewrites the endpoints of the still-open connections. Routed copper is never
+  // touched; the connection count per net is invariant (contracting a tree along its routed edges leaves
+  // the open edges as a spanning forest of the contracted clusters), and every weight is a pure function
+  // of the contents of the history map (point lookups in fixed index order), so a seeded run stays
+  // deterministic. Nets with zone targets, coupled-pair halves or bundle lanes are skipped: their
+  // pairings carry extra structure (doc 05 section 17).
+  bool redecompose() {
+    if (history.empty()) return false;  // nothing negotiated yet: no prices to re-plan with
+    ++res.redecomp_rounds;
+    const int changed_before = res.redecomp_changed;
+    std::map<NetId, std::vector<int>> open_by_net;
+    for (std::size_t i = 0; i < cs.size(); ++i) {
+      const auto& st = cs[i];
+      if (st.routed || st.dead || st.c.net == 0 || st.c.pad_b < 0 || st.c.zone_b >= 0) continue;
+      open_by_net[st.c.net].push_back(static_cast<int>(i));
+    }
+    const bool by_gap = opt.plan_gap && !opt.diff_pairs && opt.pair_nets.empty();
+    for (auto& [net, open] : open_by_net) {
+      if (open.size() < 2) continue;
+      bool skip = false;
+      for (std::size_t i = 0; i < cs.size() && !skip; ++i) {
+        if (cs[i].c.net != net) continue;
+        if (cs[i].coupled || cs[i].bus_lane || cs[i].bundle_lane || cs[i].c.zone_b >= 0) skip = true;
+        if (i < pair_partner.size() && pair_partner[i] >= 0) skip = true;
+        if (!conn_bundle.empty() && conn_bundle[i] >= 0) skip = true;
+      }
+      if (skip) continue;
+      // Contract the clusters joined by the routed connections of this net (the joined_roots union-find).
+      std::map<int, int> up;
+      auto find = [&](int x) {
+        while (up.count(x) && up[x] != x) x = up[x];
+        return x;
+      };
+      auto root_of = [&](const Connection& c, bool second) {
+        if (!second) return init_root[static_cast<std::size_t>(pad_item[static_cast<std::size_t>(c.pad_a)])];
+        return init_root[static_cast<std::size_t>(pad_item[static_cast<std::size_t>(c.pad_b)])];
+      };
+      for (const auto& st : cs) {
+        if (!st.routed || st.implicit || st.c.net != net || st.c.pad_b < 0) continue;
+        const int x = find(root_of(st.c, false)), y = find(root_of(st.c, true));
+        if (x != y) up[x] = y;
+        for (int item : st.items)
+          if (item >= 0 && static_cast<std::size_t>(item) < plane_contacts.size())
+            for (int root : plane_contacts[static_cast<std::size_t>(item)]) {
+              const int u = find(x), v = find(root);
+              if (u != v) up[u] = v;
+            }
+      }
+      // Clusters incident to the open connections, in first-seen order; pads per cluster.
+      std::vector<int> cluster_id;
+      std::map<int, int> cluster_of;
+      std::vector<std::vector<int>> pads_of;
+      std::vector<int> slot_cluster_a(open.size()), slot_cluster_b(open.size());
+      auto cluster = [&](int root) {
+        const auto it = cluster_of.find(root);
+        if (it != cluster_of.end()) return it->second;
+        const int id = static_cast<int>(pads_of.size());
+        cluster_of[root] = id;
+        cluster_id.push_back(root);
+        pads_of.emplace_back();
+        return id;
+      };
+      for (std::size_t s = 0; s < open.size(); ++s) {
+        const auto& c = cs[static_cast<std::size_t>(open[s])].c;
+        slot_cluster_a[s] = cluster(find(root_of(c, false)));
+        slot_cluster_b[s] = cluster(find(root_of(c, true)));
+        pads_of[static_cast<std::size_t>(slot_cluster_a[s])].push_back(c.pad_a);
+        pads_of[static_cast<std::size_t>(slot_cluster_b[s])].push_back(c.pad_b);
+      }
+      const std::size_t k = pads_of.size();
+      if (k < 2) continue;
+      std::size_t live_slots = 0;
+      for (std::size_t s = 0; s < open.size(); ++s)
+        if (slot_cluster_a[s] != slot_cluster_b[s]) ++live_slots;
+      if (live_slots != k - 1) continue;  // the open forest must span the contracted clusters exactly
+      // Issue 73: the net's pins per dense footprint, counted as plan() counts them over its groups
+      // (every copper pad of the net), for the shared radial pricing in edge_weight below.
+      std::map<int, int> pins_on;
+      if (opt.radial_supply)
+        for (const auto& p : b.pads)
+          if (p.net == net && p.copper != 0 && p.footprint >= 0 && dense_footprint(p.footprint)) ++pins_on[p.footprint];
+      auto edge_weight = [&](int pa, int pb) -> double {
+        const Point A = b.pads[static_cast<std::size_t>(pa)].pos;
+        const Point B = b.pads[static_cast<std::size_t>(pb)].pos;
+        const double centre = std::hypot(static_cast<double>(A.x - B.x), static_cast<double>(A.y - B.y));
+        const double base = by_gap ? pad_gap(pa, pb, centre) : centre;
+        std::int64_t h = 0;
+        constexpr int S = 8;
+        for (int s = 0; s <= S; ++s) {
+          const Coord x = static_cast<Coord>(A.x + static_cast<std::int64_t>(B.x - A.x) * s / S);
+          const Coord y = static_cast<Coord>(A.y + static_cast<std::int64_t>(B.y - A.y) * s / S);
+          const int gx = to_ix(x), gy = to_iy(y);
+          for (int l = 0; l < nl; ++l) h += hist_cost(l, gx, gy);
+        }
+        const double cong = opt.redecomp_hist * static_cast<double>(h) / ((S + 1) * std::max(1, nl));
+        return base + radial_cost(pa, pb, pins_on) +
+               std::min(cong, 0.10 * base);  // the radial term as in plan() (issue 73); history breaks near-ties only: the sample is a straight-line proxy for the routed path cost, so congestion may re-rank near-equal pairings but never override geometry
+      };
+      // Prim over the clusters, in fixed index order (the plan() tie behaviour: first strict minimum wins).
+      std::vector<std::uint8_t> in(k, 0);
+      std::vector<double> best(k, 1e300);
+      std::vector<std::pair<int, int>> how(k, {-1, -1});
+      in[0] = 1;
+      auto upd = [&](std::size_t from) {
+        for (std::size_t j = 0; j < k; ++j) {
+          if (in[j]) continue;
+          for (int pa : pads_of[from])
+            for (int pb : pads_of[j]) {
+              const double w = edge_weight(pa, pb);
+              if (w < best[j]) {
+                best[j] = w;
+                how[j] = {pa, pb};
+              }
+            }
+        }
+      };
+      upd(0);
+      std::vector<std::pair<int, int>> mst;
+      for (std::size_t step = 1; step < k; ++step) {
+        std::size_t pick = k;
+        for (std::size_t j = 0; j < k; ++j)
+          if (!in[j] && (pick == k || best[j] < best[pick])) pick = j;
+        if (pick == k || how[pick].first < 0) {
+          mst.clear();
+          break;
+        }
+        in[pick] = 1;
+        mst.push_back(how[pick]);
+        upd(pick);
+      }
+      if (mst.size() != k - 1) continue;
+      std::size_t e = 0;
+      for (std::size_t s = 0; s < open.size(); ++s) {
+        if (slot_cluster_a[s] == slot_cluster_b[s]) continue;  // already joined: joined() satisfies it
+        auto& c = cs[static_cast<std::size_t>(open[s])].c;
+        const auto [pa, pb] = mst[e++];
+        if ((c.pad_a == pa && c.pad_b == pb) || (c.pad_a == pb && c.pad_b == pa)) continue;
+        c.pad_a = pa;
+        c.pad_b = pb;
+        const Point A = b.pads[static_cast<std::size_t>(pa)].pos;
+        const Point B = b.pads[static_cast<std::size_t>(pb)].pos;
+        c.length = static_cast<Coord>(std::llround(std::hypot(static_cast<double>(A.x - B.x), static_cast<double>(A.y - B.y))));
+        ++res.redecomp_changed;
+      }
+    }
+    // Issue 71: the re-pairings above changed which pads the still-open connections touch, but pad_open
+    // still counts the pairings plan_escape_reservations() made, minus what release_escapes() has
+    // decremented since: a pad that lost a connection would keep its escape corridor for the rest of
+    // the run, and a pad that gained one would see its corridor released while the connection using
+    // it is still open. Recount from the live pairings, with the plan's own definition (the unrouted
+    // connections incident to each pad). esc_released is per-connection and unaffected by re-pairing.
+    recount_pad_open();
+    if (res.redecomp_changed != changed_before)
+      emit("{\"type\":\"stage\",\"name\":\"redecompose\",\"state\":\"done\",\"detail\":\"round " + std::to_string(res.redecomp_rounds) + ": " + std::to_string(res.redecomp_changed - changed_before) + " connections re-paired\"}");
+    if (std::getenv("TM_DEBUG_REDECOMP"))
+      std::fprintf(stderr, "[redecomp] round %d: changed %d this call, history cells %zu\n", res.redecomp_rounds, res.redecomp_changed - changed_before, history.size());
+    redecomp_hist_mark = history.size();
+    return true;
+  }
+
+  // Recount pad_open from the live pairings, with the plan definition (the unrouted connections
+  // incident to each pad). Shared by redecompose() and restore_best(): both rewrite pairings
+  // wholesale, and pad_open has to count the pairings as they now stand. A pad whose count the
+  // rewrite took from open to zero also gives its escape corridor back, under the same condition
+  // release_escapes() uses: that is the only other count-driven release, and it fires on routing
+  // events incident to the pad, which a re-pairing is not -- so without this the recount fixed
+  // the numbers while the corridor itself stayed reserved for the rest of the run (issue 71,
+  // audit 2). release_open_escapes() is not a substitute: it skips served pads and runs once.
+  void recount_pad_open() {
+    if (pad_open.size() != b.pads.size()) return;
+    const std::vector<int> before = pad_open;
+    pad_open.assign(b.pads.size(), 0);
+    for (const auto& st : cs) {
+      if (st.routed) continue;
+      for (int pad : {st.c.pad_a, st.c.pad_b})
+        if (pad >= 0) ++pad_open[static_cast<std::size_t>(pad)];
+    }
+    for (std::size_t pad = 0; pad < pad_open.size(); ++pad) {
+      const NetId net = b.pads[pad].net;
+      if (before[pad] > 0 && pad_open[pad] == 0 && !(opt.escape_persist && net_open_at_package(net, static_cast<int>(pad))))
+        release_pad(static_cast<int>(pad), net);
+    }
+  }
+
   // Pad-to-plane fallback (D155, --plane-informed): a pad that cannot reach its plane joins the nearest pad of its net within
   // plane_fallback_mm on the plane's side of the net's plan, and the connection becomes that pad-to-pad connection. On the PoE switch
   // copy two GND pads failed into the plane (the fill does not reach them; the search used its whole cap) while each routes to a
@@ -3915,7 +4427,7 @@ struct Router::Impl {
   }
 
   // Clean-up pass (after routing, while budget remains): re-route each connection that uses vias with vias made
-  // dearer, in strict mode (no crossing), and keep the new route only if it is cheaper by length + 2 mm per via;
+  // dearer, in strict mode (no crossing), and keep the new route only if it is cheaper by length + the judge price per via (opt.judge_via_mm, -1 = the aligned price by default);
   // otherwise restore the old copper exactly. Comparable in purpose to Freerouting's optimizer stage.
   void emit_track_add(int index) {
     if (!opt.sink) return;
@@ -5753,6 +6265,11 @@ struct Router::Impl {
   // components; its lanes are ordered along the pad row at the component with the lower index (the wider extent
   // of x and y), so neighbouring lanes are neighbouring pins.
   void order_buses(std::vector<Connection>& out) {
+    // Issue 90: bus_vh is set before anything can return early. bus_length() reads it for the
+    // whole run (tune_bus_skew, and the issue-86 guard's bus groups), and a bus whose nets form
+    // no bundle - they join different component pairs, so the early return below fires - used to
+    // leave it empty: every via then measured zero height in the skew check.
+    bus_vh = via_heights(b, rules);
     net_bus.assign(b.nets.size(), -1);
     for (std::size_t g = 0; g < opt.buses.size(); ++g)
       for (NetId n : opt.buses[g].nets)
@@ -5828,7 +6345,6 @@ struct Router::Impl {
       for (const auto& [l, k] : lanes) bundles[bi].conns.push_back(k);
     }
     bus_pen = pitch / 4;
-    bus_vh = via_heights(b, rules);
     if (opt.sink)
       for (const auto& bd : bundles) {
         std::string nets;
@@ -6077,9 +6593,133 @@ struct Router::Impl {
   }
 
   // Tidy sweep (doc 16 §12): every routed connection is lifted and searched again with nothing else moving (strict, the usual
-  // costs); the new copper is kept only if length + 2 mm per via went down, else the old copper comes back exactly. A route
+  // costs); the new copper is kept only if length + the judge price per via went down (opt.judge_via_mm, -1 = the aligned price by default), else the old copper comes back exactly. A route
   // can only get cheaper, and the room a detour or loop gave up may be what an open connection needs. Longest excess first.
+  // Issue 94: strict-rules legality for the after-route clean-up passes (optimize_vias, lns_vias).
+  // A round of the clearance ramp runs this Impl under relaxed rules, so a trade's new copper is
+  // committed legal under the RELAXED clearance - and the next warm start's state recheck, which
+  // judges by the board's own rules (opt.strict_rules), drops the whole route as not legal and
+  // the connection is lost without the search ever reporting it open (measured on
+  // Hardware_Playground_E3_Pcb_rev0.3: 315 routed with clean-up starved, 310 with it; the
+  // dropped routes are exactly the traded ones, illegal against fixed copper by less than the
+  // ramp's 0.08 mm). A re-search whose copper only the relaxed rules accept is a failed
+  // re-search: the passes therefore mirror the board in a second Obstacles built on the strict
+  // rules and keep a trade only if its new copper is legal there too (the same
+  // segment_state/via_state verdicts the recheck applies); otherwise the old copper is restored
+  // exactly, like any other rejected trade. The mirror follows only the items the passes
+  // themselves lift, commit and restore. With no ramp (strict rules == run rules) it never
+  // builds and the passes are byte-identical.
+  // Issue 96: the mirror must hold the LIVE set only, one copy of each item. The Obstacles
+  // constructor loads build_copper(b), which walks every track and via in b - the live routed
+  // items plus every ripped item the searches left in the append-only arrays - all as fixed
+  // (owner -1) copper. The first construction ADDED a second copy of every live routed item
+  // on top of that base, and strict_mirror_remove dropped only the added copy, so a lifted
+  // connection's old copper stayed in the mirror for the rest of the pass and every accepted
+  // trade left phantom copper behind: later trades were judged against copper that is not on
+  // the board and legal ones were refused (measured at strict_begin: mirror 2.0x-3.0x the
+  // live set - E3 2875 vs 1442 items, MonApollo up to 10600 vs 3589, m2fc 9399 vs 3152; the
+  // surplus is the duplicated live items plus up to ~3.4k ripped items). The construction
+  // below therefore CLAIMS the base copy of each live routed item as its mirrored copy (no
+  // second copy is added), so a lift removes the item outright. Copies stay owner -1, the
+  // treatment the state recheck itself gives routed copper in the board it rebuilds.
+  std::unique_ptr<Obstacles> strict_obs;
+  std::vector<int> strict_item_of;  // obs item -> strict_obs item, -1 = not mirrored
+  bool strict_relaxed() const {
+    if (!opt.strict_rules || opt.strict_rules == &rules) return false;
+    const auto& sr = *opt.strict_rules;
+    if (rules.minimums.clearance < sr.minimums.clearance) return true;
+    for (std::size_t i = 0; i < rules.classes.size() && i < sr.classes.size(); ++i)
+      if (rules.classes[i].clearance < sr.classes[i].clearance) return true;
+    return false;
+  }
+  void strict_begin() {
+    strict_obs.reset();
+    strict_item_of.clear();
+    if (!strict_relaxed()) return;
+    strict_obs = std::make_unique<Obstacles>(b, *opt.strict_rules);
+    strict_obs->set_soft_zones(opt.soft_zones);
+    strict_obs->set_soft_mask_graphics(opt.soft_mask_graphics);
+    strict_obs->set_soft_bridged_masks(opt.soft_bridged_masks);
+    strict_obs->set_soft_pad_masks(opt.soft_pad_masks);
+    strict_obs->set_soft_copper_graphics(opt.soft_copper_graphics);
+    strict_obs->set_vias_off_pads(opt.vias_off_pads, static_cast<Coord>(opt.vias_off_pads_below_mm * 1e6));
+    strict_item_of.assign(obs->copper().items.size(), -1);
+    {
+      // (kind, index) -> the base item build_copper loaded for it. Routed items are claimed,
+      // never duplicated; an item the base does not hold (or a duplicate claim) gets one
+      // fresh fixed copy instead.
+      std::map<std::pair<int, int>, int> base_of;
+      const auto& base_items = strict_obs->copper().items;
+      for (std::size_t j = 0; j < base_items.size(); ++j) {
+        const auto& bit = base_items[j];
+        if (bit.removed || (bit.kind != drc::ItemKind::Track && bit.kind != drc::ItemKind::Via)) continue;
+        base_of.emplace(std::make_pair(static_cast<int>(bit.kind), bit.index), static_cast<int>(j));
+      }
+      std::vector<char> claimed(base_items.size(), 0);
+      for (std::size_t i = 0; i < obs->copper().items.size(); ++i) {
+        const auto& it = obs->copper().items[i];
+        if (it.removed || it.owner < 0) continue;
+        const auto found = base_of.find(std::make_pair(static_cast<int>(it.kind), it.index));
+        if (found != base_of.end() && !claimed[static_cast<std::size_t>(found->second)]) {
+          claimed[static_cast<std::size_t>(found->second)] = 1;
+          strict_item_of[i] = found->second;
+        } else {
+          strict_item_of[i] = it.kind == drc::ItemKind::Via ? strict_obs->add_via(it.index, -1) : strict_obs->add_track(it.index, -1);
+        }
+      }
+      // Every base routed item that no live item claimed is ripped copper the searches left
+      // in b: remove it, so the mirror holds fixed copper and the live set only.
+      // Fixed board copper (owner -1 in the live model) keeps its base copy; a base track or
+      // via whose index no live item references at all is dead. Live fixed items are exactly
+      // the live items with owner < 0, so mark base items by (kind, index) over ALL live items.
+      std::map<std::pair<int, int>, int> live_any;
+      for (std::size_t i = 0; i < obs->copper().items.size(); ++i) {
+        const auto& it = obs->copper().items[i];
+        if (it.removed || (it.kind != drc::ItemKind::Track && it.kind != drc::ItemKind::Via)) continue;
+        live_any.emplace(std::make_pair(static_cast<int>(it.kind), it.index), 1);
+      }
+      for (const auto& [key, base_id] : base_of) {
+        if (claimed[static_cast<std::size_t>(base_id)]) continue;
+        if (live_any.find(key) == live_any.end()) strict_obs->remove_item(base_id);
+      }
+    }
+  }
+  void strict_end() {
+    strict_obs.reset();
+    strict_item_of.clear();
+  }
+  void strict_mirror_add(int item, int owner) {
+    if (!strict_obs) return;
+    (void)owner;  // issue 96: mirrored copies are fixed (owner -1), as the recheck treats them
+    const auto& it = obs->copper().items[static_cast<std::size_t>(item)];
+    if (static_cast<std::size_t>(item) >= strict_item_of.size()) strict_item_of.resize(static_cast<std::size_t>(item) + 1, -1);
+    strict_item_of[static_cast<std::size_t>(item)] =
+        it.kind == drc::ItemKind::Via ? strict_obs->add_via(it.index, -1) : strict_obs->add_track(it.index, -1);
+  }
+  void strict_mirror_remove(int item) {
+    if (!strict_obs) return;
+    if (static_cast<std::size_t>(item) < strict_item_of.size() && strict_item_of[static_cast<std::size_t>(item)] >= 0) {
+      strict_obs->remove_item(strict_item_of[static_cast<std::size_t>(item)]);
+      strict_item_of[static_cast<std::size_t>(item)] = -1;
+    }
+  }
+  bool strict_legal(const std::vector<int>& items) const {
+    if (!strict_obs) return true;
+    for (int item : items) {
+      const auto& it = obs->copper().items[static_cast<std::size_t>(item)];
+      if (it.kind == drc::ItemKind::Via) {
+        const auto& v = b.vias[static_cast<std::size_t>(it.index)];
+        if (strict_obs->via_state(v.pos, v.size, v.drill, v.net, 0, false, nullptr) == 2) return false;
+      } else {
+        const auto& t = b.tracks[static_cast<std::size_t>(it.index)];
+        if (strict_obs->segment_state(t.a, t.b, t.layer, t.width, t.net, false, nullptr) == 2) return false;
+      }
+    }
+    return true;
+  }
+
   int tidy_sweep() {
+    build_guard();  // issue 86: the sweep runs mid-routing, so it anchors on the state it starts from
     struct Old { drc::ItemKind kind; int index; };
     auto cost_of = [&](const std::vector<int>& items) {
       double len = 0;
@@ -6090,7 +6730,7 @@ struct Router::Impl {
         else len += std::hypot(static_cast<double>(b.tracks[static_cast<std::size_t>(it.index)].b.x - b.tracks[static_cast<std::size_t>(it.index)].a.x),
                                static_cast<double>(b.tracks[static_cast<std::size_t>(it.index)].b.y - b.tracks[static_cast<std::size_t>(it.index)].a.y));
       }
-      return len + 2e6 * vias;
+      return len + judge_via_nm() * vias;
     };
     std::vector<std::pair<double, int>> order;  // (-excess over the straight distance, connection)
     for (std::size_t i = 0; i < cs.size(); ++i) {
@@ -6106,6 +6746,7 @@ struct Router::Impl {
       if (out_of_budget()) break;
       auto& st = cs[static_cast<std::size_t>(ci)];
       const double old_cost = cost_of(st.items);
+      const auto gsnap = guard_snapshot({st.c.net});  // issue 86: the net's ruled values before the lift
       std::vector<Old> saved;
       for (int item : st.items) {
         const auto& it = obs->copper().items[static_cast<std::size_t>(item)];
@@ -6115,7 +6756,7 @@ struct Router::Impl {
       st.items.clear();
       current = ci;
       const bool ok = search_and_commit(st.c, false);
-      if (ok && cost_of(st.items) < old_cost - 1e3) {
+      if (ok && cost_of(st.items) < old_cost - 1e3 && guard_allows({st.c.net}, gsnap)) {
         ++done;
         continue;
       }
@@ -6148,7 +6789,7 @@ struct Router::Impl {
           len += std::hypot(static_cast<double>(t.b.x - t.a.x), static_cast<double>(t.b.y - t.a.y));
         }
       }
-      return len + 2e6 * vias;
+      return len + judge_via_nm() * vias;
     };
     std::vector<std::pair<int, int>> order;  // (-vias, connection)
     for (std::size_t i = 0; i < cs.size(); ++i) {
@@ -6164,20 +6805,23 @@ struct Router::Impl {
       auto& st = cs[static_cast<std::size_t>(ci)];
       int old_v = 0;
       const double old_cost = cost_of(st.items, old_v);
+      const auto gsnap = guard_snapshot({st.c.net});  // issue 86: the net's ruled values before the lift
       std::vector<Old> saved;
       for (int item : st.items) {
         const auto& it = obs->copper().items[static_cast<std::size_t>(item)];
         saved.push_back({it.kind, it.index});
         if (opt.sink) emit(std::string("{\"type\":\"") + (it.kind == drc::ItemKind::Via ? "via_remove" : "track_remove") + "\",\"id\":" + std::to_string(it.index) + "}");
         remove_routed(item);
+        strict_mirror_remove(item);
       }
       st.items.clear();
       current = ci;
       soft = false;
       const bool ok = search_and_commit(st.c, false);
+      for (int item : st.items) strict_mirror_add(item, ci);
       int new_v = 0;
       const double new_cost = ok ? cost_of(st.items, new_v) : 0;
-      if (ok && new_cost < old_cost - 1e3) {
+      if (ok && new_cost < old_cost - 1e3 && guard_allows({st.c.net}, gsnap) && strict_legal(st.items)) {
         ++res.optimized;
         continue;
       }
@@ -6185,17 +6829,19 @@ struct Router::Impl {
         const auto& it = obs->copper().items[static_cast<std::size_t>(item)];
         if (opt.sink) emit(std::string("{\"type\":\"") + (it.kind == drc::ItemKind::Via ? "via_remove" : "track_remove") + "\",\"id\":" + std::to_string(it.index) + "}");
         remove_routed(item);
+        strict_mirror_remove(item);
       }
       st.items.clear();
       for (const auto& o : saved) {
         const int id = o.kind == drc::ItemKind::Via ? obs->add_via(o.index, ci) : obs->add_track(o.index, ci);
         near_mark(id, +1);
+        strict_mirror_add(id, ci);
         if (o.kind == drc::ItemKind::Via) emit_via_add(o.index);
         else emit_track_add(o.index);
         st.items.push_back(id);
       }
     }
-    via_cost_mult = 1.0;
+    via_cost_mult = opt.via_search_mult;
     bypass_nogoods = false;
   }
 
@@ -6204,7 +6850,7 @@ struct Router::Impl {
   // positions stay fixed, so connectivity is unchanged. Returns the number of connections changed.
   // Region rip-up and re-route (large-neighbourhood search) around vias: take the connections with copper within
   // 2.5 mm of a via (at most 8), remove them all, route them again with vias made dearer and other copper as a hard
-  // obstacle, and keep the result only if every one routes and length + 2 mm per via goes down; otherwise restore
+  // obstacle, and keep the result only if every one routes and length + the judge price per via goes down (opt.judge_via_mm, -1 = the aligned price by default); otherwise restore
   // the old copper exactly. Unlike single-connection re-routes this can move a neighbour out of the way.
   int lns_vias(int max_attempts) {
     via_cost_mult = 10.0;
@@ -6223,7 +6869,7 @@ struct Router::Impl {
           len += std::hypot(static_cast<double>(t.b.x - t.a.x), static_cast<double>(t.b.y - t.a.y));
         }
       }
-      return len + 2e6 * vias;
+      return len + judge_via_nm() * vias;
     };
     // Via positions at the start, in a fixed order (connection index, then item order): deterministic.
     std::vector<std::pair<int, Point>> targets;
@@ -6258,6 +6904,12 @@ struct Router::Impl {
           group.push_back(o);
       }
       double before = 0;
+      std::vector<NetId> touched;
+      for (int c : group) {
+        const NetId n = cs[static_cast<std::size_t>(c)].c.net;
+        if (std::find(touched.begin(), touched.end(), n) == touched.end()) touched.push_back(n);
+      }
+      const auto gsnap = guard_snapshot(touched);  // issue 86: the group's ruled values before the lift
       std::vector<std::vector<Old>> saved(group.size());
       for (std::size_t g = 0; g < group.size(); ++g) {
         auto& st = cs[static_cast<std::size_t>(group[g])];
@@ -6267,6 +6919,7 @@ struct Router::Impl {
           saved[g].push_back({it.kind, it.index});
           if (opt.sink) emit(std::string("{\"type\":\"") + (it.kind == drc::ItemKind::Via ? "via_remove" : "track_remove") + "\",\"id\":" + std::to_string(it.index) + "}");
           remove_routed(item);
+          strict_mirror_remove(item);
         }
         st.items.clear();
       }
@@ -6284,9 +6937,14 @@ struct Router::Impl {
         }
       }
       double after = 0;
+      bool legal = ok;
       if (ok)
-        for (int c : group) after += conn_cost(cs[static_cast<std::size_t>(c)].items);
-      if (ok && after < before - 1e3) {
+        for (int c : group) {
+          after += conn_cost(cs[static_cast<std::size_t>(c)].items);
+          for (int item : cs[static_cast<std::size_t>(c)].items) strict_mirror_add(item, c);
+          legal = strict_legal(cs[static_cast<std::size_t>(c)].items) && legal;
+        }
+      if (ok && after < before - 1e3 && guard_allows(touched, gsnap) && legal) {
         ++improved;
         continue;
       }
@@ -6296,18 +6954,20 @@ struct Router::Impl {
           const auto& it = obs->copper().items[static_cast<std::size_t>(item)];
           if (opt.sink) emit(std::string("{\"type\":\"") + (it.kind == drc::ItemKind::Via ? "via_remove" : "track_remove") + "\",\"id\":" + std::to_string(it.index) + "}");
           remove_routed(item);
+          strict_mirror_remove(item);
         }
         st.items.clear();
         for (const auto& o : saved[g]) {
           const int id = o.kind == drc::ItemKind::Via ? obs->add_via(o.index, group[g]) : obs->add_track(o.index, group[g]);
           near_mark(id, +1);
+          strict_mirror_add(id, group[g]);
           if (o.kind == drc::ItemKind::Via) emit_via_add(o.index);
           else emit_track_add(o.index);
           st.items.push_back(id);
         }
       }
     }
-    via_cost_mult = 1.0;
+    via_cost_mult = opt.via_search_mult;
     bypass_nogoods = false;
     return improved;
   }
@@ -7647,12 +8307,19 @@ struct Router::Impl {
     int best_routed = -1;
     std::vector<model::Track> best_tracks;
     std::vector<model::Via> best_vias;
+    std::vector<std::int64_t> best_track_ids, best_via_ids;  // issue 82: the working-board index (viewer id) of each best track/via
     std::vector<std::vector<OldItem>> best_items;  // per connection, for restoring the best state into the live board
+    std::vector<Connection> best_conns;            // per connection, its pad pairing in that same state (issue 72): redecompose()
+                                                   // re-pairs live connections, so the pairing is part of the snapshot
     auto snapshot = [&]() {
       best_routed = res.routed;
       best_tracks.clear();
       best_vias.clear();
+      best_track_ids.clear();
+      best_via_ids.clear();
       best_items.assign(cs.size(), {});
+      best_conns.assign(cs.size(), {});
+      for (std::size_t ci = 0; ci < cs.size(); ++ci) best_conns[ci] = cs[ci].c;
       for (std::size_t ci = 0; ci < cs.size(); ++ci)
         for (int item : cs[ci].items) {
           const auto& it = obs->copper().items[static_cast<std::size_t>(item)];
@@ -7661,8 +8328,13 @@ struct Router::Impl {
       for (const auto& st : cs)
         for (int item : st.items) {
           const auto& it = obs->copper().items[static_cast<std::size_t>(item)];
-          if (it.kind == drc::ItemKind::Via) best_vias.push_back(b.vias[static_cast<std::size_t>(it.index)]);
-          else best_tracks.push_back(b.tracks[static_cast<std::size_t>(it.index)]);
+          if (it.kind == drc::ItemKind::Via) {
+            best_vias.push_back(b.vias[static_cast<std::size_t>(it.index)]);
+            best_via_ids.push_back(it.index);
+          } else {
+            best_tracks.push_back(b.tracks[static_cast<std::size_t>(it.index)]);
+            best_track_ids.push_back(it.index);
+          }
         }
       res.bus_lanes = res.bus_left = 0;
       for (std::size_t i = 0; i < conn_bundle.size(); ++i)
@@ -7922,13 +8594,18 @@ struct Router::Impl {
         ++taken;
         for (const auto& t : it->second->tracks) {
           b.tracks.push_back(t);
-          st.items.push_back(obs->add_track(static_cast<int>(b.tracks.size() - 1), static_cast<int>(ci)));
+          const int id = static_cast<int>(b.tracks.size() - 1);
+          st.items.push_back(obs->add_track(id, static_cast<int>(ci)));
           near_mark(st.items.back(), +1);
+          emit_track_add(id);  // issue 82: adopted copper is announced like routed copper, so the viewer
+                               // holds it under the index the result later carries as its id
         }
         for (const auto& v : it->second->vias) {
           b.vias.push_back(v);
-          st.items.push_back(obs->add_via(static_cast<int>(b.vias.size() - 1), static_cast<int>(ci)));
+          const int id = static_cast<int>(b.vias.size() - 1);
+          st.items.push_back(obs->add_via(id, static_cast<int>(ci)));
           near_mark(st.items.back(), +1);
+          emit_via_add(id);
         }
         st.routed = true;
         ++res.routed;
@@ -8005,10 +8682,15 @@ struct Router::Impl {
                     pending.end());
       ++res.restarts;
       emit("{\"type\":\"stage\",\"name\":\"restart " + std::to_string(restart) + "\",\"state\":\"begin\",\"detail\":\"hardest connections first, history kept\"}");
+      // Issue 68: a restart keeps the history and re-opens everything, so it is the other natural
+      // re-decomposition point (under a work budget a board may spend its whole budget inside the
+      // first pass and never reach a later pass boundary; restarts and passes both re-plan there).
+      if (opt.redecomp_every > 0) redecompose();
     }
     int run_best = -1, run_best_pass = 0;  // best routed count since this restart began, and the pass that set it
     for (int pass = 0; pass < opt.max_passes && !pending.empty() && !out_of_budget(); ++pass) {
       res.passes = pass + 1;
+      if (opt.redecomp_every > 0 && pass > 0 && pass % opt.redecomp_every == 0) redecompose();  // issue 68: live topology, priced by the history negotiation has built so far
       if (pass == 1 && opt.escape_release_open) release_open_escapes();  // issue 39: still-open pins give their corridors back, after the first pass whatever kind it was (issue 58: under --warm or --no-strict-first pass 0 is already negotiated, and the release still waits one full pass so the corridors can serve it)
       strict_pass = pass == 0 && opt.strict_first && !opt.warm;
       if (opt.fanout_hold && !pad_stub.empty()) {
@@ -8029,6 +8711,19 @@ struct Router::Impl {
         ++pass_taken;
         const int ci = pending.front();
         pending.pop_front();
+        // Issue 68: negotiation in this engine lives inside a pass (victims requeue in the same pass), a
+        // work budget can be spent whole inside the strict first pass (which builds no history at all),
+        // and the stages that do negotiate may make few attempts, so neither pass boundaries nor an
+        // attempt cadence reach the re-plan reliably. The trigger that fires wherever negotiation
+        // actually happens is the history map itself: re-plan once it holds 16 contested cells, then
+        // whenever it has grown by half again (at least 64 cells) since the last round. Deterministic
+        // under a seed/work budget: history contents are a function of the run, not of the clock.
+        if (opt.redecomp_every > 0 && !history.empty()) {
+          const std::size_t h = history.size();
+          if (h < redecomp_hist_mark) redecomp_hist_mark = h;  // a deep restart can only shrink the map
+          const std::size_t need = redecomp_hist_mark == 0 ? 16 : redecomp_hist_mark + std::max<std::size_t>(64, redecomp_hist_mark / 2);
+          if (h >= need) redecompose();
+        }
         auto& st = cs[static_cast<std::size_t>(ci)];
         if (st.routed) continue;
         current = ci;
@@ -8216,6 +8911,7 @@ struct Router::Impl {
       for (std::size_t ci = 0; ci < cs.size(); ++ci) {
         lift_items(static_cast<int>(ci));
         cs[ci].routed = cs[ci].implicit = cs[ci].coupled = cs[ci].bus_lane = cs[ci].bundle_lane = false;
+        if (ci < best_conns.size()) cs[ci].c = best_conns[ci];  // issue 72: the pairing is part of the state being put back
       }
       for (std::size_t ci = 0; ci < cs.size(); ++ci)
         if (!best_items[ci].empty() || (!best_unrouted.empty() && !best_unrouted[ci])) {
@@ -8242,25 +8938,44 @@ struct Router::Impl {
         const auto& st = cs[ci];
         const bool best_ok = best_unrouted.empty() || !best_unrouted[ci];
         bool d = st.routed != best_ok || st.items.size() != best_items[ci].size();
+        if (!d && ci < best_conns.size())  // issue 72: re-paired since the snapshot (redecompose)
+          d = st.c.pad_a != best_conns[ci].pad_a || st.c.pad_b != best_conns[ci].pad_b || st.c.zone_b != best_conns[ci].zone_b;
         for (std::size_t k = 0; !d && k < st.items.size(); ++k) {
           const auto& it = obs->copper().items[static_cast<std::size_t>(st.items[k])];
           d = it.kind != best_items[ci][k].kind || it.index != best_items[ci][k].index;
         }
         differs[ci] = d;
       }
+      bool pairing_changed = false;
       for (std::size_t ci = 0; ci < cs.size(); ++ci)
         if (differs[ci]) {
           lift_items(static_cast<int>(ci));
           cs[ci].routed = cs[ci].implicit = cs[ci].coupled = cs[ci].bus_lane = cs[ci].bundle_lane = false;
+          // Issue 72 (audit 2): the pairing goes back for EVERY differing connection, not only
+          // the ones the loop below restores copper for. That loop skips a connection that was
+          // open in the best state (no copper to restore, marked unrouted there), so such a
+          // connection re-paired by redecompose since the snapshot kept its live pairing: it
+          // could name a pair the restored copper already joins, the end-game joined() check
+          // would count it routed, and the pad its snapshot pairing named would vanish from
+          // the connection set. polish() restores pairings unconditionally; mirror it here.
+          if (ci < best_conns.size() && (cs[ci].c.pad_a != best_conns[ci].pad_a || cs[ci].c.pad_b != best_conns[ci].pad_b ||
+                                         cs[ci].c.zone_b != best_conns[ci].zone_b)) {
+            cs[ci].c = best_conns[ci];
+            pairing_changed = true;
+          }
         }
       for (std::size_t ci = 0; ci < cs.size(); ++ci)
         if (differs[ci] && (!best_items[ci].empty() || (!best_unrouted.empty() && !best_unrouted[ci]))) {
           restore_items(static_cast<int>(ci), best_items[ci]);
+          if (ci < best_conns.size()) cs[ci].c = best_conns[ci];  // issue 72: copper and pairing go back together
           cs[ci].routed = best_unrouted.empty() || !best_unrouted[ci];
           cs[ci].implicit = cs[ci].routed && best_items[ci].empty();
         }
       res.routed = 0;
       for (const auto& st : cs) res.routed += st.routed ? 1 : 0;
+      // A pairing that went back changes which pads the still-open connections touch: recount
+      // pad_open, as redecompose does after its own re-pairings (issue 72).
+      if (pairing_changed) recount_pad_open();
     };
     // End-game retry (D155, doc 05 §63): when the main loop is over, every connection still open that is not proved dead is
     // tried once more, strictly, on the board as it now stands, and then (with --rescue) rescued. On the failing PCBench
@@ -8349,7 +9064,17 @@ struct Router::Impl {
     // best state, that state goes back on the board first, so the clean-up and the tuning run on it. Skipping them returned the best
     // state untuned; the late reachability proofs (D154) made the search end away from it on RoyalBlue54L-Feather-delay. Boards
     // without such rules keep the old behaviour (the best state as it was snapshotted).
-    if (opt.optimize && best_routed > 0 && res.routed != best_routed && !best_items.empty() && wants_tuning()) restore_best();
+    // A run carrying a clean-up allowance restores for the same reason (issue 84): the allowance buys clean-up on the
+    // returned state, and the block below runs only on the best state - without the restore it is skipped whole.
+    // Issue 94: only when the best state is COMPLETE. On an incomplete board the restore (and the
+    // funded clean-up it enables) reshapes the very state the later rounds and the route_job rescue
+    // inherit, and on congested boards that cost completion (Hardware_Playground_E3_Pcb_rev0.3 under
+    // the gate protocol: 315 routed with the allowance off, 310 with it spent in every round) - the
+    // allowance there changed results even in rounds where it bought no clean-up at all. An
+    // incomplete board therefore behaves exactly as if the allowance were 0: no restore for
+    // clean-up, and the passes below run only on budget left over.
+    if (opt.optimize && best_routed > 0 && res.routed != best_routed && !best_items.empty() &&
+        (wants_tuning() || (opt.cleanup_work > 0 && best_routed == res.connections))) restore_best();
     if (opt.optimize && best_routed > 0 && res.routed == best_routed) {
       // Pairs split by negotiation: coupled again where they fit now (each attempt restores the old copper on failure).
       if (opt.diff_pairs || !opt.pair_nets.empty()) {
@@ -8360,12 +9085,30 @@ struct Router::Impl {
         if (!out_of_budget()) res.pairs += route_diff_pairs(true);
         budget_scale = keep_scale;
       }
+      // The via clean-up gets an allowance of its own past the search budget (--cleanup-work, issue #81),
+      // on the re-coupling pattern above: a run that spends its whole budget routing, as every --work run
+      // at the cap does, otherwise runs no via clean-up at all (Trap A). 0 = no allowance (the default):
+      // the passes run only on budget left over, exactly as before.
+      const double keep_scale = budget_scale;
+      // Issue 94: the allowance is spent only on a COMPLETE state. Funded clean-up on an
+      // incomplete board re-routes connections the later rounds and the route_job rescue
+      // still build on, and on congested boards the trades cost more completion than the
+      // vias they save are worth (Hardware_Playground_E3_Pcb_rev0.3 under the gate protocol:
+      // 315 routed with clean-up starved, 310 with it funded throughout). An incomplete
+      // state keeps the pre-allowance behaviour - the passes run on budget left over - so
+      // the search trajectory is untouched; the funded via reduction belongs to the
+      // finished board, where a trade can no longer starve a connection that is still open.
+      if (opt.cleanup_work > 0 && res.routed == res.connections) budget_scale = std::max(budget_scale, allowance_scale(opt.cleanup_work));
+      strict_begin();  // issue 94: mirror this state under the strict rules for the clean-up keep checks
+      build_guard();  // issue 86: anchor the skew groups on this state; the rounds and lns_vias share it
       for (int round = 0; round < 4 && !out_of_budget(); ++round) {  // repeat while connections still improve
         const int before = res.optimized;
         optimize_vias();
         if (res.optimized == before) break;
       }
       if (!out_of_budget()) res.optimized += lns_vias(400);
+      strict_end();
+      budget_scale = keep_scale;
       for (int round = 0; round < 3; ++round) {
         const int n = smooth_paths();
         res.optimized += n;
@@ -8378,12 +9121,22 @@ struct Router::Impl {
       snapshot_unrouted();
     }
     if (best_unrouted.empty()) snapshot_unrouted();
+    // Issue 82 (audit 2): a streamed run whose tail never restored the best state -- the default
+    // configuration runs no end-game, polish or tuning restore -- ends with the viewer scene
+    // holding the final restart copper while the result below returns the best state under the
+    // best state ids, and route_job post-route passes compute their remove/add deltas against
+    // that scene. Put the best state back on the board first: the restore lift/restore traffic
+    // is exactly the remove/add stream that re-syncs the scene to the copper being returned.
+    // restore_best no-ops when the board already holds the best state, and silent runs skip it
+    // entirely, so non-streamed results are unchanged.
+    if (opt.sink && best_routed >= 0 && !best_items.empty()) restore_best();
     res.routed = best_routed;
     for (std::size_t ci = 0; ci < cs.size() && ci < best_items.size(); ++ci) {
       if (best_items[ci].empty()) continue;
       ConnRoute cr;
-      cr.pad_a = cs[ci].c.pad_a;
-      cr.pad_b = cs[ci].c.pad_b;
+      const Connection& bc = ci < best_conns.size() ? best_conns[ci] : cs[ci].c;  // issue 72: the snapshot's pairing, not the live one
+      cr.pad_a = bc.pad_a;
+      cr.pad_b = bc.pad_b;
       for (const auto& o : best_items[ci]) {
         if (o.kind == drc::ItemKind::Via) cr.vias.push_back(b.vias[static_cast<std::size_t>(o.index)]);
         else cr.tracks.push_back(b.tracks[static_cast<std::size_t>(o.index)]);
@@ -8392,13 +9145,20 @@ struct Router::Impl {
     }
     res.tracks = std::move(best_tracks);
     res.vias = std::move(best_vias);
+    // Issue 82: the result carries the items' viewer ids only when this run streamed them; a silent
+    // run's indices name a working board nobody saw, so its result carries no identity.
+    if (opt.sink) {
+      res.track_ids = std::move(best_track_ids);
+      res.via_ids = std::move(best_via_ids);
+    }
     for (std::size_t ci = 0; ci < cs.size(); ++ci) {
       const auto& st = cs[ci];
       if (!best_unrouted[ci]) continue;
-      const auto& pa = b.pads[static_cast<std::size_t>(st.c.pad_a)];
+      const Connection& bc = ci < best_conns.size() ? best_conns[ci] : st.c;  // issue 72: the snapshot's pairing, not the live one
+      const auto& pa = b.pads[static_cast<std::size_t>(bc.pad_a)];
       std::string to = "zone";
-      if (st.c.pad_b >= 0) {
-        const auto& pb = b.pads[static_cast<std::size_t>(st.c.pad_b)];
+      if (bc.pad_b >= 0) {
+        const auto& pb = b.pads[static_cast<std::size_t>(bc.pad_b)];
         to = b.footprints[static_cast<std::size_t>(pb.footprint)].reference + "." + pb.number;
       }
       res.failures.push_back(b.nets[static_cast<std::size_t>(st.c.net)].name + ": " + b.footprints[static_cast<std::size_t>(pa.footprint)].reference + "." +
@@ -8411,10 +9171,10 @@ struct Router::Impl {
       u.reason = failure_reason_code(u.why);
       u.rips = st.rips;
       u.fails = st.fails;
-      u.pad_a = st.c.pad_a;
-      u.pad_b = st.c.pad_b;
+      u.pad_a = bc.pad_a;
+      u.pad_b = bc.pad_b;
       u.pos_a = pa.pos;
-      u.pos_b = st.c.pad_b >= 0 ? b.pads[static_cast<std::size_t>(st.c.pad_b)].pos : pa.pos;
+      u.pos_b = bc.pad_b >= 0 ? b.pads[static_cast<std::size_t>(bc.pad_b)].pos : pa.pos;
       for (const NetId n : best_blockers[ci]) {
         if (u.blockers.size() >= 6) break;
         u.blockers.push_back(b.nets[static_cast<std::size_t>(n)].name);
@@ -8792,6 +9552,8 @@ PortfolioResult route_portfolio(const model::Board& board, const model::DesignRu
     for (std::size_t i = 0; i < vs.size(); ++i) {
       pr.variants.push_back(vs[i].name);
       pr.routed.push_back(ran[i] ? last[i].routed : 0);
+      pr.vias.push_back(ran[i] ? static_cast<int>(last[i].vias.size()) : 0);
+      pr.length.push_back(ran[i] ? length(last[i]) : 0.0);
       pr.seconds.push_back(spent[i]);  // the job log and summary read one entry per variant
       pr.work.push_back(work[i]);
     }
@@ -8896,7 +9658,7 @@ PortfolioResult route_portfolio(const model::Board& board, const model::DesignRu
       if (base.ramp_via_fixed) rr.via_fixed_clearance_extra = delta;
       ramp_rules.push_back(std::move(rr));
     }
-    for (auto& v : vs) v.o.state_recheck = true;
+    for (auto& v : vs) { v.o.state_recheck = true; v.o.strict_rules = &rules; }  // issue 94: the recheck judges by the board rules; clean-up must too
   }
   std::vector<int> stage_routed(ramp_rules.size(), -1);  // the best count of each relaxed stage (PortfolioResult::ramp_stages)
   std::size_t stage = base.ramp_late ? ramp_rules.size() : 0;  // late: the board's own rules first
@@ -9114,6 +9876,8 @@ PortfolioResult route_portfolio(const model::Board& board, const model::DesignRu
   for (std::size_t i = 0; i < rs.size(); ++i) {
     pr.variants.push_back(vs[i].name);
     pr.routed.push_back(rs[i].routed);
+    pr.vias.push_back(static_cast<int>(rs[i].vias.size()));
+    pr.length.push_back(length(rs[i]));
     pr.seconds.push_back(rs[i].seconds);
     pr.work.push_back(work_sum[i]);
     if (i > 0 && better(i, best)) best = i;

@@ -4,6 +4,7 @@
 // a dogleg of two tracks that are on them, through one of the two points that split it into a diagonal and a straight leg. A dogleg is
 // kept only if both legs are free in the router's exact check, against everything including the copper already changed, and if neither
 // end makes an acute corner with the copper it joins. Ends do not move, so connectivity is unchanged.
+#include <cstdint>
 #include <vector>
 
 #include "model/board.hpp"
@@ -31,8 +32,11 @@ struct OctilinearResult {
 
 // `board` is the board as the router saw it (without the new copper); `tracks` and `vias` are the run's new copper. On return
 // `tracks` holds the doglegs in place of the tracks they replace (each replaced track becomes two, in its place in the order).
+// Issue 82: `track_ids`, when given, holds the viewer id of each track (parallel to `tracks`) and is kept
+// parallel: a replaced track's id goes with it and each dogleg leg is marked -1 for the caller to allocate.
 OctilinearResult octilinear_tracks(const model::Board& board, const model::DesignRules& rules, std::vector<model::Track>& tracks,
-                                   const std::vector<model::Via>& vias, const OctilinearOptions& opt);
+                                   const std::vector<model::Via>& vias, const OctilinearOptions& opt,
+                                   std::vector<std::int64_t>* track_ids = nullptr);
 
 // True when a→b is more than 0.1 degree off the eight directions (the style metric's test, passes/style.cpp).
 bool off_octilinear_segment(model::Point a, model::Point b);

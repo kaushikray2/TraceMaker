@@ -182,7 +182,7 @@ Each benchmark run snapshots the binary and writes per-board JSONL metrics, rout
 
 ## Known Limitations
 
-- **Via count:** TraceMaker currently places more vias than human reference layouts and Freerouting (post-route `--optimize` via reduction and jog cleanup are scheduled for Phase 4).
+- **Via count:** TraceMaker still places more vias than human reference layouts. Phase 4 shipped the via-economics surface (`--optimize-copper`, `--judge-via-mm` at default `-1` - the clean-up judge prices vias at the search price, with a rules-aware keep guard - and `--cleanup-work`, plus `--redecompose` and `--stitch-pair-transitions`). At the Phase 4 gate measurement (bench/records/phase4a-via-gate-2026-11-29.md) the median via ratio against human layouts was 1.31x with 0 added DRC errors on 92 boards; at equal completion the ratio is flat. TraceMaker is developed as the routing engine for the KiCad AI Router; the programme plan is `docs/programme-plan.md`.
 - **Peak memory on giant 8-variant boards:** While 2-variant peak RSS dropped `50%` (`5.29 GB`), running all 8 portfolio variants simultaneously on the largest Tier-D boards peaks near `~17 GB`; machines with `<= 24 GB` RAM should run Tier-D benchmarks at `--jobs 1`.
 - **KiCad DRC report caps:** Stock `kicad-cli` 10.0.x caps individual DRC violation lists at `199` (or `499` for clearance/unconnected). On boards whose *unrouted* input already saturates a cap, `bench/drc_judge.py` conservatively reports `error_gate: "unknown"` rather than `clean`.
 - **Post-tuning skew edge case:** On one delay-tuning fixture (`RoyalBlue54L-Feather`), a post-tuning stage shortens a meandered USB net slightly past its `0.5 ps` skew budget (tracked since upstream `#60` and flagged by TraceMaker's DRC).
