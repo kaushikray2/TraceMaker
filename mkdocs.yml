@@ -81,8 +81,14 @@ extra_javascript:
   - https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js
 
 # The decision records are reached from the index in 12-decisions.md, not from the navigation.
+# The programme records (pivot inventory, the Phase 4C design and inventory, the programme
+# plan) are internal trackers kept in the repo, not part of the published documentation.
 not_in_nav: |
   /decisions/D*.md
+  /phase-4c-design.md
+  /phase-4c-inventory.md
+  /pivot-inventory.md
+  /programme-plan.md
 
 validation:
   omitted_files: warn
