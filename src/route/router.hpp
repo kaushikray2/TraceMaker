@@ -92,6 +92,17 @@ struct RouterOptions {
   int max_attempts = 4;         // per connection (window growth and learned blocks between attempts)
   int soft_attempts = 3;        // window sizes tried by negotiated searches
   double via_cost_mm = 3.0;     // equivalent track length of one via
+  double via_search_mult = 1.0;  // issue 67 (Phase 4A slice 2): multiplier on via_cost_mm in the detailed searches
+                                 // (the A* via step, the cost-to-go field, via drops and via-in-pad endpoints), set
+                                 // from Impl::via_cost_mult while routing. The clean-up re-routes keep their own x10
+                                 // search price, and coupled pairs keep 2 * via_cost_mm flat. 1.0 = the price it was.
+  double judge_via_mm = -1.0;   // issue 67 (Phase 4A slice 3): the via price the post-routing clean-up judges a
+                                // re-route by: optimize_vias, lns_vias and the tidy sweep keep a candidate iff
+                                // length + judge_via_mm per via went down. -1 = the price the producing search
+                                // paid (via_cost_mm * via_cost_mult: 30 mm in optimize_vias/lns_vias at the
+                                // defaults). -1 is the default since the issue 67 flip (owner ruling
+                                // 2026-11-29, after the ruled-board arm and the #86 keep guard); 2.0 = the
+                                // hardcoded price it was, and slice 3's original default.
   bool allow_vias = true;
   bool via_retry = false;       // D153 (M22 item 5): a search that stopped at its expansion cap is searched again at once with cheap vias and its busiest layer dearer
   double polish_fraction = 0;   // share of the budget reserved for rebuilding the open connections of the best state (doc 16)
@@ -221,6 +232,14 @@ struct RouterOptions {
   // rate. Used only when pairs are routed; on the 20 pair boards of doc 05 §77 it coupled two more pairs and changed
   // nothing else.
   long recouple_work = 2'000'000;
+  // Work units the via clean-up (optimize_vias and lns_vias) may spend past the search budget (0 = none: it
+  // runs only on budget left over). Under a time limit the allowance is converted to time at the run's own
+  // work rate, as recouple_work is. Issue #81 (Trap A): a run that spends its whole budget routing otherwise
+  // runs no via clean-up at all; the re-coupling above has had its own allowance since D175.
+  // Issue #94: the allowance is spent only on a completely routed board - on an incomplete board the
+  // funded clean-up (and the restore that enables it) reshaped states later rounds and the rescue
+  // inherit, and cost completion against phase-3-end; there it runs only on budget left over, as with 0.
+  long cleanup_work = 0;
   // Pair legs may also leave a pad straight out along one of 8 directions before turning towards the coupled
   // section, for end pads whose neighbours block every direct leg (issue #67 cause 3).
   bool pair_pad_exits = false;
@@ -266,6 +285,8 @@ struct RouterOptions {
   bool escape_release_open = false;  // issue 39: at the first negotiation pass, give back the corridors of pads no routed connection used (they are hard blocks for every other net while their own connections stay open)
   bool radial_supply = false;   // spanning tree: no edge between two pins of one dense package for a net with 3+ pins there (each pin goes to a capacitor or via; the trunk forms outside the escape band)
   double radial_penalty_mm = 10;  // what such an edge costs in the spanning tree
+  int redecomp_every = 0;       // issue 68 (Phase 4B): re-run the spanning-tree decomposition of still-open multi-pin nets every N negotiation passes, at every restart, and as the live PathFinder history map grows, edge weights priced with that history; 0 = off (the plan is computed once, as before)
+  double redecomp_hist = 1.0;   // weight of the sampled history congestion in a re-decomposition edge price
   bool escape_second_ring = false;  // second-ring balls escape between two outer balls instead of by dog-bone
   // Escape planning version 2 (route/escape_flow.hpp): deep ball-grid arrays get min-cost-flow channel and layer
   // assignment; other dense packages keep version 1's corridors. Implies escape_plan.
@@ -367,6 +388,11 @@ struct RouterOptions {
   // Shared by portfolio variants (wall-clock mode only): when one variant has routed everything at time T, the
   // others may continue until 2T + 5 s; a variant that is complete always finishes its clean-up.
   std::atomic<double>* deadline = nullptr;
+  // The board's own rules, set by route() on variants of a run whose rounds use relaxed stage
+  // rules (the clearance ramp): a clean-up trade committed under the relaxed rules can be
+  // illegal under these, and the warm-start state recheck then drops the whole route, silently
+  // losing the connection (issue #94). The clean-up passes judge their trades against them.
+  const model::DesignRules* strict_rules = nullptr;
   // Recording: every variant buffers its events and only the winning variant's are forwarded to `sink`
   // (each message gains a leading "t" field, seconds since that variant started).
   bool buffer_events = false;
@@ -405,6 +431,15 @@ struct WorkProfile {
 struct RouteResult {
   std::vector<model::Track> tracks;  // new copper, in commit order
   std::vector<model::Via> vias;
+  // Issue 82: the viewer id of each item of `tracks` / `vias`, parallel to them: the id the item was
+  // announced under on the run's event sink, which is its index in the router's working board (the viewer
+  // protocol numbers a board's tracks and vias by their vector index). Filled only when the run streamed
+  // (RouterOptions::sink set): a silent run's working-board indices name a board nobody saw, so its result
+  // carries no identity and consumers must not invent any. A stage that rewrites the copper keeps these
+  // vectors parallel to it; an id of -1 marks an item a stage created, whose real id only the caller can
+  // allocate (route_job does, when it announces the stage's copper).
+  std::vector<std::int64_t> track_ids;
+  std::vector<std::int64_t> via_ids;
   std::vector<ConnRoute> conn_routes;  // the same copper per connection (best state), for a warm start
   long search_mem_limited = 0;         // searches that --search-mem made lighter, drew in or refused (D199)
   std::vector<ConnRoute> final_routes;  // the state the search ended in (RouterOptions::keep_final): legal, perhaps worse than the best
@@ -420,6 +455,8 @@ struct RouteResult {
   int necked = 0;               // connections routed at the neck-down width
   int wide = 0;                 // connections routed at their preferred width (RouterOptions::preferred_widths)
   int restarts = 0;
+  int redecomp_rounds = 0;   // issue 68: re-decomposition rounds run (RouterOptions::redecomp_every)
+  int redecomp_changed = 0;  // issue 68: open connections whose pad pairing a re-decomposition changed
   int lns_fixed = 0;            // open connections closed by the regional rebuild (doc 16 F4)
   int rescue_tried = 0, rescued = 0;  // pin rescues (D155): radii tried, and connections routed by one
   int plane_fallbacks = 0;      // pad-to-plane connections re-planned to a nearby pad already on the plane (D155)
@@ -495,6 +532,8 @@ struct PortfolioResult {
   std::vector<int> indices;            // portfolio variant index per position
   std::vector<std::string> variants;   // description per variant
   std::vector<int> routed;             // routed count per variant
+  std::vector<int> vias;               // via count per variant (issue 26)
+  std::vector<double> length;          // track length per variant, nm, summed in commit order as the winner order compares (issue 26)
   std::vector<double> seconds;         // wall time per variant (its own clock)
   std::vector<WorkProfile> work;       // work profile per variant, over every round
   // Sibling early-stop (issue #20): a variant completed and the shared deadline cancelled the rest.

@@ -1177,6 +1177,23 @@ static int run_main(int argc, char** argv) {
   route->add_option("--guide-pen", ropt.guide_pen, "Guide: pitches per lattice step off the guide")->group("");
   route->add_option("--guide-radius", ropt.guide_radius, "Guide: pitches around the guide that count as on it")->group("");
   route->add_option("--via-cost-mm", ropt.via_cost_mm, "Cost of a via as equivalent track length");
+  route->add_option("--via-search-mult", ropt.via_search_mult, "Multiplier on --via-cost-mm in the detailed searches only (via step, field, via drops, via-in-pad); the clean-up keeps its own price; 1 = the price it was")
+      ->check(CLI::Range(0.0, 100.0))
+      ->group("");
+  route->add_option("--judge-via-mm", ropt.judge_via_mm, "Clean-up judge: track length (mm) one via is worth when the post-routing clean-up (optimize_vias, lns_vias, tidy sweep) decides whether to keep a re-route; -1 (the default) = the price the clean-up search itself paid (30 at the defaults); 2 = the price it was before the issue 67 flip")
+      ->check(CLI::Validator{[](std::string& v) -> std::string {
+                double d = 0;
+                try {
+                  d = std::stod(v);
+                } catch (...) {
+                  return "not a number";
+                }
+                return tmk::app::judge_via_mm_valid(d) ? std::string{} : std::string{"--judge-via-mm must be exactly -1 or a number between 0 and 1000"};
+              }, "exactly -1 or a number between 0 and 1000", "--judge-via-mm"})
+      ->group("");
+  route->add_option("--cleanup-work", ropt.cleanup_work, "Clean-up allowance: work units the via clean-up (optimize_vias, lns_vias) may spend past the search budget once the board is completely routed (0 = none: it runs only on budget left over)")
+      ->check(CLI::NonNegativeNumber)
+      ->group("");
   route->add_option("--order", ropt.order, "Connection order: 0 shortest first, 1 longest first, 2 jittered, 3 deep package pins first, 4 most crossings first")->group("");
   route->add_option("--order-all", ropt.order_all, "Portfolio: use this connection order (as --order) in every variant, not each variant's own")->group("");
   route->add_option("--seed", ropt.seed);
@@ -1313,6 +1330,7 @@ static int run_main(int argc, char** argv) {
   route->add_option("--bundle-min", ropt.bundle_min_lanes, "With --bundle-escape: connections needed in a group to form a bundle (default 3)")->group("");
   route->add_option("--escape-via-keep", ropt.escape_via_keep_mm, "Escape plan: no other net's via where its copper would cover an open pin's corridor, this far (mm) past the pad edge (0 = off)")->group("");
   route->add_flag("--escape-persist", ropt.escape_persist, "Escape plan: a ripped-up connection gets its pins' corridors back, and a corridor is kept while the net has other open connections at that package")->group("");
+  route->add_option("--redecompose", ropt.redecomp_every, "Issue 68: re-run the spanning-tree decomposition of still-open multi-pin nets every N negotiation passes, at restarts, and as the live PathFinder history map grows, priced with that history (0 = off)")->check(CLI::NonNegativeNumber)->group("");
   route->add_flag("--radial-supply", ropt.radial_supply, "Spanning tree: a net with 3+ pins on one dense package gets no edge between two of those pins (each goes to a capacitor or via: radial supply pins)")->group("");
   route->add_option("--radial-penalty", ropt.radial_penalty_mm, "With --radial-supply: what such an edge costs in the spanning tree (mm, default 10)")->group("");
   route->add_flag("--escape-second-ring", ropt.escape_second_ring, "Escape plan: second-ring balls between two outer balls (else dog-bone vias)")->group("");
@@ -1578,6 +1596,7 @@ static int run_main(int argc, char** argv) {
                   "allows and no corner turns acute (doc 05 §80)");
   route->add_option("--octilinear-min-leg", r_job.octilinear_min_leg, "With --octilinear: the shortest leg a dogleg may have, in track widths (default 0.5; 0 = any)")
       ->check(CLI::Range(0.0, 20.0));
+  route->add_flag("--optimize-copper", r_job.optimize_copper, "Post-route optimisation (Phase 4A): collapse via jogs and merge collinear tracks in the new copper; kept only if no net gains unconnected items");
   route->add_option("--widen-net", r_job.widen_nets, "With --widen-power: target width for nets as PATTERN=WIDTH_MM, e.g. '+5V=0.8' or 'VBUS*=1' (repeatable)");
   route->add_option("--stitch-vias", r_job.stitch_vias,
                     "After routing: add stitching vias. planes: vias of a plane's net on a grid where its fills overlap on two or more layers; "
@@ -1587,6 +1606,8 @@ static int run_main(int argc, char** argv) {
   route->add_option("--stitch-distance", r_job.stitch_distance_mm, "Return-path stitching: largest distance from a signal via to its plane via, mm (default: the rule's, else 5.08)")
       ->check(CLI::PositiveNumber);
   route->add_option("--stitch-return", r_job.stitch_returns, "Return-path stitching for nets as PATTERN=PLANE_NET, e.g. 'USB_D*=GND' (repeatable). Return-path stitching from component rules is experimental");
+  route->add_flag("--stitch-pair-transitions", r_job.stitch_pair_transitions,
+                  "Return-path stitching: one plane via per differential-pair layer transition, placed symmetrically between the two signal vias (TI SPRAAR7J section 2; Phase 4C, issue #69)");
   route->add_option("--pass-work", r_job.pass_work, "Work budget of each after-route pass, in exact checks (default 2,000,000)")->check(CLI::PositiveNumber);
 
   auto* batch_cmd = app.add_subcommand("route-batch", "Route every board of a JSON manifest in one process, through one global thread pool (issue #22)");

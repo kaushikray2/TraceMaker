@@ -178,6 +178,7 @@ struct RouteJob {
   // judged like the other passes (kept only if no net has more unconnected items). Off by default.
   bool octilinear = false;
   double octilinear_min_leg = 0.5;  // --octilinear-min-leg: shortest leg, in track widths (0 = any); 0.5 measured (bench/records/m23-e3)
+  bool optimize_copper = false;  // --optimize-copper (issue #67, Phase 4A): post-route via-jog collapse and collinear merge, judged like the other passes (distinct from the router clean-up behind --no-optimize)
   // --stitch-vias: "planes" (vias of a plane's net on a grid where its fills overlap on two or more layers),
   // "return" (a plane via near each via of the signals that need a reference plane: component rules of kind
   // reference_plane, and --stitch-return "PATTERN=PLANE_NET"), or "all". Empty = off.
@@ -185,6 +186,7 @@ struct RouteJob {
   double stitch_pitch_mm = 0;      // 0 = the catalogue's stitch_via_within_mm
   double stitch_distance_mm = 0;   // 0 = the rule's stitch_via_mm, else the catalogue value
   std::vector<std::string> stitch_returns;
+  bool stitch_pair_transitions = false;  // --stitch-pair-transitions (Phase 4C, issue #69): one stitch via per differential-pair layer transition, placed symmetrically between the two signal vias (TI SPRAAR7J section 2)
   long pass_work = 2'000'000;      // work budget of each pass, in exact checks (rule 5)
   // Progress lines (the CLI's stdout text, one line per call, no trailing newline). Empty = silent.
   std::function<void(const std::string&)> log;
@@ -215,6 +217,13 @@ struct RouteJobResult {
 // Reads the board and its rules, routes (a portfolio when more than one variant runs), writes the requested outputs.
 // Throws std::exception on unreadable input.
 RouteJobResult run_route_job(RouteJob job);
+
+// Issue 26 (reporting): a routed result's copper broken down by layer, for the route summary. Each via is
+// counted once, under the pair of its outer copper layers by name ("F.Cu-B.Cu"), however many layers it
+// spans; each track's length is summed under its own layer, in mm. The two objects' values sum to the
+// result's via count and its total track length.
+nlohmann::json vias_by_layer_pair_json(const model::Board& b, const std::vector<model::Via>& vias);
+nlohmann::json length_by_layer_json(const model::Board& b, const std::vector<model::Track>& tracks);
 
 // The layer-count advisor (`route --try-layers`, doc 05 §53, M20 C3): routes the board with each copper layer count in `counts`,
 // fewest first, and stops at the first that completes (exit code 0: everything routed and, with soft zones, nothing unconnected after
