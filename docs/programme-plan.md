@@ -1,3 +1,8 @@
+---
+status: current
+code: []
+---
+
 # TraceMaker (fork) — Pivot Plan: the engine for the KiCad AI Router
 
 **Drafted:** 2026-11-29. **Pivot base:** `tm-phase4-cpu` @ `4b0db5d`. `main` is at `cbd07bb` (= phase-3-end + close-out + a README commit).
@@ -94,7 +99,7 @@ Status (2026-11-29): DONE - inventory written to docs/pivot-inventory.md (paths 
    - the crosstalk criterion deferred until a report-only crosstalk audit exists.
    - Record the measured state (median 1.31× headline, flat 1.746× at equal completion) as the honest close.
 4. Merge `tm-phase4-cpu` → `development` → `main`. Tag `phase-4-end`.
-   Status (2026-11-30): IN PROGRESS - the identical-protocol completion comparison (bench/records/phase4-completion-comparison-2026-11-30.md) showed phase-4-end (6f3764b) losing completion on 12 boards vs phase-3-end (fully routed 38 vs 38, different boards; routed connections 30,463 vs 30,468; 0 added DRC). Owner ruling 2026-11-30 (option 2): Phase 4 REOPENED for one fix (issue #94); the fix landed as fd0ca2f7 on tm-phase4-cleanup-restore (the --cleanup-work allowance is spent only on a completely routed board, and a trade kept in a relaxed round must be legal under the board rules) and the identical re-run PASSES the bar: completion board-for-board identical to phase-3-end on all 92 boards (38 fully routed, the same set; 30,468 routed both; 0 added DRC), vias on the 38 fully-routed-in-both boards 1,591 vs 1,699 (-6.4%; the T1.3 >=20% criterion stays NOT MET, as ruled). Record: bench/records/phase4-cleanup-restore-fix-2026-11-30.md. Merge, tag and Handoff Note now await the owner confirmation the ruling requires. Phase 4 status: IN PROGRESS.
+   Status (2026-11-30): IN PROGRESS - the identical-protocol completion comparison (bench/records/phase4-completion-comparison-2026-11-30.md) showed phase-4-end (6f3764b) losing completion on 12 boards vs phase-3-end (fully routed 38 vs 38, different boards; routed connections 30,463 vs 30,468; 0 added DRC). Owner ruling 2026-11-30 (option 2): Phase 4 REOPENED for one fix (issue #94); the fix landed as fd0ca2f7 on tm-phase4-cleanup-restore (the --cleanup-work allowance is spent only on a completely routed board, and a trade kept in a relaxed round must be legal under the board rules) and the identical re-run PASSES the bar: completion board-for-board identical to phase-3-end on all 92 boards (38 fully routed, the same set; 30,468 routed both; 0 added DRC), vias on the 38 fully-routed-in-both boards 1,591 vs 1,699 (-6.4%; the T1.3 >=20% criterion stays NOT MET, as ruled). Record: bench/records/phase4-cleanup-restore-fix-2026-11-30.md. Merge, tag and Handoff Note now await the owner confirmation the ruling requires. The owner audit of 2026-11-30 (issue #96) then held that confirmation: the #94 strict-rules mirror held 2.0x-3.0x the live copper set (measured at strict_begin). The mirror fix is on tm-phase4-96-mirror @ d338f20c (the mirror claims the base copy of each live item and drops ripped copper, so it holds the live set only - surplus 0 on all 58 ramp boards under the protocol) and is verified outcome-identical to the #94 build on all 92 boards: 0 boards changed, the pass bar vs phase-3-end still met, vias still 1,591 vs 1,699 (-6.4%; ramp 6 boards 524 vs 524, non-ramp 32 boards 1,175 vs 1,067). Record: bench/records/phase4-strict-mirror-96-2026-11-30.md. Merge, tag and Handoff Note await the owner's post-#96 confirmation. Phase 4 status: IN PROGRESS.
 5. **AI Router handoff note:** flags added since phase-2-end, defaults changed (`--judge-via-mm -1`), work accounting v2, new JSON fields.
    Status (2026-11-30): HELD behind T1.4 (owner ruling 2026-11-30: no Handoff Note until the completion re-run passes and he confirms). The re-run has passed (see T1.4); the note waits on his confirmation.
 
@@ -102,11 +107,14 @@ Status (2026-11-29): DONE - inventory written to docs/pivot-inventory.md (paths 
 
 ---
 
+**Issue 99 step 1 — guard_walls stale-price frequency (measured 2026-11-30):** 0 occurrences on the 92-board corpus under finish + guard-walls (0 stale states created, 0 keep decisions consuming an unproven price; guard pricing exercised on 90 of 92 boards, 246 priced rungs). Record: bench/records/phase4-guardfreq-99-2026-11-30.md. Owner ruling 2026-11-30: the full fix is PARKED as measured-zero; build only the defence-in-depth check (structured warning + additive "guard_unproven" summary counter at the keep decision, no change to the decision itself), sequenced AFTER the issue 96 merge / phase-4-end work. Acceptance: byte-identical routed boards on all 92 gate boards, full ctest + both determinism gates green, a unit test forcing the stale state. Re-measure trigger: after T3.3 or T3.4 lands, or if guard_unproven is ever non-zero in a gate run - build the full fix then. Issue 99 stays open (guard-only).
+
 ## T2 — Measurement first: protocol and cause tally (1–2 weeks)
 
 1. **Untruncated DRC judge** (Phase 2 Step 6 Lane A, still open): zero "unknown" boards.
 2. **Deterministic gate protocol** (rule 3). Re-baseline phase-4-end on tiers B/C/D. This replaces both the 120 s unseeded gate and the 60M 1-variant A/B protocol.
 3. **Residual cause tally** over the whole gate corpus via `causes` / `chains --causes`: boxed_in / walled / no_path_bare / too_deep / modelling, per tier.
+   Prerequisite (owner ruling 2026-11-30, from the Phase 1 review loop): a unit test in which a chains --apply run produces a real side-effect closure and the row reports co_closed - the tally keys on co_closed, and at both 91fd302 and the current tip no test in tests/ mentions it, so 5c3db9b's evidence claim stands unbacked. The claim is corrected in a record when the test lands (history stays). Sequenced after the issue 96 fix lands, before T2 starts.
 4. **Measure Phase 3 machinery under the new protocol:** rip-walls v2, escape-plan as a per-board variant, escape-stubs, clique, pair-negotiate. Park the ones that do nothing.
 5. **Layer-aware MST as a portfolio variant** (measurement only, no code change; the slice stays KILLED as a default per T1.2): re-measure `--layer-aware-mst` under the deterministic gate protocol as a portfolio variant the gate picks per board. First measure seed noise on the OFF arm for kitspace_d20_tri_r0.3, rvi_v2x and MonApollo (seeds 1-5), so the T1 A/B deltas (-4 / -7 / +8 routed) can be judged against the noise band. Kill criterion for the portfolio arm: any added DRC, or no via reduction on the boards where it wins. T1 A/B record: bench/records/phase4a-layer-mst-ab-2026-11-29.md (-10.8% vias, 0 added DRC).
 

@@ -1,3 +1,8 @@
+---
+status: historical
+code: []
+---
+
 # Pivot inventory — implemented work preserved at the 2026-11-29 pivot (T0.5)
 
 Pivot base: `tm-phase4-cpu` @ `4b0db5d`, tagged `pivot-2026-11-29`. `main` @ `cbd07bb`
