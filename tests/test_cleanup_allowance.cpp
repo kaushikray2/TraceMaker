@@ -12,9 +12,11 @@
 
 #include <unistd.h>
 
+#include <chrono>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <utility>
@@ -257,20 +259,37 @@ TEST_CASE("clean-up allowance: an incomplete board is untouched by the allowance
 TEST_CASE("clean-up allowance: a time-stopped incomplete run is untouched by the allowance (issue 94)", "[route][cleanup_allowance]") {
   // Issue 89 priced the allowance on both budget axes (allowance_scale takes the max of the
   // work and time axes) so a time-stopped run's clean-up is not choked by the work-axis scale.
-  // That pricing stands, and still governs the clean-up of complete boards. But the run in the
-  // issue-89 construction - the breakout board under a 60M work budget and a 1 s time limit -
-  // stops INCOMPLETE, and after issue 94 the allowance is inert on an incomplete board on
-  // either axis: the searches the old version of this case admitted here are exactly the
-  // funded clean-up the gate now reserves for finished boards. The assertions are the search
-  // counts and the time-stop flag, never amounts (a wall-clock stop is machine-paced by
-  // definition); searches == 0 with an allowance present is the deterministic invariant.
+  // That pricing stands, and still governs the clean-up of complete boards. But a run that
+  // stops INCOMPLETE is inert ground for the allowance after issue 94, on either axis: the
+  // searches the original issue-89 construction admitted here are exactly the funded
+  // clean-up the gate now reserves for finished boards.
+  //
+  // The time stop is constructed by self-calibration (owner ruling 2026-11-30). The original
+  // construction used a fixed 1 s limit on the breakout board, which is machine-speed
+  // dependent: on a fast core the board completes inside the second and the case failed on a
+  // correct engine (GitHub CI, 2026-11-30; reproduced locally at a 2.9 s limit: routed 24/24,
+  // clean-up searches 68/81, the wet run summary identical to the CI failure's). So the case
+  // first routes the fixture untimed and measures the completion time t on this machine,
+  // then re-runs with the limit at t/10. The timed run follows the same deterministic
+  // trajectory until the clock cuts it, so it must land incomplete; asserting
+  // 0 < routed < connections makes a vacuous pass (a stop before any routing, or a board
+  // that completed anyway) fail instead of passing. If t is too small to split reliably the
+  // case skips: the work-budget sibling case (issue 84) covers the same invariant
+  // deterministically on every machine.
   const auto l = load_problem(breakout_problem(), "timestop94");
   route::RouterOptions dry = options();
   dry.work_budget = 60'000'000;
-  dry.time_limit_s = 1.0;  // the wall clock, not the work budget, ends the search
+  dry.time_limit_s = 3600;  // calibration run: the work budget and completion decide, not the clock
+  const auto t0 = std::chrono::steady_clock::now();
+  const auto untimed = route::route_portfolio(l.board, l.rules, dry, 1, {}, 1);
+  const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  std::cout << "timestop94: untimed run t = " << t << " s (routed " << untimed.best.routed << '/'
+            << untimed.best.connections << ")\n";
+  if (t < 0.2) SKIP("fixture completes too fast to split a time stop reliably (t = " + std::to_string(t) + " s)");
+  dry.time_limit_s = t / 10;  // the wall clock, not the work budget, ends the search
   const auto stopped = route::route_portfolio(l.board, l.rules, dry, 1, {}, 1);
-  REQUIRE(stopped.best.routed > 0);
   CHECK(stopped.best.time_limited);               // the construction really is a time stop
+  CHECK(stopped.best.routed > 0);                 // and not a vacuous one
   CHECK(stopped.best.routed < stopped.best.connections);  // and the board is incomplete at the stop
   CHECK(cleanup_of(stopped.best).searches == 0);  // without an allowance nothing cleans up
   route::RouterOptions wet = dry;
