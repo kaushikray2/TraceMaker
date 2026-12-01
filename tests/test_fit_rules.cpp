@@ -199,6 +199,97 @@ TEST_CASE("chains: a connection closed by lifting one net is depth 1", "[chains]
   CHECK(after["baseline"]["open"] == 0);
 }
 
+TEST_CASE("chains --apply: a blocker's own open connection closed by the joint run is reported co_closed", "[chains][co_closed]") {
+  // Two walls run edge to edge on both layers: net B's wall at x=8 and net W's wall at x=20. T's pads sit on opposite
+  // sides of both walls, so the baseline leaves T open; B's third pad sits east of W's wall, so the baseline leaves
+  // that B connection open too. T's chain lifts B and W near its route and the joint run routes all three nets
+  // together, so B's re-route also joins its third pad: a real side-effect closure. The apply sweep must mark B's
+  // row co_closed (its own chain never runs) and count it in the tally -- the behaviour commit 5c3db9b described as
+  // resting on unit evidence when no test exercised co_closed (the T2 item 3 prerequisite).
+  std::string walls;
+  for (const char* layer : {"F.Cu", "B.Cu"}) {
+    walls += std::string("  (segment (start 8 0) (end 8 24) (width 0.25) (layer ") + layer + ") (net 2))\n";
+    walls += std::string("  (segment (start 20 0) (end 20 24) (width 0.25) (layer ") + layer + ") (net 3))\n";
+  }
+  const std::string text = R"((kicad_pcb (version 20171130) (host pcbnew 5.1.6)
+  (general (thickness 1.6))
+  (layers
+    (0 F.Cu signal)
+    (31 B.Cu signal)
+    (44 Edge.Cuts user)
+  )
+  (setup (pad_to_mask_clearance 0))
+  (net 0 "")
+  (net 1 T)
+  (net 2 B)
+  (net 3 W)
+  (module T:P (layer F.Cu) (at 5 6)
+    (fp_text reference T1 (at 0 0) (layer F.SilkS))
+    (pad 1 smd rect (at 0 0) (size 1 1) (layers F.Cu F.Paste F.Mask) (net 1 T)))
+  (module T:P (layer F.Cu) (at 35 6)
+    (fp_text reference T2 (at 0 0) (layer F.SilkS))
+    (pad 1 smd rect (at 0 0) (size 1 1) (layers F.Cu F.Paste F.Mask) (net 1 T)))
+  (module T:P (layer F.Cu) (at 5 4)
+    (fp_text reference B1 (at 0 0) (layer F.SilkS))
+    (pad 1 smd rect (at 0 0) (size 1 1) (layers F.Cu F.Paste F.Mask) (net 2 B)))
+  (module T:P (layer F.Cu) (at 5 20)
+    (fp_text reference B2 (at 0 0) (layer F.SilkS))
+    (pad 1 smd rect (at 0 0) (size 1 1) (layers F.Cu F.Paste F.Mask) (net 2 B)))
+  (module T:P (layer F.Cu) (at 35 18)
+    (fp_text reference B3 (at 0 0) (layer F.SilkS))
+    (pad 1 smd rect (at 0 0) (size 1 1) (layers F.Cu F.Paste F.Mask) (net 2 B)))
+  (module T:P (layer F.Cu) (at 20 7)
+    (fp_text reference W1 (at 0 0) (layer F.SilkS))
+    (pad 1 smd rect (at 0 0) (size 1 1) (layers F.Cu F.Paste F.Mask) (net 3 W)))
+  (module T:P (layer F.Cu) (at 20 17)
+    (fp_text reference W2 (at 0 0) (layer F.SilkS))
+    (pad 1 smd rect (at 0 0) (size 1 1) (layers F.Cu F.Paste F.Mask) (net 3 W)))
+  (segment (start 5 4) (end 8 4) (width 0.25) (layer F.Cu) (net 2))
+  (segment (start 5 20) (end 8 20) (width 0.25) (layer F.Cu) (net 2))
+)" + walls + R"(  (gr_line (start 0 0) (end 40 0) (layer Edge.Cuts) (width 0.1))
+  (gr_line (start 40 0) (end 40 24) (layer Edge.Cuts) (width 0.1))
+  (gr_line (start 40 24) (end 0 24) (layer Edge.Cuts) (width 0.1))
+  (gr_line (start 0 24) (end 0 0) (layer Edge.Cuts) (width 0.1))
+)
+)";
+  TempDir d;
+  const fs::path p = d.dir / "walls.kicad_pcb";
+  std::ofstream(p) << text;
+  app::ChainsOptions o;
+  o.baseline_work = 2'000'000;
+  o.work = 2'000'000;
+  o.threads = 1;
+  o.apply_out = (d.dir / "applied.kicad_pcb").string();
+  const auto j = app::measure_chains(p.string(), o, false);
+  INFO(j.dump(1));
+  REQUIRE(j["baseline"]["open"] == 2);
+  REQUIRE(j["connections"].size() == 2);
+  CHECK(j["tally"]["closed_joint"] == 1);
+  CHECK(j["tally"]["co_closed"] == 1);
+  for (const auto& c : j["connections"]) {
+    if (c["net"] == "T") {
+      CHECK(c["closed"] == true);
+      CHECK(c["joint"] == true);
+      CHECK(!c.contains("co_closed"));
+    } else if (c["net"] == "B") {
+      CHECK(c["closed"] == true);
+      REQUIRE(c.contains("co_closed"));
+      CHECK(c["co_closed"] == true);
+    } else {
+      FAIL_CHECK("unexpected connection row for net " + std::string(c["net"]));
+    }
+  }
+  CHECK(j["applied"]["chains_closed"] == 2);
+  CHECK(j["applied"]["open_before"] == 2);
+  CHECK(j["applied"]["open_after"] == 0);
+  REQUIRE(j["applied"]["written"] == true);
+  const auto lb = io::read_board_file(o.apply_out);
+  CHECK(passes::open_connections(lb.board, io::read_design_rules(o.apply_out)) == 0);
+  o.apply_out.clear();
+  const auto after = app::measure_chains((d.dir / "applied.kicad_pcb").string(), o, false);
+  CHECK(after["baseline"]["open"] == 0);
+}
+
 // A card-edge connector with fingers on both sides, each opening both masks (PCBench fifogfx_c64cart): the back finger of net B lies
 // in the front finger's opening and the front finger of net A in the back finger's, so no track of either may leave its own pad.
 namespace {
