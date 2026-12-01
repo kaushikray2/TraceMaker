@@ -89,6 +89,7 @@ not_in_nav: |
   /phase-4c-inventory.md
   /pivot-inventory.md
   /programme-plan.md
+  /handoff/phase-4-end.md
 
 validation:
   omitted_files: warn
