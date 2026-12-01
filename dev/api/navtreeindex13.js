@@ -1,5 +1,17 @@
 var NAVTREEINDEX13 =
 {
+"structtmk_1_1drc_1_1CopperItem.html#ac0629adc8e7bc4d53751c7bffb328563":[1,0,0,8,4,2],
+"structtmk_1_1drc_1_1CopperItem.html#ad5d73d8448a73d50dbe8c7010e77a858":[0,0,0,9,4,7],
+"structtmk_1_1drc_1_1CopperItem.html#ad5d73d8448a73d50dbe8c7010e77a858":[1,0,0,8,4,7],
+"structtmk_1_1drc_1_1CopperItem.html#ade89a7eb90875cacdef28470b5af0f8d":[0,0,0,9,4,3],
+"structtmk_1_1drc_1_1CopperItem.html#ade89a7eb90875cacdef28470b5af0f8d":[1,0,0,8,4,3],
+"structtmk_1_1drc_1_1CopperItem.html#ae4709af147fb4d140438661d59c7fb28":[0,0,0,9,4,0],
+"structtmk_1_1drc_1_1CopperItem.html#ae4709af147fb4d140438661d59c7fb28":[1,0,0,8,4,0],
+"structtmk_1_1drc_1_1CopperItem.html#af1649890a9bfc0c8f64cc55dd53ca6a8":[0,0,0,9,4,1],
+"structtmk_1_1drc_1_1CopperItem.html#af1649890a9bfc0c8f64cc55dd53ca6a8":[1,0,0,8,4,1],
+"structtmk_1_1drc_1_1CopperItem.html#af929071a0da240b2a258a79bd1d5a6fd":[0,0,0,9,4,14],
+"structtmk_1_1drc_1_1CopperItem.html#af929071a0da240b2a258a79bd1d5a6fd":[1,0,0,8,4,14],
+"structtmk_1_1drc_1_1CopperModel.html":[0,0,0,9,6],
 "structtmk_1_1drc_1_1CopperModel.html":[1,0,0,8,6],
 "structtmk_1_1drc_1_1CopperModel.html#a197b73169dd8781efabf9f4af8f4285b":[0,0,0,9,6,1],
 "structtmk_1_1drc_1_1CopperModel.html#a197b73169dd8781efabf9f4af8f4285b":[1,0,0,8,6,1],
@@ -237,17 +249,5 @@ var NAVTREEINDEX13 =
 "structtmk_1_1drc_1_1Violation.html#ad4059b96e3d8806084f8620044c4307f":[1,0,0,8,10,0],
 "structtmk_1_1drc_1_1Violation.html#ad83c369aecabe705c12154f9f836e35e":[0,0,0,9,10,4],
 "structtmk_1_1drc_1_1Violation.html#ad83c369aecabe705c12154f9f836e35e":[1,0,0,8,10,4],
-"structtmk_1_1drc_1_1Violation.html#ad97d585c6c16083624db3bf2183a5497":[0,0,0,9,10,1],
-"structtmk_1_1drc_1_1Violation.html#ad97d585c6c16083624db3bf2183a5497":[1,0,0,8,10,1],
-"structtmk_1_1drc_1_1ViolationItem.html":[0,0,0,9,9],
-"structtmk_1_1drc_1_1ViolationItem.html":[1,0,0,8,9],
-"structtmk_1_1drc_1_1ViolationItem.html#a1ba30a73558550c32e571690c3b1a344":[0,0,0,9,9,1],
-"structtmk_1_1drc_1_1ViolationItem.html#a1ba30a73558550c32e571690c3b1a344":[1,0,0,8,9,1],
-"structtmk_1_1drc_1_1ViolationItem.html#a3769cf496e0a5e753b3ee418a475eecf":[0,0,0,9,9,0],
-"structtmk_1_1drc_1_1ViolationItem.html#a3769cf496e0a5e753b3ee418a475eecf":[1,0,0,8,9,0],
-"structtmk_1_1drc_1_1ZoneFills.html":[0,0,0,9,3],
-"structtmk_1_1drc_1_1ZoneFills.html":[1,0,0,8,3],
-"structtmk_1_1drc_1_1ZoneFills.html#ae6b6a56bf3dd080982e0ff45b3b9c714":[0,0,0,9,3,0],
-"structtmk_1_1drc_1_1ZoneFills.html#ae6b6a56bf3dd080982e0ff45b3b9c714":[1,0,0,8,3,0],
-"structtmk_1_1drc_1_1ZoneFills.html#aeb53fda2998c61a7b441d0843e45a724":[0,0,0,9,3,2]
+"structtmk_1_1drc_1_1Violation.html#ad97d585c6c16083624db3bf2183a5497":[0,0,0,9,10,1]
 };

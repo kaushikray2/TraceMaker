@@ -18,5 +18,6 @@ var searchData=
   ['via_5fstate_15',['via_state',['../classtmk_1_1route_1_1Obstacles.html#ad733541576fe5d04f69ba4f831569232',1,'tmk::route::Obstacles']]],
   ['via_5fstate_5fspan_16',['via_state_span',['../classtmk_1_1route_1_1Obstacles.html#af1a43f160f1faff09854f80cba7a3851',1,'tmk::route::Obstacles']]],
   ['via_5funits_17',['via_units',['../namespacetmk_1_1place_1_1detail.html#aa29b0e14aaefa119e5a7e6f57ed1d08a',1,'tmk::place::detail']]],
-  ['viewerserver_18',['ViewerServer',['../classtmk_1_1server_1_1ViewerServer.html#a348309d9bdfc4eba33ff9b62413dba5b',1,'tmk::server::ViewerServer::ViewerServer(ServerOptions opts={})'],['../classtmk_1_1server_1_1ViewerServer.html#a877cf959c7ac610929b5bb3ad99ac2f8',1,'tmk::server::ViewerServer::ViewerServer(const ViewerServer &amp;)=delete']]]
+  ['vias_5fby_5flayer_5fpair_5fjson_18',['vias_by_layer_pair_json',['../namespacetmk_1_1app.html#a1f0567f5e014bed9431e35e59ba88b32',1,'tmk::app']]],
+  ['viewerserver_19',['ViewerServer',['../classtmk_1_1server_1_1ViewerServer.html#a348309d9bdfc4eba33ff9b62413dba5b',1,'tmk::server::ViewerServer::ViewerServer(ServerOptions opts={})'],['../classtmk_1_1server_1_1ViewerServer.html#a877cf959c7ac610929b5bb3ad99ac2f8',1,'tmk::server::ViewerServer::ViewerServer(const ViewerServer &amp;)=delete']]]
 ];

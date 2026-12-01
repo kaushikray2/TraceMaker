@@ -106,6 +106,8 @@ Classes</h2></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-func-members" class="groupheader"><a id="func-members" name="func-members"></a>
 Functions</h2></td></tr>
+<tr class="memitem:a4d3029fa90692ccdf695336f678396ba" id="r_a4d3029fa90692ccdf695336f678396ba"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a4d3029fa90692ccdf695336f678396ba">judge_via_mm_valid</a> (double v)</td></tr>
+<tr class="memdesc:a4d3029fa90692ccdf695336f678396ba"><td class="mdescLeft">&#160;</td><td class="mdescRight">&ndash;judge-via-mm (issue 83): the value is exactly -1 (the clean-up judges at the price its own search paid) or a non-negative price up to 1000 mm.  <br /></td></tr>
 <tr class="memitem:acb49807f916c92138270e41c1e02fbf4" id="r_acb49807f916c92138270e41c1e02fbf4"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#acb49807f916c92138270e41c1e02fbf4">run_batch</a> (const std::string &amp;manifest_path, int threads_override, const std::string &amp;summary_out, const std::function&lt; void(const std::string &amp;)&gt; &amp;log)</td></tr>
 <tr class="memdesc:acb49807f916c92138270e41c1e02fbf4"><td class="mdescLeft">&#160;</td><td class="mdescRight">route-batch (issue #22): route every board of a JSON manifest in this process, through one global thread pool bounded by one thread cap for the whole batch.  <br /></td></tr>
 <tr class="memitem:a2a6697208a690598cf06cfc31ccac525" id="r_a2a6697208a690598cf06cfc31ccac525"><td class="memItemLeft" align="right" valign="top">nlohmann::json&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2a6697208a690598cf06cfc31ccac525">classify_open_connections</a> (const std::string &amp;board, const <a class="el" href="structtmk_1_1app_1_1CausesOptions.html">CausesOptions</a> &amp;opt, bool print)</td></tr>
@@ -122,6 +124,9 @@ Functions</h2></td></tr>
 <tr class="memdesc:a8b363f51016083c972b45ad687e3a5a3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Writes the board in the same JSON schema as scripts/kicad_truth.py, for comparison with KiCad.  <br /></td></tr>
 <tr class="memitem:a73ef09b838a1f15a08bc83053aaa92dd" id="r_a73ef09b838a1f15a08bc83053aaa92dd"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structtmk_1_1app_1_1RouteJobResult.html">RouteJobResult</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a73ef09b838a1f15a08bc83053aaa92dd">run_route_job</a> (<a class="el" href="structtmk_1_1app_1_1RouteJob.html">RouteJob</a> job)</td></tr>
 <tr class="memdesc:a73ef09b838a1f15a08bc83053aaa92dd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Reads the board and its rules, routes (a portfolio when more than one variant runs), writes the requested outputs.  <br /></td></tr>
+<tr class="memitem:a1f0567f5e014bed9431e35e59ba88b32" id="r_a1f0567f5e014bed9431e35e59ba88b32"><td class="memItemLeft" align="right" valign="top">nlohmann::json&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a1f0567f5e014bed9431e35e59ba88b32">vias_by_layer_pair_json</a> (const <a class="el" href="structtmk_1_1model_1_1Board.html">model::Board</a> &amp;b, const std::vector&lt; <a class="el" href="structtmk_1_1model_1_1Via.html">model::Via</a> &gt; &amp;vias)</td></tr>
+<tr class="memdesc:a1f0567f5e014bed9431e35e59ba88b32"><td class="mdescLeft">&#160;</td><td class="mdescRight">Issue 26 (reporting): a routed result's copper broken down by layer, for the route summary.  <br /></td></tr>
+<tr class="memitem:af01c84f6ebce615664f0ef0f80aa4d72" id="r_af01c84f6ebce615664f0ef0f80aa4d72"><td class="memItemLeft" align="right" valign="top">nlohmann::json&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af01c84f6ebce615664f0ef0f80aa4d72">length_by_layer_json</a> (const <a class="el" href="structtmk_1_1model_1_1Board.html">model::Board</a> &amp;b, const std::vector&lt; <a class="el" href="structtmk_1_1model_1_1Track.html">model::Track</a> &gt; &amp;tracks)</td></tr>
 <tr class="memitem:a257511015fa231832028fd1fa05e08ab" id="r_a257511015fa231832028fd1fa05e08ab"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structtmk_1_1app_1_1RouteJobResult.html">RouteJobResult</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a257511015fa231832028fd1fa05e08ab">run_layer_advisor</a> (<a class="el" href="structtmk_1_1app_1_1RouteJob.html">RouteJob</a> job, std::vector&lt; int &gt; counts)</td></tr>
 <tr class="memdesc:a257511015fa231832028fd1fa05e08ab"><td class="mdescLeft">&#160;</td><td class="mdescRight">The layer-count advisor (<span class="tt"><a class="el" href="namespacetmk_1_1route.html">route</a> --try-layers</span>, doc 05 §53, M20 C3): routes the board with each copper layer count in <span class="tt">counts</span>, fewest first, and stops at the first that completes (exit code 0: everything routed and, with soft zones, nothing unconnected after the refill).  <br /></td></tr>
 <tr class="memitem:a78b7a604f442ef6a84f60834c0b18f39" id="r_a78b7a604f442ef6a84f60834c0b18f39"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structtmk_1_1app_1_1RouteJobResult.html">RouteJobResult</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a78b7a604f442ef6a84f60834c0b18f39">run_finish</a> (<a class="el" href="structtmk_1_1app_1_1RouteJob.html">RouteJob</a> job, std::vector&lt; int &gt; extra_layers, bool masks_rung=false, bool fresh_rung=false, bool chains_rung=false, bool guard_walls=false, bool rip_walls=false)</td></tr>
@@ -283,6 +288,57 @@ Functions</h2></td></tr>
 
 </div>
 </div>
+<a id="a4d3029fa90692ccdf695336f678396ba" name="a4d3029fa90692ccdf695336f678396ba"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a4d3029fa90692ccdf695336f678396ba">&#9670;&#160;</a></span>judge_via_mm_valid()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool tmk::app::judge_via_mm_valid </td>
+          <td>(</td>
+          <td class="paramtype">double</td>          <td class="paramname"><span class="paramname"><em>v</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>&ndash;judge-via-mm (issue 83): the value is exactly -1 (the clean-up judges at the price its own search paid) or a non-negative price up to 1000 mm. </p>
+<p>Any other negative silently selected the aligned price in judge_via_nm(), while both surfaces validated a plain -1..1000 range. The CLI flag and the batch manifest key validate through this one predicate so the two cannot drift apart again. </p>
+
+<p class="definition">Definition at line <a class="el" href="batch_8hpp_source.html#l00030">30</a> of file <a class="el" href="batch_8hpp_source.html">batch.hpp</a>.</p>
+
+</div>
+</div>
+<a id="af01c84f6ebce615664f0ef0f80aa4d72" name="af01c84f6ebce615664f0ef0f80aa4d72"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af01c84f6ebce615664f0ef0f80aa4d72">&#9670;&#160;</a></span>length_by_layer_json()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">nlohmann::json tmk::app::length_by_layer_json </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="structtmk_1_1model_1_1Board.html">model::Board</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>b</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const std::vector&lt; <a class="el" href="structtmk_1_1model_1_1Track.html">model::Track</a> &gt; &amp;</td>          <td class="paramname"><span class="paramname"><em>tracks</em></span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+</div>
+</div>
 <a id="aff0912227ffa054ada764900b27fd09f" name="aff0912227ffa054ada764900b27fd09f"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#aff0912227ffa054ada764900b27fd09f">&#9670;&#160;</a></span>measure_chains()</h2>
 
@@ -410,6 +466,7 @@ Functions</h2></td></tr>
 <p>route-batch (issue #22): route every board of a JSON manifest in this process, through one global thread pool bounded by one thread cap for the whole batch. </p>
 <p>The manifest:</p>
 <p>{"threads": 16, // optional batch-wide defaults "options": {"seed": 42, "work": 3000000}, "jobs": [{"input": "a.kicad_pcb", "output": "a_routed.kicad_pcb", "json": "a.json", // optional; default: the output with a .json extension "options": {"seed": 7}}, // per-board overrides of the batch options ...]}</p>
+<p>Option keys mirror the route flags in snake_case, each validated to its flag's range and defaulting exactly as the flag does when a manifest omits it. The Phase 4 options are included (issue #80): "redecompose", "optimize_copper", "via_search_mult", "judge_via_mm" and "stitch_pair_transitions", and "cleanup_work" (issue #85) - plus "stitch_vias"/"stitch_returns", the stitch pass's enabling options, without which the pass (and so pair-transition stitching) can never run in a batch job. (Explicit pair nets have no manifest form: pair nets are net ids the job resolves from the loaded board, and named pairs already reach batch jobs on their own.) The batch summary totals the jobs' banked redecomp counters (job_redecomp_rounds / job_redecomp_changed, issue #74) across all jobs.</p>
 <p>Paths are resolved against the manifest's directory. Each board writes the same result JSON a single <span class="tt"><a class="el" href="namespacetmk_1_1route.html">route</a> --json</span> run writes; a board that fails (unreadable, bad option, route error) gets an error result JSON instead and never stops the batch. The return value is the batch exit code: 0 every board complete, 3 some board left connections open, 1 some board failed to run, 2 the manifest itself is unusable. Log lines are delivered through <span class="tt">log</span>, already prefixed per board. </p>
 
 </div>
@@ -504,6 +561,30 @@ Functions</h2></td></tr>
 
 <p>Reads the board and its rules, routes (a portfolio when more than one variant runs), writes the requested outputs. </p>
 <p>Throws std::exception on unreadable input. </p>
+
+</div>
+</div>
+<a id="a1f0567f5e014bed9431e35e59ba88b32" name="a1f0567f5e014bed9431e35e59ba88b32"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a1f0567f5e014bed9431e35e59ba88b32">&#9670;&#160;</a></span>vias_by_layer_pair_json()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">nlohmann::json tmk::app::vias_by_layer_pair_json </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="structtmk_1_1model_1_1Board.html">model::Board</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>b</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const std::vector&lt; <a class="el" href="structtmk_1_1model_1_1Via.html">model::Via</a> &gt; &amp;</td>          <td class="paramname"><span class="paramname"><em>vias</em></span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Issue 26 (reporting): a routed result's copper broken down by layer, for the route summary. </p>
+<p>Each via is counted once, under the pair of its outer copper layers by name ("F.Cu-B.Cu"), however many layers it spans; each track's length is summed under its own layer, in mm. The two objects' values sum to the result's via count and its total track length. </p>
 
 </div>
 </div>

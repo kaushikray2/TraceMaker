@@ -173,6 +173,8 @@ var hierarchy =
     [ "tmk::route::Obstacles", "classtmk_1_1route_1_1Obstacles.html", null ],
     [ "tmk::passes::OctilinearOptions", "structtmk_1_1passes_1_1OctilinearOptions.html", null ],
     [ "tmk::passes::OctilinearResult", "structtmk_1_1passes_1_1OctilinearResult.html", null ],
+    [ "tmk::passes::OptimizeOptions", "structtmk_1_1passes_1_1OptimizeOptions.html", null ],
+    [ "tmk::passes::OptimizeResult", "structtmk_1_1passes_1_1OptimizeResult.html", null ],
     [ "tmk::route::OverfullCut", "structtmk_1_1route_1_1OverfullCut.html", null ],
     [ "tmk::crules::OverrideEntry", "structtmk_1_1crules_1_1OverrideEntry.html", null ],
     [ "tmk::crules::Overrides", "structtmk_1_1crules_1_1Overrides.html", null ],

@@ -107,6 +107,9 @@ Public Attributes</h2></td></tr>
 <tr class="memitem:aa7881da2c0c949d47624debd5f588337" id="r_aa7881da2c0c949d47624debd5f588337"><td class="memItemLeft" align="right" valign="top"><a class="el" href="namespacetmk.html#acdd8166e81c544e7a3c2faf32e8147d6">Coord</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa7881da2c0c949d47624debd5f588337">pitch</a> = 5'080'000</td></tr>
 <tr class="memdesc:aa7881da2c0c949d47624debd5f588337"><td class="mdescLeft">&#160;</td><td class="mdescRight">Grid pitch.  <br /></td></tr>
 <tr class="memitem:ac55754128f7c74b210ccfa31f7e1333a" id="r_ac55754128f7c74b210ccfa31f7e1333a"><td class="memItemLeft" align="right" valign="top">std::vector&lt; <a class="el" href="structtmk_1_1passes_1_1StitchOptions_1_1ReturnNet.html">ReturnNet</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac55754128f7c74b210ccfa31f7e1333a">returns</a></td></tr>
+<tr class="memitem:a15346cbeaa7e48e979504218f6e186d9" id="r_a15346cbeaa7e48e979504218f6e186d9"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a15346cbeaa7e48e979504218f6e186d9">pair_transitions</a> = false</td></tr>
+<tr class="memdesc:a15346cbeaa7e48e979504218f6e186d9"><td class="mdescLeft">&#160;</td><td class="mdescRight">Pair transitions (Phase 4C, issue #69): when set, the two halves of a pair in <span class="tt"><a class="el" href="#a60f5e351024a1498de3cf64c800e6326">pairs</a></span> that both ask for return stitching to the same plane share one stitch via per layer transition, placed symmetrically between the two signal vias of the transition (TI SPRAAR7J section 2: stitching vias sit symmetrically within 200 mil, centre to centre, of the signal transition vias).  <br /></td></tr>
+<tr class="memitem:a60f5e351024a1498de3cf64c800e6326" id="r_a60f5e351024a1498de3cf64c800e6326"><td class="memItemLeft" align="right" valign="top">std::vector&lt; std::pair&lt; <a class="el" href="namespacetmk_1_1model.html#a61db1ff7bad5e8c323a7f6c48aa8407c">model::NetId</a>, <a class="el" href="namespacetmk_1_1model.html#a61db1ff7bad5e8c323a7f6c48aa8407c">model::NetId</a> &gt; &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a60f5e351024a1498de3cf64c800e6326">pairs</a></td></tr>
 <tr class="memitem:ac20cf627adbf9a6a7e36117c2653e5f7" id="r_ac20cf627adbf9a6a7e36117c2653e5f7"><td class="memItemLeft" align="right" valign="top">long&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac20cf627adbf9a6a7e36117c2653e5f7">work_limit</a> = 2'000'000</td></tr>
 <tr class="memdesc:ac20cf627adbf9a6a7e36117c2653e5f7"><td class="mdescLeft">&#160;</td><td class="mdescRight">Work budget (rule 5): sites examined plus exact checks. When it runs out no further site is tried.  <br /></td></tr>
 </table>
@@ -114,6 +117,41 @@ Public Attributes</h2></td></tr>
 <div class="textblock">
 <p class="definition">Definition at line <a class="el" href="stitch_8hpp_source.html#l00015">15</a> of file <a class="el" href="stitch_8hpp_source.html">stitch.hpp</a>.</p>
 </div><a name="doc-variable-members" id="doc-variable-members"></a><h2 id="header-doc-variable-members" class="groupheader">Member Data Documentation</h2>
+<a id="a15346cbeaa7e48e979504218f6e186d9" name="a15346cbeaa7e48e979504218f6e186d9"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a15346cbeaa7e48e979504218f6e186d9">&#9670;&#160;</a></span>pair_transitions</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool tmk::passes::StitchOptions::pair_transitions = false</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Pair transitions (Phase 4C, issue #69): when set, the two halves of a pair in <span class="tt"><a class="el" href="#a60f5e351024a1498de3cf64c800e6326">pairs</a></span> that both ask for return stitching to the same plane share one stitch via per layer transition, placed symmetrically between the two signal vias of the transition (TI SPRAAR7J section 2: stitching vias sit symmetrically within 200 mil, centre to centre, of the signal transition vias). </p>
+<p>Off: every via is served on its own, exactly as before. </p>
+
+<p class="definition">Definition at line <a class="el" href="stitch_8hpp_source.html#l00033">33</a> of file <a class="el" href="stitch_8hpp_source.html">stitch.hpp</a>.</p>
+
+</div>
+</div>
+<a id="a60f5e351024a1498de3cf64c800e6326" name="a60f5e351024a1498de3cf64c800e6326"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a60f5e351024a1498de3cf64c800e6326">&#9670;&#160;</a></span>pairs</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::vector&lt;std::pair&lt;<a class="el" href="namespacetmk_1_1model.html#a61db1ff7bad5e8c323a7f6c48aa8407c">model::NetId</a>, <a class="el" href="namespacetmk_1_1model.html#a61db1ff7bad5e8c323a7f6c48aa8407c">model::NetId</a>&gt; &gt; tmk::passes::StitchOptions::pairs</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="stitch_8hpp_source.html#l00034">34</a> of file <a class="el" href="stitch_8hpp_source.html">stitch.hpp</a>.</p>
+
+</div>
+</div>
 <a id="aa7881da2c0c949d47624debd5f588337" name="aa7881da2c0c949d47624debd5f588337"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#aa7881da2c0c949d47624debd5f588337">&#9670;&#160;</a></span>pitch</h2>
 
@@ -181,7 +219,7 @@ Public Attributes</h2></td></tr>
 
 <p>Work budget (rule 5): sites examined plus exact checks. When it runs out no further site is tried. </p>
 
-<p class="definition">Definition at line <a class="el" href="stitch_8hpp_source.html#l00029">29</a> of file <a class="el" href="stitch_8hpp_source.html">stitch.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="stitch_8hpp_source.html#l00036">36</a> of file <a class="el" href="stitch_8hpp_source.html">stitch.hpp</a>.</p>
 
 </div>
 </div>

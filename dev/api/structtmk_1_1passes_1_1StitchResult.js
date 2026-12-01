@@ -4,6 +4,8 @@ var structtmk_1_1passes_1_1StitchResult =
     [ "discarded", "structtmk_1_1passes_1_1StitchResult.html#a1e0a8a73e7ed378c748e3cbfae9411d4", null ],
     [ "dropped", "structtmk_1_1passes_1_1StitchResult.html#aa344b73170f977179bce9ef78eabcc52", null ],
     [ "out_of_work", "structtmk_1_1passes_1_1StitchResult.html#ac0c4e80f95875f7554f2e11d0af82e2b", null ],
+    [ "pair_stitches", "structtmk_1_1passes_1_1StitchResult.html#ab147fac71b1c241057f5bfab7c71364f", null ],
+    [ "pair_via", "structtmk_1_1passes_1_1StitchResult.html#ad55451542d6a20dace5b122ebb643f60", null ],
     [ "return_path", "structtmk_1_1passes_1_1StitchResult.html#a40a7f6fd8f9036929a308d02da39d606", null ],
     [ "returns", "structtmk_1_1passes_1_1StitchResult.html#acecf41f6b21435cabfcda5dda8fe4b78", null ],
     [ "site_blocked", "structtmk_1_1passes_1_1StitchResult.html#a47f44ae1a856c537aabf0c36770973b9", null ],

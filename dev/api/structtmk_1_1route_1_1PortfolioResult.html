@@ -109,6 +109,10 @@ Public Attributes</h2></td></tr>
 <tr class="memdesc:aeb8ea9f00166f7491f31c4c1f4dcceb3"><td class="mdescLeft">&#160;</td><td class="mdescRight">description per variant  <br /></td></tr>
 <tr class="memitem:aff3ad81013111bd5701e4c7a397766e9" id="r_aff3ad81013111bd5701e4c7a397766e9"><td class="memItemLeft" align="right" valign="top">std::vector&lt; int &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aff3ad81013111bd5701e4c7a397766e9">routed</a></td></tr>
 <tr class="memdesc:aff3ad81013111bd5701e4c7a397766e9"><td class="mdescLeft">&#160;</td><td class="mdescRight">routed count per variant  <br /></td></tr>
+<tr class="memitem:a634687055c0dda180e41ab0ee2bf4302" id="r_a634687055c0dda180e41ab0ee2bf4302"><td class="memItemLeft" align="right" valign="top">std::vector&lt; int &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a634687055c0dda180e41ab0ee2bf4302">vias</a></td></tr>
+<tr class="memdesc:a634687055c0dda180e41ab0ee2bf4302"><td class="mdescLeft">&#160;</td><td class="mdescRight">via count per variant (issue 26)  <br /></td></tr>
+<tr class="memitem:a33654b69671900fea0d41ba95c7db46d" id="r_a33654b69671900fea0d41ba95c7db46d"><td class="memItemLeft" align="right" valign="top">std::vector&lt; double &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a33654b69671900fea0d41ba95c7db46d">length</a></td></tr>
+<tr class="memdesc:a33654b69671900fea0d41ba95c7db46d"><td class="mdescLeft">&#160;</td><td class="mdescRight">track length per variant, nm, summed in commit order as the winner order compares (issue 26)  <br /></td></tr>
 <tr class="memitem:aedbcd628a000de590ea2471be8b92084" id="r_aedbcd628a000de590ea2471be8b92084"><td class="memItemLeft" align="right" valign="top">std::vector&lt; double &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aedbcd628a000de590ea2471be8b92084">seconds</a></td></tr>
 <tr class="memdesc:aedbcd628a000de590ea2471be8b92084"><td class="mdescLeft">&#160;</td><td class="mdescRight">wall time per variant (its own clock)  <br /></td></tr>
 <tr class="memitem:ad190a000f6cd49ca38dd37a0b0dd26e9" id="r_ad190a000f6cd49ca38dd37a0b0dd26e9"><td class="memItemLeft" align="right" valign="top">std::vector&lt; <a class="el" href="structtmk_1_1route_1_1WorkProfile.html">WorkProfile</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad190a000f6cd49ca38dd37a0b0dd26e9">work</a></td></tr>
@@ -130,7 +134,7 @@ Public Attributes</h2></td></tr>
 <div class="textblock"><p>Runs several differently configured routers (portfolio variants) and keeps the best result. </p>
 <p>Variant i is a pure function of (base options, i): it never depends on the thread count, and with a work budget each variant's result is deterministic. The variants are scheduled on <span class="tt">threads</span> worker threads (0 = one per variant) in index order and the winner is the minimum of a total order (most connections routed, then fewest vias, then shortest copper, then the lowest variant index), so with <span class="tt">base.work_budget</span> &gt; 0 the output is the same for any <span class="tt">threads</span> (requirement N3, decision D47). Only the first variant streams events live. </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00492">492</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00529">529</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 </div><a name="doc-variable-members" id="doc-variable-members"></a><h2 id="header-doc-variable-members" class="groupheader">Member Data Documentation</h2>
 <a id="ae309ef614da0e72579d9a10e04e85a64" name="ae309ef614da0e72579d9a10e04e85a64"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#ae309ef614da0e72579d9a10e04e85a64">&#9670;&#160;</a></span>best</h2>
@@ -144,7 +148,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00493">493</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00530">530</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -162,7 +166,7 @@ Public Attributes</h2></td></tr>
 
 <p>position in <span class="tt"><a class="el" href="#aeb8ea9f00166f7491f31c4c1f4dcceb3" title="description per variant">variants</a></span> </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00494">494</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00531">531</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -180,7 +184,7 @@ Public Attributes</h2></td></tr>
 
 <p>variants the deadline cut short in the deciding round </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00502">502</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00541">541</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -198,7 +202,25 @@ Public Attributes</h2></td></tr>
 
 <p>portfolio variant index per position </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00495">495</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00532">532</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+
+</div>
+</div>
+<a id="a33654b69671900fea0d41ba95c7db46d" name="a33654b69671900fea0d41ba95c7db46d"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a33654b69671900fea0d41ba95c7db46d">&#9670;&#160;</a></span>length</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::vector&lt;double&gt; tmk::route::PortfolioResult::length</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>track length per variant, nm, summed in commit order as the winner order compares (issue 26) </p>
+
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00536">536</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -216,7 +238,7 @@ Public Attributes</h2></td></tr>
 
 <p>Clearance ramp (relax): per relaxed stage that ran, how much the clearance was lowered and the most connections a round of it routed (under the lowered clearance, so not legal yet). </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00511">511</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00550">550</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -234,7 +256,7 @@ Public Attributes</h2></td></tr>
 
 <p>routed count per variant </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00497">497</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00534">534</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -252,7 +274,7 @@ Public Attributes</h2></td></tr>
 
 <p>wall-budget seconds the cancelled variants did not spend (wall-clock runs) </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00503">503</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00542">542</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -270,7 +292,7 @@ Public Attributes</h2></td></tr>
 
 <p>work units the cancelled variants did not spend (work-budget runs) </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00504">504</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00543">543</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -288,7 +310,7 @@ Public Attributes</h2></td></tr>
 
 <p>wall time per variant (its own clock) </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00498">498</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00537">537</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -307,7 +329,7 @@ Public Attributes</h2></td></tr>
 <p>Rounds budget report (issue #21): when the rounds path ended without completing the board, what stopped it &ndash; "rounds" (the &ndash;rounds cap), "work" (the round work budget) or "time" (the wall clock). </p>
 <p>Empty when the board completed or no rounds ran. </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00508">508</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00547">547</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -325,7 +347,7 @@ Public Attributes</h2></td></tr>
 
 <p>Sibling early-stop (issue #20): a variant completed and the shared deadline cancelled the rest. </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00501">501</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00540">540</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -343,7 +365,25 @@ Public Attributes</h2></td></tr>
 
 <p>description per variant </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00496">496</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00533">533</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+
+</div>
+</div>
+<a id="a634687055c0dda180e41ab0ee2bf4302" name="a634687055c0dda180e41ab0ee2bf4302"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a634687055c0dda180e41ab0ee2bf4302">&#9670;&#160;</a></span>vias</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::vector&lt;int&gt; tmk::route::PortfolioResult::vias</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>via count per variant (issue 26) </p>
+
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00535">535</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -361,7 +401,7 @@ Public Attributes</h2></td></tr>
 
 <p>work profile per variant, over every round </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00499">499</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00538">538</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>

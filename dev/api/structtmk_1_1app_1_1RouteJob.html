@@ -265,6 +265,8 @@ Public Attributes</h2></td></tr>
 <tr class="memdesc:ad07dc4c09c3ccfc8a2c656ee90787ccf"><td class="mdescLeft">&#160;</td><td class="mdescRight">&ndash;octilinear (D187, M23 E3): new tracks off the eight directions become doglegs of two that are on them where the exact check allows, judged like the other passes (kept only if no net has more unconnected items).  <br /></td></tr>
 <tr class="memitem:aa98adfdc35a152cd24d46e4bf170d6a6" id="r_aa98adfdc35a152cd24d46e4bf170d6a6"><td class="memItemLeft" align="right" valign="top">double&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa98adfdc35a152cd24d46e4bf170d6a6">octilinear_min_leg</a> = 0.5</td></tr>
 <tr class="memdesc:aa98adfdc35a152cd24d46e4bf170d6a6"><td class="mdescLeft">&#160;</td><td class="mdescRight">&ndash;octilinear-min-leg: shortest leg, in track widths (0 = any); 0.5 measured (bench/records/m23-e3)  <br /></td></tr>
+<tr class="memitem:ac4c608101c8053c8a3eaadf41039fcc3" id="r_ac4c608101c8053c8a3eaadf41039fcc3"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac4c608101c8053c8a3eaadf41039fcc3">optimize_copper</a> = false</td></tr>
+<tr class="memdesc:ac4c608101c8053c8a3eaadf41039fcc3"><td class="mdescLeft">&#160;</td><td class="mdescRight">&ndash;optimize-copper (issue #67, Phase 4A): post-route via-jog collapse and collinear merge, judged like the other passes (distinct from the router clean-up behind &ndash;no-optimize)  <br /></td></tr>
 <tr class="memitem:a2a2394b6fe0d70d594d2831368468468" id="r_a2a2394b6fe0d70d594d2831368468468"><td class="memItemLeft" align="right" valign="top">std::string&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2a2394b6fe0d70d594d2831368468468">stitch_vias</a></td></tr>
 <tr class="memdesc:a2a2394b6fe0d70d594d2831368468468"><td class="mdescLeft">&#160;</td><td class="mdescRight">&ndash;stitch-vias: "planes" (vias of a plane's net on a grid where its fills overlap on two or more layers), "return" (a plane via near each via of the signals that need a reference plane: component rules of kind reference_plane, and &ndash;stitch-return "PATTERN=PLANE_NET"), or "all".  <br /></td></tr>
 <tr class="memitem:a339ca242d43d84573fc590e5abd3b077" id="r_a339ca242d43d84573fc590e5abd3b077"><td class="memItemLeft" align="right" valign="top">double&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a339ca242d43d84573fc590e5abd3b077">stitch_pitch_mm</a> = 0</td></tr>
@@ -272,6 +274,8 @@ Public Attributes</h2></td></tr>
 <tr class="memitem:a95ba37141a9a2774545ea7f254d53467" id="r_a95ba37141a9a2774545ea7f254d53467"><td class="memItemLeft" align="right" valign="top">double&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a95ba37141a9a2774545ea7f254d53467">stitch_distance_mm</a> = 0</td></tr>
 <tr class="memdesc:a95ba37141a9a2774545ea7f254d53467"><td class="mdescLeft">&#160;</td><td class="mdescRight">0 = the rule's stitch_via_mm, else the catalogue value  <br /></td></tr>
 <tr class="memitem:a3e37e42878ef3e18de6e3d485a6071c5" id="r_a3e37e42878ef3e18de6e3d485a6071c5"><td class="memItemLeft" align="right" valign="top">std::vector&lt; std::string &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a3e37e42878ef3e18de6e3d485a6071c5">stitch_returns</a></td></tr>
+<tr class="memitem:a38513271fc726364b69a97a24bc840e9" id="r_a38513271fc726364b69a97a24bc840e9"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a38513271fc726364b69a97a24bc840e9">stitch_pair_transitions</a> = false</td></tr>
+<tr class="memdesc:a38513271fc726364b69a97a24bc840e9"><td class="mdescLeft">&#160;</td><td class="mdescRight">&ndash;stitch-pair-transitions (Phase 4C, issue #69): one stitch via per differential-pair layer transition, placed symmetrically between the two signal vias (TI SPRAAR7J section 2)  <br /></td></tr>
 <tr class="memitem:a70f3104993878664fecd8f9733020e3d" id="r_a70f3104993878664fecd8f9733020e3d"><td class="memItemLeft" align="right" valign="top">long&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a70f3104993878664fecd8f9733020e3d">pass_work</a> = 2'000'000</td></tr>
 <tr class="memdesc:a70f3104993878664fecd8f9733020e3d"><td class="mdescLeft">&#160;</td><td class="mdescRight">work budget of each pass, in exact checks (rule 5)  <br /></td></tr>
 <tr class="memitem:a4f1f7623752261e17d2c60f039cdbf34" id="r_a4f1f7623752261e17d2c60f039cdbf34"><td class="memItemLeft" align="right" valign="top">std::function&lt; void(const std::string &amp;)&gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a4f1f7623752261e17d2c60f039cdbf34">log</a></td></tr>
@@ -1075,7 +1079,7 @@ Public Attributes</h2></td></tr>
 
 <p>Progress lines (the CLI's stdout text, one line per call, no trailing newline). Empty = silent. </p>
 
-<p class="definition">Definition at line <a class="el" href="route__job_8hpp_source.html#l00190">190</a> of file <a class="el" href="route__job_8hpp_source.html">route_job.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="route__job_8hpp_source.html#l00192">192</a> of file <a class="el" href="route__job_8hpp_source.html">route_job.hpp</a>.</p>
 
 </div>
 </div>
@@ -1190,6 +1194,24 @@ Public Attributes</h2></td></tr>
 
 </div>
 </div>
+<a id="ac4c608101c8053c8a3eaadf41039fcc3" name="ac4c608101c8053c8a3eaadf41039fcc3"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ac4c608101c8053c8a3eaadf41039fcc3">&#9670;&#160;</a></span>optimize_copper</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool tmk::app::RouteJob::optimize_copper = false</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>&ndash;optimize-copper (issue #67, Phase 4A): post-route via-jog collapse and collinear merge, judged like the other passes (distinct from the router clean-up behind &ndash;no-optimize) </p>
+
+<p class="definition">Definition at line <a class="el" href="route__job_8hpp_source.html#l00181">181</a> of file <a class="el" href="route__job_8hpp_source.html">route_job.hpp</a>.</p>
+
+</div>
+</div>
 <a id="a8a38a6937683719ac66b13020b5d44bd" name="a8a38a6937683719ac66b13020b5d44bd"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a8a38a6937683719ac66b13020b5d44bd">&#9670;&#160;</a></span>options_given</h2>
 
@@ -1240,7 +1262,7 @@ Public Attributes</h2></td></tr>
 
 <p>work budget of each pass, in exact checks (rule 5) </p>
 
-<p class="definition">Definition at line <a class="el" href="route__job_8hpp_source.html#l00188">188</a> of file <a class="el" href="route__job_8hpp_source.html">route_job.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="route__job_8hpp_source.html#l00190">190</a> of file <a class="el" href="route__job_8hpp_source.html">route_job.hpp</a>.</p>
 
 </div>
 </div>
@@ -1671,7 +1693,25 @@ Public Attributes</h2></td></tr>
 
 <p>0 = the rule's stitch_via_mm, else the catalogue value </p>
 
-<p class="definition">Definition at line <a class="el" href="route__job_8hpp_source.html#l00186">186</a> of file <a class="el" href="route__job_8hpp_source.html">route_job.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="route__job_8hpp_source.html#l00187">187</a> of file <a class="el" href="route__job_8hpp_source.html">route_job.hpp</a>.</p>
+
+</div>
+</div>
+<a id="a38513271fc726364b69a97a24bc840e9" name="a38513271fc726364b69a97a24bc840e9"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a38513271fc726364b69a97a24bc840e9">&#9670;&#160;</a></span>stitch_pair_transitions</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool tmk::app::RouteJob::stitch_pair_transitions = false</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>&ndash;stitch-pair-transitions (Phase 4C, issue #69): one stitch via per differential-pair layer transition, placed symmetrically between the two signal vias (TI SPRAAR7J section 2) </p>
+
+<p class="definition">Definition at line <a class="el" href="route__job_8hpp_source.html#l00189">189</a> of file <a class="el" href="route__job_8hpp_source.html">route_job.hpp</a>.</p>
 
 </div>
 </div>
@@ -1689,7 +1729,7 @@ Public Attributes</h2></td></tr>
 
 <p>0 = the catalogue's stitch_via_within_mm </p>
 
-<p class="definition">Definition at line <a class="el" href="route__job_8hpp_source.html#l00185">185</a> of file <a class="el" href="route__job_8hpp_source.html">route_job.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="route__job_8hpp_source.html#l00186">186</a> of file <a class="el" href="route__job_8hpp_source.html">route_job.hpp</a>.</p>
 
 </div>
 </div>
@@ -1705,7 +1745,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="route__job_8hpp_source.html#l00187">187</a> of file <a class="el" href="route__job_8hpp_source.html">route_job.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="route__job_8hpp_source.html#l00188">188</a> of file <a class="el" href="route__job_8hpp_source.html">route_job.hpp</a>.</p>
 
 </div>
 </div>
@@ -1724,7 +1764,7 @@ Public Attributes</h2></td></tr>
 <p>&ndash;stitch-vias: "planes" (vias of a plane's net on a grid where its fills overlap on two or more layers), "return" (a plane via near each via of the signals that need a reference plane: component rules of kind reference_plane, and &ndash;stitch-return "PATTERN=PLANE_NET"), or "all". </p>
 <p>Empty = off. </p>
 
-<p class="definition">Definition at line <a class="el" href="route__job_8hpp_source.html#l00184">184</a> of file <a class="el" href="route__job_8hpp_source.html">route_job.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="route__job_8hpp_source.html#l00185">185</a> of file <a class="el" href="route__job_8hpp_source.html">route_job.hpp</a>.</p>
 
 </div>
 </div>

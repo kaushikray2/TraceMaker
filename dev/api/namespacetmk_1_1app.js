@@ -10,6 +10,8 @@ var namespacetmk_1_1app =
     [ "default_gpu_device", "namespacetmk_1_1app.html#ae39dfdd08f5d944376c86f6782393c29", null ],
     [ "defect_kinds", "namespacetmk_1_1app.html#a50618364f0e4e1d7907f0e0a73cde988", null ],
     [ "inject_defects", "namespacetmk_1_1app.html#a3088faf6b68c9093bc0f30baed7dc3a0", null ],
+    [ "judge_via_mm_valid", "namespacetmk_1_1app.html#a4d3029fa90692ccdf695336f678396ba", null ],
+    [ "length_by_layer_json", "namespacetmk_1_1app.html#af01c84f6ebce615664f0ef0f80aa4d72", null ],
     [ "measure_chains", "namespacetmk_1_1app.html#aff0912227ffa054ada764900b27fd09f", null ],
     [ "print_summary", "namespacetmk_1_1app.html#a6f1fa42b7e5b6f2120a0d71d38c2d5c8", null ],
     [ "resolve_buses", "namespacetmk_1_1app.html#a735cf82542e6cd4a3cc9c8b04e78d93a", null ],
@@ -17,5 +19,6 @@ var namespacetmk_1_1app =
     [ "run_finish", "namespacetmk_1_1app.html#a78b7a604f442ef6a84f60834c0b18f39", null ],
     [ "run_layer_advisor", "namespacetmk_1_1app.html#a257511015fa231832028fd1fa05e08ab", null ],
     [ "run_route_job", "namespacetmk_1_1app.html#a73ef09b838a1f15a08bc83053aaa92dd", null ],
+    [ "vias_by_layer_pair_json", "namespacetmk_1_1app.html#a1f0567f5e014bed9431e35e59ba88b32", null ],
     [ "write_truth_json", "namespacetmk_1_1app.html#a8b363f51016083c972b45ad687e3a5a3", null ]
 ];

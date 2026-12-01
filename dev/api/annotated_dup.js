@@ -201,6 +201,8 @@ var annotated_dup =
       [ "passes", "namespacetmk_1_1passes.html", [
         [ "OctilinearOptions", "structtmk_1_1passes_1_1OctilinearOptions.html", "structtmk_1_1passes_1_1OctilinearOptions" ],
         [ "OctilinearResult", "structtmk_1_1passes_1_1OctilinearResult.html", "structtmk_1_1passes_1_1OctilinearResult" ],
+        [ "OptimizeOptions", "structtmk_1_1passes_1_1OptimizeOptions.html", "structtmk_1_1passes_1_1OptimizeOptions" ],
+        [ "OptimizeResult", "structtmk_1_1passes_1_1OptimizeResult.html", "structtmk_1_1passes_1_1OptimizeResult" ],
         [ "PourPlan", "structtmk_1_1passes_1_1PourPlan.html", "structtmk_1_1passes_1_1PourPlan" ],
         [ "RepairOptions", "structtmk_1_1passes_1_1RepairOptions.html", "structtmk_1_1passes_1_1RepairOptions" ],
         [ "RepairStep", "structtmk_1_1passes_1_1RepairStep.html", "structtmk_1_1passes_1_1RepairStep" ],
