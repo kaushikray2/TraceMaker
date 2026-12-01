@@ -1,3 +1,8 @@
+---
+status: partly-built
+code: [src/passes, src/route]
+---
+
 # Phase 4C design — first slice: pair-transition return stitching (issue #69)
 
 Inventory: docs/phase-4c-inventory.md. This note records the pick, the sourced basis, and the

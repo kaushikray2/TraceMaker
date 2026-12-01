@@ -1,3 +1,8 @@
+---
+status: historical
+code: []
+---
+
 # Phase 4C inventory — engine signal-integrity physics (issue #69)
 
 Taken at 3add24c (base of tm-phase4c-si), 2026-11-28. Every claim below names the file it was read from.

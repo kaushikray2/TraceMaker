@@ -1,3 +1,8 @@
+---
+status: current
+code: []
+---
+
 # TraceMaker (fork) — Pivot Plan: the engine for the KiCad AI Router
 
 **Drafted:** 2026-11-29. **Pivot base:** `tm-phase4-cpu` @ `4b0db5d`. `main` is at `cbd07bb` (= phase-3-end + close-out + a README commit).
