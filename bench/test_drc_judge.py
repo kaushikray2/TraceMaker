@@ -224,5 +224,219 @@ class ComparisonCliTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
 
 
+class SplitRefinementTests(unittest.TestCase):
+    BOARD = """(kicad_pcb (version 20240108) (generator "test")
+  (general (thickness 1.6))
+  (footprint "lib:fp" (layer "F.Cu") (uuid "fp-a"))
+  (module "old" (layer "F.Cu") (uuid "fp-b"))
+  (segment (start 0 0) (end 1 1) (width 0.2) (layer "F.Cu") (net 1) (uuid "tr-a"))
+  (via (at 2 2) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 1) (uuid "via-a"))
+  (zone (net 1) (layer "F.Cu") (uuid "zone-a") (polygon (pts (xy 0 0))))
+  (gr_line (start 0 0) (end 5 5) (layer "Edge.Cuts") (width 0.1) (uuid "gr-a"))
+  (gr_text "text (with parens)" (at 1 1) (layer "F.SilkS"))
+)
+"""
+
+    def test_split_keeps_non_splittable_and_partitions_items(self):
+        seen = {}
+        for g in range(4):
+            out = judge.split_board_text(self.BOARD, {g}, 4)
+            self.assertIn("gr-a", out)
+            self.assertIn("(with parens)", out)
+            self.assertIn("(general", out)
+            for u in ("fp-a", "fp-b", "tr-a", "via-a", "zone-a"):
+                if u in out:
+                    seen.setdefault(u, set()).add(g)
+        for u in ("fp-a", "fp-b", "tr-a", "via-a", "zone-a"):
+            self.assertEqual(len(seen[u]), 1, u)
+
+    def test_refinement_targets(self):
+        capped_smb = report(*[violation("solder_mask_bridge", items=[item(x=i)]) for i in range(199)])
+        self.assertEqual(judge.refinement_targets(capped_smb), ["solder_mask_bridge"])
+        capped_lib = report(*[violation("lib_footprint_issues", severity="warning", items=[item(x=i)]) for i in range(199)])
+        self.assertEqual(judge.refinement_targets(capped_lib), [])
+        capped_outline = report(*[violation("invalid_outline", items=[item(x=i)]) for i in range(199)])
+        self.assertEqual(judge.refinement_targets(capped_outline), [])
+
+    def test_invalid_outline_cap_does_not_force_unknown(self):
+        def edge(x):
+            return {"description": "Segment on Edge.Cuts", "pos": {"x": x, "y": 0}}
+        before = report(*[violation("invalid_outline", items=[edge(i)]) for i in range(199)])
+        after = report(*[violation("invalid_outline", items=[edge(i)]) for i in range(199)])
+        result = judge.added_errors(before, after)
+        self.assertEqual(result["error_gate"], "pass")
+        self.assertIn("invalid_outline", result["capped_not_evaluated_types"])
+
+    PAIRS = (("s1", "s2"), ("s3", "s4"), ("s1", "s3"))
+
+    def _pair_report(self, present):
+        pos = {"s1": 1, "s2": 2, "s3": 3, "s4": 4}
+        out = []
+        for a, b in self.PAIRS:
+            if a in present and b in present:
+                out.append(violation("clearance", items=[item(x=pos[a], uuid=a), item(x=pos[b], uuid=b)]))
+        return report(*out)
+
+    def test_refine_merges_covering_runs(self):
+        board = "(kicad_pcb (version 20240108) " + " ".join(
+            '(segment (start 0 0) (end 1 1) (width 0.2) (layer "F.Cu") (net 1) (uuid "' + u + '"))'
+            for u in ("s1", "s2", "s3", "s4")) + ")"
+        base = report(*[violation("clearance", items=[item(x=i)]) for i in range(500)],
+                      violation("silk_overlap", items=[item(x=99)]))
+
+        def fake(path):
+            text = Path(path).read_text()
+            present = {u for u in ("s1", "s2", "s3", "s4") if ('"' + u + '"') in text}
+            return self._pair_report(present)
+
+        with tempfile.TemporaryDirectory() as td:
+            bp = Path(td) / "b.kicad_pcb"
+            bp.write_text(board)
+            refined = judge.refine_report(bp, base, fake, Path(td) / "work")
+        self.assertIsNotNone(refined)
+        self.assertEqual(refined["refined_types"], ["clearance"])
+        self.assertEqual(refined["refined_groups"], 4)
+        counts = judge.instance_counts(judge.violations(refined))
+        self.assertEqual(counts, {"clearance": 3, "silk_overlap": 1})
+        self.assertNotIn("clearance", judge.capped_types(refined))
+        silk = [v for v in refined["violations"] if v["type"] == "silk_overlap"]
+        self.assertEqual(len(silk), 1)
+
+    def test_refined_types_difference_normally(self):
+        def big(offset=0):
+            r = report(*[violation("clearance", items=[item(x=i + offset)]) for i in range(500)])
+            r["refined_types"] = ["clearance"]
+            return r
+        same = judge.added_errors(big(), big())
+        self.assertEqual(same["error_gate"], "pass")
+        self.assertEqual(same["capped"], {"before": {}, "after": {}})
+        grown = judge.added_errors(big(), big(offset=1000))
+        self.assertEqual(grown["error_gate"], "fail")
+        self.assertEqual(grown["added_errors"], {"clearance": 500})
+        one_side = judge.added_errors(big(), report(*[violation("clearance", items=[item(x=i)]) for i in range(500)]))
+        self.assertEqual(one_side["error_gate"], "unknown")
+
+
+    def test_refined_mask_bridges_difference_by_presence(self):
+        def smb(n):
+            r = report(*[violation("solder_mask_bridge", items=[item("Pad"), item("Pad", x=3, ref="R2")]) for _ in range(n)])
+            r["refined_types"] = ["solder_mask_bridge"]
+            return r
+        # The same bridge pair counted 4x before and 6x after is aperture
+        # segmentation drift, not new physical bridges.
+        drift = judge.added_errors(smb(4), smb(6), placement=True)
+        self.assertEqual(drift["added_errors"], {})
+        self.assertEqual(drift["error_gate"], "pass")
+        # A genuinely new bridge pair is still an addition.
+        after = smb(4)
+        after["violations"].append(violation("solder_mask_bridge", items=[item("Pad", x=50), item("Pad", x=53, ref="R2")]))
+        grown = judge.added_errors(smb(4), after, placement=True)
+        self.assertEqual(grown["added_errors"], {"solder_mask_bridge": 1})
+        self.assertEqual(grown["error_gate"], "fail")
+
+    def test_unrefined_mask_bridges_keep_multiplicity(self):
+        def smb(n):
+            return report(*[violation("solder_mask_bridge", items=[item("Pad"), item("Pad", x=3, ref="R2")]) for _ in range(n)])
+        result = judge.added_errors(smb(4), smb(6), placement=True)
+        self.assertEqual(result["added_errors"], {"solder_mask_bridge": 2})
+
+    def test_refine_escalates_and_fails_loudly(self):
+        board = '(kicad_pcb (version 20240108) (segment (start 0 0) (end 1 1) (width 0.2) (layer "F.Cu") (net 1) (uuid "s1")))'
+        base = report(*[violation("clearance", items=[item(x=i)]) for i in range(500)])
+
+        def capped(path):
+            return report(*[violation("clearance", items=[item(x=i)]) for i in range(500)])
+
+        def rung6(path):
+            if "split-4-" in Path(path).name:
+                return capped(path)
+            return report()
+
+        with tempfile.TemporaryDirectory() as td:
+            bp = Path(td) / "b.kicad_pcb"
+            bp.write_text(board)
+            refined = judge.refine_report(bp, base, rung6, Path(td) / "w1")
+            self.assertIsNotNone(refined)
+            self.assertEqual(refined["refined_groups"], 6)
+            self.assertIsNone(judge.refine_report(bp, base, capped, Path(td) / "w2"))
+
+
+
+class PadRefinementTests(unittest.TestCase):
+    GIANT = ("(kicad_pcb (version 20240108) (general (thickness 1.6)) "
+             "(footprint \"lib:giant\" (layer \"F.Cu\") (uuid \"fp-g\") "
+             + " ".join('(pad "%d" smd rect (at %d 0) (size 1 1) (layers "F.Cu") (uuid "pad-%02d"))' % (n, n, n)
+                        for n in range(1, 26))
+             + ") (gr_line (start 0 0) (end 5 5) (layer \"Edge.Cuts\") (width 0.1) (uuid \"gr-a\")))")
+
+    def test_pad_split_partitions_pads_and_keeps_shell(self):
+        seen = {}
+        for g in range(4):
+            out = judge.split_board_text_pads(self.GIANT, {("p", g)}, 4, 2)
+            self.assertIn("lib:giant", out)
+            self.assertIn("gr-a", out)
+            for n in range(1, 26):
+                if ('"pad-%02d"' % n) in out:
+                    seen.setdefault(n, set()).add(g)
+        self.assertEqual(len(seen), 25)
+        for n, gs in seen.items():
+            self.assertEqual(len(gs), 1, n)
+        full = judge.split_board_text_pads(self.GIANT, {("p", g) for g in range(4)}, 4, 2)
+        self.assertEqual(full.count("(pad"), 25)
+
+    def test_pad_subgroups_are_balanced(self):
+        parts, _, _ = judge._top_level_elements(self.GIANT)
+        assign = judge._pad_subgroups(self.GIANT, parts, 8)
+        self.assertEqual(len(assign), 25)
+        sizes = [0] * 8
+        for g in assign.values():
+            sizes[g] += 1
+        self.assertLessEqual(max(sizes) - min(sizes), 1)
+
+    def test_pad_filtered_keeps_non_pad_children(self):
+        seg = ('(footprint "lib:x" (layer "F.Cu") (uuid "fp-1") '
+               '(fp_text reference "U1 (rev)" (at 0 0) (layer "F.SilkS")) '
+               '(pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (uuid "pad-a")) '
+               '(pad "2" smd rect (at 1 0) (size 1 1) (layers "F.Cu") (uuid "pad-b")))')
+        board = "(kicad_pcb (version 20240108) " + seg + ")"
+        parts, _, _ = judge._top_level_elements(board)
+        assign = judge._pad_subgroups(board, parts, 2)
+        groups = {judge._pad_subgroups(board, parts, 2)[k] for k in assign}
+        self.assertEqual(len(groups), 2)
+        kept_one = {list(groups)[0]}
+        fpi = next(i for i, (_, _, k) in enumerate(parts) if k == "footprint")
+        out = judge._pad_filtered(seg, fpi, kept_one, assign)
+        self.assertEqual(out.count("(pad"), 1)
+        self.assertIn("U1 (rev)", out)
+        self.assertIn("fp-1", out)
+        self.assertEqual(judge._pad_filtered(seg, fpi, groups, assign), seg)
+
+    def test_pad_refine_recovers_giant_footprint_pairs(self):
+        base = report(*[violation("solder_mask_bridge", items=[item(x=i)]) for i in range(250)])
+
+        def fake(path):
+            text = Path(path).read_text()
+            present = [n for n in range(1, 26) if ('"pad-%02d"' % n) in text]
+            pairs = [(a, b) for i, a in enumerate(present) for b in present[i + 1:]]
+            out = [violation("solder_mask_bridge",
+                             items=[item("Pad", x=a, uuid="pa"), item("Pad", x=b, uuid="pb")])
+                   for a, b in pairs]
+            return report(*out[:199])  # KiCad truncates a capped type's list
+
+        with tempfile.TemporaryDirectory() as td:
+            bp = Path(td) / "b.kicad_pcb"
+            bp.write_text(self.GIANT)
+            refined = judge.refine_report(bp, base, fake, Path(td) / "work")
+        self.assertIsNotNone(refined)
+        self.assertEqual(refined["refined_types"], ["solder_mask_bridge"])
+        self.assertEqual(refined["refined_pad_types"], ["solder_mask_bridge"])
+        counts = judge.instance_counts(judge.violations(refined))
+        self.assertEqual(counts, {"solder_mask_bridge": 300})
+        # 300 exact instances exceed the cap count; the gate trusts the
+        # refinement instead of reading the count as truncation.
+        self.assertEqual(judge.capped_types(refined), {"solder_mask_bridge": 300})
+        self.assertEqual(judge.added_errors(refined, refined)["error_gate"], "pass")
+
+
 if __name__ == "__main__":
     unittest.main()
