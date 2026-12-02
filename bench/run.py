@@ -72,6 +72,21 @@ def fr_baseline() -> dict[str, dict]:
     return out
 
 
+def _kicad_drc_report(path: pathlib.Path, timeout: int = 600) -> dict | None:
+    """One raw kicad-cli DRC report for a board file, or None on failure."""
+    fd, tmp = tempfile.mkstemp(suffix=".json", dir=DRC_CACHE)
+    os.close(fd)
+    try:
+        subprocess.run(["kicad-cli", "pcb", "drc", *drc_judge.JUDGE_FLAGS] +
+                       (["--refill-zones"] if REFILL else []) + ["-o", tmp, str(path)],
+                       capture_output=True, timeout=timeout)
+        return json.loads(pathlib.Path(tmp).read_text())
+    except (subprocess.TimeoutExpired, ValueError, OSError):
+        return None
+    finally:
+        pathlib.Path(tmp).unlink(missing_ok=True)
+
+
 def drc(path: pathlib.Path, timeout: int = 600) -> dict | None:
     DRC_CACHE.mkdir(parents=True, exist_ok=True)
     st = path.stat()
@@ -87,7 +102,24 @@ def drc(path: pathlib.Path, timeout: int = 600) -> dict | None:
     if not out.exists():
         return None
     try:
-        return drc_judge.summarize(json.loads(out.read_text()))
+        raw = json.loads(out.read_text())
+        if drc_judge.refinement_targets(raw):
+            # Capped gate-relevant types: recover their exact instances from
+            # covering split-board runs and cache the refined report under
+            # the same key (refinement is idempotent: a refined report has
+            # no capped targets left). None means the judge failed - the
+            # board must not be scored on a truncated report.
+            refined = drc_judge.refine_report(
+                path, raw, lambda p: _kicad_drc_report(p, timeout),
+                DRC_CACHE / "split" / key,
+                extra_exclude=drc_judge.REFILL_ROUTING_TYPES if REFILL else frozenset())
+            if refined is None:
+                return None
+            tmp = out.with_suffix(".refined")
+            tmp.write_text(json.dumps(refined))
+            os.replace(tmp, out)
+            raw = refined
+        return drc_judge.summarize(raw)
     except (ValueError, KeyError, TypeError):
         return None
 
