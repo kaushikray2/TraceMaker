@@ -3129,6 +3129,7 @@ copper stays unless a repair window lifts it, and a window is kept only when few
 <li>with <code>--finish-layers 2,4</code>: two, then four copper layers more than the board has.</li>
 </ol>
 <p>The summary's <code>finish.rungs</code> lists every rung: open before and after, layers, the fitted rules.</p>
+<p>With <code>--finish-guard-walls</code>, the summary's <code>finish</code> also carries <code>walled_in</code> (the kept board's wall count, when that count was proved) and <code>guard_unproven</code>: how many keep decisions priced a rung against a wall count that was never proved. A kept rung that routed completely but whose zone refill reported connections open leaves its price unproven, and the next rung's keep decision reads the stale value (issue 99; measured zero on the 92-board gate corpus, 2026-11-30). Every such decision also logs a <code>guard_unproven</code> warning with the rung, board, open count and stale price. The counter is defence in depth only - the keep decision itself is unchanged.</p>
 <p>Measured on the 33 boards with the rungs run by hand (open connections; boards complete):</p>
 <table>
 <thead>
