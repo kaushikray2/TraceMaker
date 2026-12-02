@@ -282,6 +282,85 @@ TEST_CASE("route --finish: the fitted-rules rung routes what the run as given le
   CHECK_THROWS(app::run_finish(job, {}));
 }
 
+namespace {
+// 30 x 20 mm, two layers. The two GND pads join only through the GND zone's stored fill; an S track
+// already on the board crosses the plane, so a refill that keeps its clearance from the track splits
+// the fill in two (the geometry of tests/test_refill.cpp's split case, as a board file).
+std::string pour_split_board() {
+  return R"((kicad_pcb (version 20240108) (generator "pcbnew")
+  (general (thickness 1.6))
+  (layers (0 "F.Cu" signal) (31 "B.Cu" signal) (44 "Edge.Cuts" user))
+  (setup (pad_to_mask_clearance 0))
+  (net 0 "") (net 1 "GND") (net 2 "S")
+  (footprint "T:P" (layer "F.Cu") (at 5 10) (property "Reference" "R1")
+    (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 1 "GND")))
+  (footprint "T:P" (layer "F.Cu") (at 25 10) (property "Reference" "R2")
+    (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 1 "GND")))
+  (gr_rect (start 0 0) (end 30 20) (stroke (width 0.1) (type default)) (fill none) (layer "Edge.Cuts"))
+  (zone (net 1) (net_name "GND") (layer "F.Cu") (uuid "a") (hatch edge 0.5) (connect_pads (clearance 0.2))
+    (min_thickness 0.25) (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5))
+    (polygon (pts (xy 1 1) (xy 29 1) (xy 29 19) (xy 1 19)))
+    (filled_polygon (layer "F.Cu") (pts (xy 1 1) (xy 29 1) (xy 29 19) (xy 1 19))))
+  (segment (start 15 0.8) (end 15 19.2) (width 0.3) (layer "F.Cu") (net 2))
+))";
+}
+}  // namespace
+
+TEST_CASE("route --finish guard_walls: a complete rung whose refill opens a connection leaves an unproven wall price, and the next rung's keep decision counts it (issue 99)", "[fit][route][finish][guard]") {
+  // Construction: with soft zones the as-given rung counts the GND pair routed through the stored pour,
+  // so its summary carries no why_open (the escape analysis runs only when routed < connections); the
+  // refill then splits the pour on the S track and reports the pair open. The kept best therefore sits
+  // in the ladder's unproven state (best_open = 1, best_walled the stale initial 0), and the fitted
+  // rung's guard-priced keep decision reads that stale price - the state the issue 99 measurement
+  // found zero times on the gate corpus. The defence-in-depth check must count exactly that one
+  // decision and log its warning, and the finish summary must carry the counter.
+  TempDir d;
+  const fs::path p = d.dir / "pour.kicad_pcb", out = d.dir / "out.kicad_pcb";
+  std::ofstream(p) << pour_split_board();
+  const auto lb = io::read_board_file(p.string());
+  REQUIRE(lb.board.zones.size() == 1);
+  REQUIRE(lb.board.zones[0].fills.size() == 1);  // the stored fill the rung trusts
+  app::RouteJob job;
+  job.in = p.string();
+  job.out = out.string();
+  job.threads = 2;
+  job.variants = 1;
+  job.opt.work_budget = 300'000;
+  job.opt.gpu_device = -1;
+  job.opt.soft_zones = true;
+  job.refill_repair = false;  // no pass 2: the refill's count stands as the rung's open count
+  std::vector<std::string> lines;
+  job.log = [&lines](const std::string& line) { lines.push_back(line); };
+  const auto r = app::run_finish(job, {}, false, false, false, /*guard_walls=*/true, /*rip_walls=*/false);
+  REQUIRE(r.summary.contains("finish"));
+  const auto& f = r.summary["finish"];
+  REQUIRE(f["rungs"].size() >= 2);
+  CHECK(f["rungs"][0]["open_after"] == 1);  // routed through the pour, open after the refill
+  REQUIRE(f.contains("guard_unproven"));
+  CHECK(f["guard_unproven"] == 1);
+  int warnings = 0;
+  for (const auto& line : lines) warnings += line.find("guard_unproven") != std::string::npos;
+  CHECK(warnings == 1);
+  // The check changes no decision: the same fixture with guard_walls off keeps the same rung
+  // and writes a byte-identical board.
+  const fs::path out2 = d.dir / "out2.kicad_pcb";
+  app::RouteJob job2;
+  job2.in = p.string();
+  job2.out = out2.string();
+  job2.threads = 2;
+  job2.variants = 1;
+  job2.opt.work_budget = 300'000;
+  job2.opt.gpu_device = -1;
+  job2.opt.soft_zones = true;
+  job2.refill_repair = false;
+  const auto r2 = app::run_finish(job2, {}, false, false, false, /*guard_walls=*/false, /*rip_walls=*/false);
+  REQUIRE(r2.summary.contains("finish"));
+  CHECK(r2.summary["finish"]["open"] == f["open"]);
+  CHECK_FALSE(r2.summary["finish"].contains("guard_unproven"));
+  std::ifstream a(out, std::ios::binary), b(out2, std::ios::binary);
+  CHECK(std::string(std::istreambuf_iterator<char>(a), {}) == std::string(std::istreambuf_iterator<char>(b), {}));
+}
+
 // Two long pads of other nets leave a 1 mm gap between them; with the board's 0.4 mm mask expansion their openings leave 0.2 mm of it,
 // less than a track. With `through`, a track of net A already runs through the gap (as a designer's layout would have it).
 namespace {

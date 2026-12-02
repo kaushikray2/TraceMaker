@@ -2919,6 +2919,7 @@ RouteJobResult run_finish(RouteJob job, std::vector<int> extra_layers, bool mask
   int best_open = 0;
   int best_walled = 0;              // the guard's wall price of the best board so far (guard_walls only)
   bool best_walled_proved = false;  // best_walled is a proof over the current best board (guard_walls only)
+  int guard_unproven = 0;  // keep decisions that priced against an unproven best_walled (issue 99)
   bool best_fit = false;            // the best board was produced under rules fitted from the input (a kept fit rung)
   bool best_masks = false;          // the best board was produced with pad mask openings open to tracks (a kept masks rung)
   int best_layers = 0;              // the copper layer count the best board was produced at (0: the board count itself)
@@ -3069,6 +3070,17 @@ RouteJobResult run_finish(RouteJob job, std::vector<int> extra_layers, bool mask
     // with guard_walls the keep rule prices each walled pin as one extra open and breaks price ties toward fewer open. Chains
     // rungs are not priced: they rip copper up rather than lay it, and a kept one re-prices the best board where it lands (prove_walls above).
     const int walled = r.summary.contains("why_open") ? r.summary["why_open"].value("walled_in", 0) : 0;
+    // Issue 99, defence in depth: the guard price below reads best_walled even when no proof backs it
+    // (best_walled_proved == false: the best rung routed completely, then the refill reported connections
+    // open, so its summary carries no why_open and the standing price is an earlier board's, or the initial
+    // 0). The 2026-11-30 frequency measurement found zero such decisions on the 92-board gate corpus
+    // (bench/records/phase4-guardfreq-99-2026-11-30.md); count and log every one, so a gate run sees the
+    // state the moment it stops being theoretical. The keep decision itself is unchanged.
+    if (best && guard_walls && !best_walled_proved && best_open > 0) {
+      ++guard_unproven;
+      log(fmt("finish: guard_unproven: rung %zu (%s) keep decision prices against an unproven wall count (board %s, best_open %d, stale best_walled %d)",
+              k + 1, rg.name.c_str(), job.in.c_str(), best_open, best_walled));
+    }
     const bool kept = !best || (guard_walls ? (open + walled < best_open + best_walled || (open + walled == best_open + best_walled && open < best_open))
                                             : open < best_open);
     nlohmann::json row = {{"rung", rg.name}, {"open_before", best ? nlohmann::json(best_open) : nlohmann::json()}, {"open_after", open}, {"kept", kept},
@@ -3393,6 +3405,7 @@ RouteJobResult run_finish(RouteJob job, std::vector<int> extra_layers, bool mask
   best->summary["kb_used"] = any_kb_used;
   best->summary["deterministic"] = all_deterministic;
   if ((guard_walls || rip_walls) && best_walled_proved) best->summary["finish"]["walled_in"] = best_walled;
+  if (guard_walls) best->summary["finish"]["guard_unproven"] = guard_unproven;
   if ((guard_walls || rip_walls) && !best_walled_proved)
     log("finish: walled_in omitted from the summary: no wall proof of the final board could be computed");
   best->summary["run"]["output"] = final_out;
