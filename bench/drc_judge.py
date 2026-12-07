@@ -8,11 +8,19 @@ from decimal import Decimal, ROUND_HALF_EVEN
 import json
 import re
 
-JUDGE_CODE_VERSION = "instance-v5-pad-refined"
+JUDGE_CODE_VERSION = "instance-v7-stable-signatures"
 JUDGE_FLAGS = ["--format", "json", "--severity-all", "--all-track-errors"]
 # KiCad 10.0.x stops reporting at these counts, across severities. A report at
 # the boundary is potentially truncated, not proof that exactly this many exist.
 CAPS = {"clearance": 499, "unconnected_items": 499, "default": 199}
+# Items KiCad attributes without a board identity carry the nil UUID: the
+# annular-width representative footprint (an engine-side attribution, not
+# the pad's parent - it changes from load to load and from subset to
+# subset), and any footprint party on a legacy board whose file stores no
+# UUIDs. Their description and position are not a stable identity, so the
+# signature drops them; the stable parties (a pad or track by description
+# and position) carry the instance. Owner ruling, 2026-12-07.
+NIL_UUID = "00000000-0000-0000-0000-000000000000"
 UNIT_NM = {"mm": 1000000, "in": 25400000, "inch": 25400000,
            "mils": 25400, "mil": 25400, "nm": 1}
 NOT_ROUTING = frozenset({
@@ -37,6 +45,31 @@ PLACEMENT_ERRORS = frozenset({
 # from the additions like every capped type; it just does not force the
 # gate to "unknown".
 NEVER_EVALUATED_CAPPED = frozenset({"invalid_outline"})
+
+
+# Split refinement is exact only for a check whose verdict on an instance
+# depends on one item or on an unordered pair of items: a covering design
+# keeps every such pair together in at least one run, in the same scope,
+# so the merged instance set is the full-board set. Only these types may
+# be refined (owner ruling, 2026-12-07). The first nine are the named
+# pair/single checks; annular_width (one via or pad ring),
+# drill_out_of_range (one hole against the allowed drill range),
+# malformed_courtyard (a single footprint courtyard polygon) and
+# tracks_crossing (a pair of tracks) are the justified additions.
+REFINABLE_TYPES = frozenset({
+    "clearance", "hole_clearance", "hole_to_hole", "shorting_items",
+    "solder_mask_bridge", "copper_edge_clearance", "courtyards_overlap",
+    "pth_inside_courtyard", "npth_inside_courtyard", "annular_width",
+    "drill_out_of_range", "malformed_courtyard", "tracks_crossing",
+})
+# Everything else is never refined. Context-dependent types
+# (isolated_copper, starved_thermal) are decided by the zone fill and by
+# the pads and vias around them, which splitting removes; net-level
+# checks (length, skew, via count, coupled length) have no per-instance
+# split semantics at all. When a capped gate-evaluated type sits outside
+# the allowlist the report cannot be made exact: unrefinable_capped()
+# names it and the caller fails loudly instead of scoring a truncated
+# report.
 
 
 def _nm(value, unit):
@@ -102,6 +135,8 @@ def violations(report, *, predicate=None, courtyard_pairs=False):
             continue
         items = []
         for item in violation.get("items", []):
+            if item.get("uuid") == NIL_UUID:
+                continue  # unstable attribution, not a stable party (above)
             pos = item.get("pos", {})
             position = tuple(_nm(pos[axis], unit) for axis in ("x", "y")) if pos else ()
             if courtyard_pairs and violation["type"] in PAIR_TYPES:
@@ -168,8 +203,13 @@ def added_errors(before, after, *, placement=False, courtyard_pairs=False):
     # a covering merge cannot reproduce the full board's counts. When a
     # refinement supplied either side's bridge instances, difference them
     # by pair presence instead; unrefined comparisons keep the historical
-    # multiplicity semantics.
-    presence_types = {"solder_mask_bridge"} & (
+    # multiplicity semantics. Courtyard overlaps among identical courtyards
+    # are the same shape of problem one level deeper (the representative
+    # attribution is unstable and KiCad's own count is not subset-stable:
+    # 13 on the full board vs 12 merged, serial_gw), so refined courtyard
+    # overlaps difference by pair presence too; the class is placement-only,
+    # so the routing gate is unaffected.
+    presence_types = {"solder_mask_bridge", "courtyards_overlap"} & (
         set(before.get("refined_types", [])) | set(after.get("refined_types", [])))
 
     def differenced(rep_after, rep_before, **kw):
@@ -198,8 +238,9 @@ def clean(result, unconnected):
 # --- Untruncation: split-board refinement of capped types -----------------
 # KiCad 10.0.x caps each DRC type's report (CAPS) and keeps the survivors in
 # a bounded heap, so a capped type's listed instances are an arbitrary
-# subset and differencing them is unsound. The types that can gate are
-# pairwise or single-item checks, so exact instances are recoverable: run
+# subset and differencing them is unsound. The gate types in
+# REFINABLE_TYPES are pairwise or single-item checks, so their exact
+# instances are recoverable: run
 # DRC on copies of the board that keep only some groups of its splittable
 # items (footprints, tracks, vias, zones), with the kept groups forming a
 # covering design - every pair of groups is kept together in at least one
@@ -221,11 +262,23 @@ SPLIT_LADDER = ((4, 2), (6, 2), (8, 2), (12, 2), (16, 2), (24, 2))
 
 
 def refinement_targets(report):
-    """Capped types whose hidden instances could change a gate verdict."""
+    """Capped types the split refinement may un-truncate (allowlist only)."""
     done = set(report.get("refined_types", []))
     return sorted(t for t in capped_types(report)
-                  if (t not in NOT_ROUTING or t in PLACEMENT_ERRORS)
-                  and t not in NEVER_EVALUATED_CAPPED and t not in done)
+                  if t in REFINABLE_TYPES and t not in done)
+
+
+def unrefinable_capped(report):
+    """Capped gate-evaluated types outside the refinement allowlist.
+
+    Gate-evaluated follows added_errors' own definition (a placement
+    type, or any type routing can add); invalid_outline is exempt by the
+    construction argument at NEVER_EVALUATED_CAPPED. A non-empty result
+    means the report cannot be made exact and must not be scored."""
+    return sorted(t for t in capped_types(report)
+                  if t not in REFINABLE_TYPES
+                  and t not in NEVER_EVALUATED_CAPPED
+                  and (t in PLACEMENT_ERRORS or t not in NOT_ROUTING))
 
 
 def _top_level_elements(text):
@@ -513,17 +566,30 @@ def _refine_pads(text, targets, run_drc, workdir, unit):
     return harvested
 
 
-def refine_report(board_path, report, run_drc, workdir, extra_exclude=frozenset()):
+def refine_report(board_path, report, run_drc, workdir, extra_exclude=frozenset(),
+                  force_types=frozenset()):
     """Replace capped gate-relevant types in `report` with exact instances.
 
-    run_drc(path) must return a raw KiCad report dict for the board at path,
-    or None on failure. Each ladder rung runs a covering set of split
-    boards; a type is harvested from the first rung whose every run reports
-    that type below its cap (types are independent, so different types may
-    harvest at different depths). Returns the refined report, or None if
-    some type caps at every rung or a split run fails - the caller must
-    treat None as a judge failure, never as a pass."""
+    This is the refinement module's whole interface (the AI Router gate
+    reuses it): input is a board file plus its raw KiCad report, output
+    is the refined report or None. run_drc(path) must return a raw KiCad
+    report dict for the board at path, or None on failure. Each ladder
+    rung runs a covering set of split boards; a type is harvested from
+    the first rung whose every run reports that type below its cap
+    (types are independent, so different types may harvest at different
+    depths). force_types names allowlisted types to refine even though
+    they are below their cap - the ground-truth control uses it to prove
+    the merge reproduces the full-board instance set. Returns None if
+    some type caps at every rung, if a split run fails, or if the report
+    carries a capped gate-evaluated type outside the allowlist - the
+    caller must treat None as a judge failure, never as a pass."""
+    if unrefinable_capped(report):
+        return None
     targets = [t for t in refinement_targets(report) if t not in extra_exclude]
+    for t in sorted(force_types):
+        if t in REFINABLE_TYPES and t not in extra_exclude and t not in targets:
+            targets.append(t)
+    targets.sort()
     if not targets:
         return report
     target_set = set(targets)

@@ -87,11 +87,43 @@ def _kicad_drc_report(path: pathlib.Path, timeout: int = 600) -> dict | None:
         pathlib.Path(tmp).unlink(missing_ok=True)
 
 
+def _cache_key(path: pathlib.Path) -> str:
+    st = path.stat()
+    return hashlib.sha1(f"{path.resolve()}:{st.st_mtime_ns}:{st.st_size}:{REFILL}:{drc_judge.JUDGE_CODE_VERSION}".encode()).hexdigest()[:16]
+
+
+def drc_unjudged(path: pathlib.Path) -> bool:
+    """True when drc(path) failed only because a capped gate-evaluated
+    type could not be un-truncated: the board is unjudged (never a pass),
+    not judge-failed. The verdict is cached next to the raw report."""
+    key = _cache_key(path)
+    if (DRC_CACHE / f"{key}.unjudged").exists():
+        return True
+    out = DRC_CACHE / f"{key}.json"
+    if out.exists():
+        try:
+            return bool(drc_judge.unrefinable_capped(json.loads(out.read_text())))
+        except (ValueError, KeyError, TypeError):
+            return False
+    return False
+
+
+def raw_unconnected(path: pathlib.Path) -> int | None:
+    """unconnected_items count from the cached raw report, for a board
+    whose judging stopped at unjudged: completion metrics still apply."""
+    out = DRC_CACHE / f"{_cache_key(path)}.json"
+    try:
+        return len(json.loads(out.read_text()).get("unconnected_items", []))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def drc(path: pathlib.Path, timeout: int = 600) -> dict | None:
     DRC_CACHE.mkdir(parents=True, exist_ok=True)
-    st = path.stat()
-    key = hashlib.sha1(f"{path.resolve()}:{st.st_mtime_ns}:{st.st_size}:{REFILL}:{drc_judge.JUDGE_CODE_VERSION}".encode()).hexdigest()[:16]
+    key = _cache_key(path)
     out = DRC_CACHE / f"{key}.json"
+    if (DRC_CACHE / f"{key}.unjudged").exists():
+        return None
     if not out.exists():
         try:
             subprocess.run(["kicad-cli", "pcb", "drc", *drc_judge.JUDGE_FLAGS] +
@@ -103,6 +135,13 @@ def drc(path: pathlib.Path, timeout: int = 600) -> dict | None:
         return None
     try:
         raw = json.loads(out.read_text())
+        if drc_judge.unrefinable_capped(raw):
+            # A capped gate-evaluated type outside the refinement
+            # allowlist (context-dependent or net-level): the report
+            # cannot be made exact, so the judge fails loudly and the
+            # board is reported unjudged, never scored on truncated data.
+            (DRC_CACHE / f"{key}.unjudged").write_text("unrefinable capped type")
+            return None
         if drc_judge.refinement_targets(raw):
             # Capped gate-relevant types: recover their exact instances from
             # covering split-board runs and cache the refined report under
@@ -114,6 +153,7 @@ def drc(path: pathlib.Path, timeout: int = 600) -> dict | None:
                 DRC_CACHE / "split" / key,
                 extra_exclude=drc_judge.REFILL_ROUTING_TYPES if REFILL else frozenset())
             if refined is None:
+                (DRC_CACHE / f"{key}.unjudged").write_text("refinement could not un-truncate")
                 return None
             tmp = out.with_suffix(".refined")
             tmp.write_text(json.dumps(refined))
@@ -310,6 +350,21 @@ def run_board(name: str, outdir: pathlib.Path, time_limit: float) -> dict:
     before = drc(src)
     after = drc(out) if out.exists() else None
     if before is None or after is None:
+        if (before is None and drc_unjudged(src)) or (after is None and out.exists() and drc_unjudged(out)):
+            # Owner ruling (2026-12-07): a board whose capped types this
+            # KiCad cannot un-truncate is reported unjudged - never a
+            # pass, excluded from the DRC totals, but kept in the
+            # completion metrics.
+            res["judge"] = "unjudged"
+            res["error_gate"] = "unjudged"
+            unc_b = raw_unconnected(src)
+            unc_a = raw_unconnected(out) if out.exists() else None
+            if unc_b is not None and unc_a is not None:
+                res["unconnected_before"] = unc_b
+                res["unconnected_after"] = unc_a
+                res["connectivity_capped"] = unc_b >= drc_judge.CAPS["unconnected_items"] or unc_a >= drc_judge.CAPS["unconnected_items"]
+                res["completion"] = 1.0 if unc_b == 0 else round(1 - unc_a / unc_b, 4)
+            return res
         res["judge"] = "failed"
         return res
     result = drc_judge.added_errors(before, after)
@@ -420,6 +475,7 @@ def main() -> int:
             print(f"{tag} {r['board'][:44]:44} routed {r.get('routed', '?')}/{r.get('connections', '?')} unconn {r.get('unconnected_after', '?')} "
                   f"added {r.get('added_errors', {})} {r.get('seconds', 0):.1f}s  FR-RC12 clean={frc}", flush=True)
     judged = [r for r in rows if "clean" in r]
+    unjudged = [r for r in rows if r.get("judge") == "unjudged"]
     n = len(judged)
     clean = sum(r["clean"] for r in judged)
     fr_rows = [r for r in judged if r.get("fr_rc12")]
@@ -432,12 +488,13 @@ def main() -> int:
     for r in judged:
         for t in r["added_errors"]:
             added_types[t] += 1
+    completed = [r for r in rows if "completion" in r]
     summary = {
         "run": run_id, "set": (a.set_name or f"PCBench tier {a.tier}") + (f" + placement ({a.place}" + (f", component rules {a.place_crules}" if a.place_crules else "") + ")" if a.place else ""), "boards": n, "commit": commit,
         "place_mode": a.place,
         "place_crules": a.place_crules,
         "clean_pass": round(clean / n, 4) if n else None,
-        "completion": round(sum(r["completion"] for r in judged) / n, 4) if n else None,
+        "completion": round(sum(r["completion"] for r in completed) / len(completed), 4) if completed else None,
         "seconds": round(sum(r.get("seconds", 0) for r in judged), 1),
         "cpu_seconds": round(sum(r.get("cpu_s", 0) for r in judged), 1),
         "time_limit_s": a.time, "threads": a.threads, "work": a.work, "refill": a.refill, "route_args": " ".join(EXTRA),
@@ -446,7 +503,8 @@ def main() -> int:
         "both_clean": both, "only_tracemaker_clean": only_tm, "only_freerouting_clean": only_fr,
         "boards_with_added_errors": sum(1 for r in judged if r["added_errors"]),
         "added_error_types": dict(added_types),
-        "judge_failures": len(rows) - n,
+        "judge_failures": len(rows) - n - len(unjudged),
+        "unjudged_boards": sorted(r["board"] for r in unjudged),
     }
     feasible = [r for r in judged if r.get("dead_pins") == 0]
     summary["feasible_boards"] = len(feasible)
@@ -468,6 +526,8 @@ def main() -> int:
              f"| Route CPU time, all boards | {summary['cpu_seconds']:,.0f} s | | |", "",
              f"Both clean: {both}; only TraceMaker: {only_tm}; only Freerouting: {only_fr}.",
              f"Boards with added DRC errors: {summary['boards_with_added_errors']} ({dict(added_types)})."]
+    if unjudged:
+        lines += [f"Unjudged boards (capped DRC types this KiCad cannot un-truncate; excluded from the DRC totals, kept in completion): {', '.join(summary['unjudged_boards'])}."]
     if summary["style"]:
         def style_row(label: str, t: dict | None) -> str:
             if not t:

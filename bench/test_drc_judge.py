@@ -362,6 +362,138 @@ class SplitRefinementTests(unittest.TestCase):
 
 
 
+class AllowlistAndControlTests(unittest.TestCase):
+    def test_refinement_targets_are_allowlist_only(self):
+        def capped(typ):
+            n = judge.CAPS.get(typ, judge.CAPS["default"])
+            return report(*[violation(typ, items=[item(x=i)]) for i in range(n)])
+        for typ in ("clearance", "hole_clearance", "hole_to_hole", "shorting_items",
+                    "solder_mask_bridge", "copper_edge_clearance", "courtyards_overlap",
+                    "pth_inside_courtyard", "npth_inside_courtyard", "annular_width",
+                    "drill_out_of_range", "malformed_courtyard", "tracks_crossing"):
+            with self.subTest(typ=typ):
+                self.assertEqual(judge.refinement_targets(capped(typ)), [typ])
+        for typ in ("isolated_copper", "starved_thermal", "length_mismatch",
+                    "via_dangling", "holes_co_located", "silk_over_copper"):
+            with self.subTest(typ=typ):
+                self.assertEqual(judge.refinement_targets(capped(typ)), [])
+
+    def test_unrefinable_capped_names_only_gate_evaluated_outsiders(self):
+        def capped(typ, severity="error"):
+            n = judge.CAPS.get(typ, judge.CAPS["default"])
+            return report(*[violation(typ, severity=severity, items=[item(x=i)]) for i in range(n)])
+        self.assertEqual(judge.unrefinable_capped(capped("starved_thermal")), ["starved_thermal"])
+        self.assertEqual(judge.unrefinable_capped(capped("isolated_copper")), ["isolated_copper"])
+        self.assertEqual(judge.unrefinable_capped(capped("length_mismatch")), ["length_mismatch"])
+        self.assertEqual(judge.unrefinable_capped(capped("clearance")), [])
+        self.assertEqual(judge.unrefinable_capped(capped("invalid_outline")), [])
+        self.assertEqual(judge.unrefinable_capped(capped("silk_over_copper", severity="warning")), [])
+        self.assertEqual(judge.unrefinable_capped(capped("lib_footprint_issues", severity="warning")), [])
+
+    def test_refine_report_refuses_an_unrefinable_report(self):
+        base = report(*[violation("clearance", items=[item(x=i)]) for i in range(500)],
+                      *[violation("starved_thermal", items=[item(x=i)]) for i in range(199)])
+        calls = []
+        def fake(path):
+            calls.append(path)
+            return report()
+        with tempfile.TemporaryDirectory() as td:
+            bp = Path(td) / "b.kicad_pcb"
+            bp.write_text("(kicad_pcb (version 20240108))")
+            self.assertIsNone(judge.refine_report(bp, base, fake, Path(td) / "w"))
+        self.assertEqual(calls, [])
+
+    PAIRS = (("s1", "s2"), ("s3", "s4"), ("s1", "s3"))
+
+    def test_forced_refinement_reproduces_the_full_board_set(self):
+        # Ground-truth control in miniature: the type is below its cap,
+        # so the full-board report is exact; forcing refinement must
+        # merge back exactly the same instance multiset.
+        pos = {"s1": 1, "s2": 2, "s3": 3, "s4": 4}
+        def pair_report(present):
+            out = []
+            for a, b in self.PAIRS:
+                if a in present and b in present:
+                    out.append(violation("clearance", items=[item(x=pos[a], uuid=a), item(x=pos[b], uuid=b)]))
+            return report(*out)
+        board = "(kicad_pcb (version 20240108) " + " ".join(
+            '(segment (start 0 0) (end 1 1) (width 0.2) (layer "F.Cu") (net 1) (uuid "' + u + '"))'
+            for u in ("s1", "s2", "s3", "s4")) + ")"
+        base = pair_report({"s1", "s2", "s3", "s4"})
+        def fake(path):
+            text = Path(path).read_text()
+            return pair_report({u for u in pos if ('"' + u + '"') in text})
+        with tempfile.TemporaryDirectory() as td:
+            bp = Path(td) / "b.kicad_pcb"
+            bp.write_text(board)
+            self.assertIs(judge.refine_report(bp, base, fake, Path(td) / "w0"), base)
+            refined = judge.refine_report(bp, base, fake, Path(td) / "w1", force_types={"clearance"})
+        self.assertIsNotNone(refined)
+        self.assertEqual(refined["refined_types"], ["clearance"])
+        self.assertEqual(judge.violations(refined), judge.violations(base))
+
+
+class SignatureNormalisationTests(unittest.TestCase):
+    NIL = "00000000-0000-0000-0000-000000000000"
+
+    def _rep(self, ref, x):
+        return {"uuid": self.NIL, "description": f"Footprint {ref}", "pos": {"x": x, "y": 9}}
+
+    def test_nil_uuid_party_is_dropped(self):
+        pad = item("Pad", x=1, uuid="pad-uuid")
+        with_rep = report(violation("annular_width", items=[pad, self._rep("V35_20", 105)]))
+        other_rep = report(violation("annular_width", items=[pad, self._rep("V33_20", 103)]))
+        bare = report(violation("annular_width", items=[pad]))
+        self.assertEqual(judge.violations(with_rep), judge.violations(other_rep))
+        self.assertEqual(judge.violations(with_rep), judge.violations(bare))
+
+    def test_guard_two_violations_sharing_the_dropped_item_stay_two(self):
+        rep_item = self._rep("V35_20", 105)
+        v1 = violation("clearance", items=[item(x=1), rep_item])
+        v2 = violation("clearance", items=[item(x=2), rep_item])
+        both = judge.violations(report(v1, v2))
+        self.assertEqual(len(both), 2)
+        self.assertEqual(sum(both.values()), 2)
+        result = judge.added_errors(report(v1), report(v2))
+        self.assertEqual(result["added_errors"], {"clearance": 1})
+
+    def test_real_uuid_party_is_kept(self):
+        pad = item("Pad", x=1, uuid="pad-uuid")
+        fp = {"uuid": "fp-real-uuid", "description": "Footprint U2", "pos": {"x": 9, "y": 9}}
+        with_fp = report(violation("annular_width", items=[pad, fp]))
+        bare = report(violation("annular_width", items=[pad]))
+        self.assertNotEqual(judge.violations(with_fp), judge.violations(bare))
+
+    def test_refined_courtyards_difference_by_presence(self):
+        def pair(a, b, x):
+            fa = {"uuid": f"fp-{a}", "description": f"Footprint {a}", "pos": {"x": x, "y": 0}}
+            fb = {"uuid": f"fp-{b}", "description": f"Footprint {b}", "pos": {"x": x + 1, "y": 0}}
+            return violation("courtyards_overlap", items=[fa, fb])
+        def refined_with(n, extra=None):
+            vs = [pair("U4", "C1", 0) for _ in range(n)]
+            if extra:
+                vs.append(extra)
+            r = report(*vs)
+            r["refined_types"] = ["courtyards_overlap"]
+            return r
+        drift = judge.added_errors(refined_with(4), refined_with(6), placement=True)
+        self.assertEqual(drift["added_errors"], {})
+        self.assertEqual(drift["error_gate"], "pass")
+        grown = judge.added_errors(refined_with(4), refined_with(4, extra=pair("U4", "C2", 10)), placement=True)
+        self.assertEqual(grown["added_errors"], {"courtyards_overlap": 1})
+        self.assertEqual(grown["error_gate"], "fail")
+
+    def test_unrefined_courtyards_keep_multiplicity(self):
+        def pair():
+            fa = {"uuid": "fp-U4", "description": "Footprint U4", "pos": {"x": 0, "y": 0}}
+            fb = {"uuid": "fp-C1", "description": "Footprint C1", "pos": {"x": 1, "y": 0}}
+            return violation("courtyards_overlap", items=[fa, fb])
+        before = report(*[pair() for _ in range(4)])
+        after = report(*[pair() for _ in range(6)])
+        result = judge.added_errors(before, after, placement=True)
+        self.assertEqual(result["added_errors"], {"courtyards_overlap": 2})
+
+
 class PadRefinementTests(unittest.TestCase):
     GIANT = ("(kicad_pcb (version 20240108) (general (thickness 1.6)) "
              "(footprint \"lib:giant\" (layer \"F.Cu\") (uuid \"fp-g\") "
