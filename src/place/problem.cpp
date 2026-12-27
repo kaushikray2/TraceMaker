@@ -113,6 +113,25 @@ void assemble_outline(Problem& p, const model::Board& b) {
     if (tol > 2'000) p.notes.push_back("board outline closed with " + std::to_string(nm_to_mm(tol)) + " mm gap tolerance");
     return;
   }
+  // Several boards in one file (case plates, a panel): the one with the connected parts, by the pads that have a net.
+  for (const Coord tol : {Coord{2'000}, Coord{50'000}, Coord{200'000}, Coord{500'000}}) {
+    auto loops = edge_loops(p.edges, tol);
+    std::size_t best = loops.size(), most = 0, counted = 0;
+    std::vector<std::size_t> inside(loops.size(), 0);
+    for (const auto& pd : b.pads) {
+      if (pd.net == 0 || !extents.intersects(Box{pd.pos.x, pd.pos.y, pd.pos.x, pd.pos.y})) continue;
+      ++counted;
+      for (std::size_t i = 0; i < loops.size(); ++i) inside[i] += geom::point_in_polygon(pd.pos, loops[i]) ? 1u : 0u;
+    }
+    for (std::size_t i = 0; i < loops.size(); ++i)
+      if (inside[i] > most || (inside[i] == most && best < loops.size() && loop_area(loops[i]) < loop_area(loops[best]))) best = i, most = inside[i];
+    if (best == loops.size() || most * 10 < counted * 8) continue;
+    p.outline = loops[best];
+    for (std::size_t i = 0; i < loops.size(); ++i)
+      if (i != best && geom::point_in_polygon(loops[i].front(), p.outline)) p.cutouts.push_back(loops[i]);
+    p.notes.push_back("several outlines in the file: parts are placed on the one that holds the connected parts");
+    return;
+  }
 }
 
 Coord rules_courtyard_clearance(const model::DesignRules& rules, const std::string& board_path, std::string& source) {

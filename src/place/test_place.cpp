@@ -1530,3 +1530,36 @@ TEST_CASE("constraints: resolved against a board, and nothing without them", "[p
   CHECK(refused(R"("rooms": [{"refs": ["L1"], "rect": [0, 0, 9, 9]}, {"refs": ["L1"], "rect": [0, 0, 8, 8]}])", "already in another room"));
   std::filesystem::remove_all(dir);
 }
+
+TEST_CASE("outline: of several boards in one file, the one with the connected parts", "[place][constraints]") {
+  // A large plate with parts that have no net, and beside it the board; the new parts still lie below both.
+  std::string text = "(kicad_pcb (version 20240108) (generator \"pcbnew\")\n"
+                     "  (layers (0 \"F.Cu\" signal) (31 \"B.Cu\" signal) (37 \"F.SilkS\" user) (44 \"Edge.Cuts\" user))\n"
+                     "  (net 0 \"\") (net 1 \"A\") (net 2 \"B\")\n";
+  auto rect = [&](int x0, int y0, int x1, int y1) {
+    text += "  (gr_rect (start " + std::to_string(x0) + " " + std::to_string(y0) + ") (end " + std::to_string(x1) + " " + std::to_string(y1) + ") (layer \"Edge.Cuts\") (stroke (width 0.1) (type solid)))\n";
+  };
+  auto fp = [&](const std::string& ref, int x, int y, const std::string& net, bool locked) {
+    text += "  (footprint \"R\"" + std::string(locked ? " (locked yes)" : "") + " (layer \"F.Cu\") (at " + std::to_string(x) + " " + std::to_string(y) + ")\n    (property \"Reference\" \"" + ref + "\" (at 0 0) (layer \"F.SilkS\"))\n";
+    for (const char* pad : {"\"1\" smd rect (at -1 0)", "\"2\" smd rect (at 1 0)"}) text += std::string("    (pad ") + pad + " (size 1 1) (layers \"F.Cu\")" + net + ")\n";
+    text += "  )\n";
+  };
+  rect(0, 0, 100, 80);
+  rect(120, 0, 160, 40);
+  rect(135, 15, 140, 20);  // a cutout of the board
+  for (int i = 0; i < 6; ++i) fp("X" + std::to_string(i), 10 + 14 * i, 40, "", true);
+  for (int i = 0; i < 3; ++i) fp("J" + std::to_string(i), 125 + 12 * i, 5, " (net 1 \"A\")", true);
+  for (int i = 0; i < 5; ++i) fp("R" + std::to_string(i), 60, 200, i % 2 ? " (net 1 \"A\")" : " (net 2 \"B\")", false);
+  text += ")\n";
+  const auto path = std::filesystem::temp_directory_path() / ("tmk_place_several_" + std::to_string(::getpid()) + ".kicad_pcb");
+  {
+    std::ofstream(path) << text;
+  }
+  const auto lb = io::read_board_file(path.string());
+  const Problem p = extract(lb.board, io::read_design_rules(path.string()), path.string());
+  std::filesystem::remove(path);
+  REQUIRE(!p.outline.empty());
+  CHECK(p.region.x0 == 120 * MM);
+  CHECK(p.region.x1 == 160 * MM);
+  CHECK(p.cutouts.size() == 1);
+}
