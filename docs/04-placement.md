@@ -572,7 +572,7 @@ which is right for a human placement and wrong for a pile:
 - a part with no legal position is tried by its pad outline instead of its courtyard (`pads_only`), then by copper
   and holes alone (`copper_only`: it may lie across other courtyards), and failing that is set down beside the
   board and reported. It is never left on top of the others.
-- Solder-mask openings drawn as graphics (logos) keep pads away: kitspace_postcard had LEDs under one.
+- Solder-mask openings drawn as graphics (logos) or as board text keep pads away: kitspace_postcard had LEDs under one.
 
 24 of the 40 human placements have courtyard conflicts by the placer's own rules; designers overlap courtyards.
 Three boards have a part that fits nowhere without breaking copper, hole or mask rules that the human placement

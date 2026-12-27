@@ -306,7 +306,7 @@ namespace {
 
 // Conservative rectangle around copper text: any justification, stroke-font advance <= 1 glyph height,
 // line pitch 1.62 heights, plus the stroke thickness.
-Shape text_box(const model::Text& t) {
+Shape text_box(const model::Text& t, bool centred = false) {
   std::size_t lines = 1, longest = 0, cur = 0;
   for (char ch : t.text) {
     if (ch == '\n') {
@@ -320,7 +320,9 @@ Shape text_box(const model::Text& t) {
   const Coord hgt = std::max<Coord>({t.height, t.width, 300'000});
   const Coord th = std::max<Coord>(t.thickness, 150'000);
   const Coord W = static_cast<Coord>(longest) * hgt + th, H = static_cast<Coord>(static_cast<double>(lines) * 1.62 * static_cast<double>(hgt)) + th;
-  std::vector<Point> pts = {{-W, -H}, {W, -H}, {W, H}, {-W, H}};
+  // Centred text reaches half its size to each side of its position; other text one full size to either.
+  const Coord X = centred && t.justify_h == 0 ? W / 2 : W, Y = centred && t.justify_v == 0 ? H / 2 : H;
+  std::vector<Point> pts = {{-X, -Y}, {X, -Y}, {X, Y}, {-X, Y}};
   for (auto& q : pts) q = t.pos + geom::rotate(q, t.angle);
   return Shape::polygon(std::move(pts), 0);
 }
@@ -515,6 +517,13 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
     CopperShape cs{*sh, model::layer_bit(side == 0 ? 0 : p.copper_layers - 1), 0, need};
     if (g.footprint >= 0) fp_copper[z(g.footprint)].push_back(std::move(cs));
     else p.fixed_copper.push_back(std::move(cs));
+  }
+  // Board text on a mask layer opens the mask as those graphics do.
+  for (const auto& t : b.texts) {
+    const int side = t.layer == "F.Mask" ? 0 : t.layer == "B.Mask" ? 1 : -1;
+    if (side < 0 || p.copper_layers < 1 || t.footprint >= 0 || t.hidden || t.text.empty()) continue;
+    const Coord need = std::max<Coord>(b.pad_to_mask_clearance, 0) + std::max({rules.minimums.solder_mask_min_width, Coord{0}}) + 1'000;
+    p.fixed_copper.push_back(CopperShape{text_box(t, true), model::layer_bit(side == 0 ? 0 : p.copper_layers - 1), 0, need});
   }
   for (const auto& v : fp_copper)
     for (const auto& cs : v) p.max_need = std::max(p.max_need, cs.need);

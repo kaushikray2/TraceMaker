@@ -1607,3 +1607,32 @@ TEST_CASE("legality: the inside test gives the same answer whatever was asked be
   CHECK(!shared.inside_ok(a, {21 * MM, 30 * MM}, 0));  // in the notch
   CHECK(!shared.inside_ok(a, {45 * MM, 14 * MM}, 0));  // in the cutout
 }
+
+TEST_CASE("board text on a mask layer keeps pads away, as mask graphics do", "[place][constraints]") {
+  const std::string text = R"((kicad_pcb (version 20240108) (generator "pcbnew")
+  (layers (0 "F.Cu" signal) (31 "B.Cu" signal) (37 "F.SilkS" user) (38 "B.Mask" user) (39 "F.Mask" user) (44 "Edge.Cuts" user))
+  (net 0 "") (net 1 "A")
+  (gr_rect (start 0 0) (end 40 30) (layer "Edge.Cuts") (stroke (width 0.1) (type solid)))
+  (gr_text "NAME" (at 20 15) (layer "F.Mask") (effects (font (size 2 2) (thickness 0.3))))
+  (gr_text "silk" (at 20 25) (layer "F.SilkS") (effects (font (size 2 2) (thickness 0.3))))
+  (footprint "R" (layer "F.Cu") (at 8 8) (property "Reference" "R1" (at 0 0) (layer "F.SilkS"))
+    (pad "1" smd rect (at -1 0) (size 1 1) (layers "F.Cu" "F.Mask") (net 1 "A"))
+    (pad "2" smd rect (at 1 0) (size 1 1) (layers "F.Cu" "F.Mask") (net 1 "A")))
+)
+)";
+  const auto path = std::filesystem::temp_directory_path() / ("tmk_place_masktext_" + std::to_string(::getpid()) + ".kicad_pcb");
+  {
+    std::ofstream(path) << text;
+  }
+  const auto lb = io::read_board_file(path.string());
+  const Problem p = extract(lb.board, io::read_design_rules(path.string()), path.string());
+  std::filesystem::remove(path);
+  REQUIRE(p.parts.size() == 1);
+  REQUIRE(p.fixed_copper.size() == 1);
+  const Legality L(p);
+  CHECK(L.legal(0, {8 * MM, 8 * MM}, 0));
+  CHECK(!L.legal(0, {20 * MM, 15 * MM}, 0));   // on the letters
+  CHECK(!L.legal(0, {23 * MM, 15 * MM}, 0));
+  CHECK(L.legal(0, {29 * MM, 15 * MM}, 0));    // beside them
+  CHECK(L.legal(0, {20 * MM, 25 * MM}, 0));    // silkscreen is no opening
+}
