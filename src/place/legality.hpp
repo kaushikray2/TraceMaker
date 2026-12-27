@@ -79,6 +79,10 @@ class Legality {
   std::vector<Shape> segs_;
   std::size_t edge_segs_ = 0;  // segs_[0, edge_segs_) are Edge.Cuts, the rest Margin
   std::vector<std::vector<int>> seg_cells_;
+  // Per cell of the same grid: does its every point lie on the board?  0 not asked yet, 1 yes, 2 no, 3 an outline edge may
+  // cross it (test the point itself).
+  mutable std::vector<std::uint8_t> in_cells_;
+  bool in_board(Point q) const;
   std::vector<std::vector<int>> fixed_cells_;  // Problem::fixed_copper in the same grid
   Coord reach_ = 0;                            // neighbour search inflation (largest clearance of any kind)
 };

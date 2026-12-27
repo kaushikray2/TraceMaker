@@ -1582,3 +1582,28 @@ TEST_CASE("constraints: a distance also keeps drilled pins of a part on the othe
   CHECK(!L.hard_conflict(chip, c, 0, pins, near, 0));  // a distance is not an overlap
   CHECK(!L.pair_conflict(chip, c, 0, flat, near, 0));  // nothing of it reaches the chip's side
 }
+
+TEST_CASE("legality: the inside test gives the same answer whatever was asked before", "[place][constraints]") {
+  Problem p = board(60 * MM, 40 * MM);
+  p.outline = {{0, 0}, {60 * MM, 0}, {60 * MM, 40 * MM}, {33 * MM, 40 * MM}, {21 * MM, 17 * MM}, {9 * MM, 40 * MM}, {0, 40 * MM}};  // a notch from below
+  p.cutouts = {{{40 * MM, 10 * MM}, {50 * MM, 10 * MM}, {45 * MM, 21 * MM}}};
+  p.edges.clear();
+  for (auto loop : {p.outline, p.cutouts[0]}) {
+    loop.push_back(loop[0]);
+    p.edges.push_back(Shape::polyline(loop, 0));
+  }
+  const int a = add_part(p, {5 * MM, 5 * MM}, MM / 2, MM / 2, {{0, 0}}, true, 0);
+  const Legality shared(p);  // remembers what it learnt about its cells
+  int in = 0, out = 0, differ = 0;
+  for (Coord y = -MM; y <= 41 * MM; y += 700'000)
+    for (Coord x = -MM; x <= 61 * MM; x += 700'000) {
+      const bool got = shared.inside_ok(a, {x, y}, 0);
+      if (got != Legality(p).inside_ok(a, {x, y}, 0) || got != shared.inside_ok(a, {x, y}, 0)) ++differ;
+      ++(got ? in : out);
+    }
+  CHECK(differ == 0);
+  CHECK(in > 1000);
+  CHECK(out > 500);
+  CHECK(!shared.inside_ok(a, {21 * MM, 30 * MM}, 0));  // in the notch
+  CHECK(!shared.inside_ok(a, {45 * MM, 14 * MM}, 0));  // in the cutout
+}

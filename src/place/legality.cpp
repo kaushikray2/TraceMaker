@@ -69,6 +69,17 @@ Legality::Legality(const Problem& p) : p_(p) {
     for (int y = y0; y <= y1; ++y)
       for (int x = x0; x <= x1; ++x) fixed_cells_[z(y * nx_ + x)].push_back(static_cast<int>(i));
   }
+  in_cells_.assign(z(nx_ * ny_), 0);
+  auto edges_of = [&](const std::vector<Point>& poly) {
+    for (std::size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++) {
+      int x0, y0, x1, y1;
+      cells_of(Shape::segment(poly[j], poly[i], 0).box, x0, y0, x1, y1);
+      for (int y = y0; y <= y1; ++y)
+        for (int x = x0; x <= x1; ++x) in_cells_[z(y * nx_ + x)] = 3;
+    }
+  };
+  edges_of(p.outline);
+  for (const auto& c : p.cutouts) edges_of(c);
   seg_cells_.assign(z(nx_ * ny_), {});
   for (std::size_t i = 0; i < segs_.size(); ++i) {
     int x0, y0, x1, y1;
@@ -85,6 +96,22 @@ void Legality::cells_of(const Box& b, int& cx0, int& cy0, int& cx1, int& cy1) co
   cx1 = cx(b.x1);
   cy0 = cy(b.y0);
   cy1 = cy(b.y1);
+}
+
+// A cell that no outline edge touches lies wholly on or wholly off the board: one test answers for all its points.
+bool Legality::in_board(Point q) const {
+  if (p_.outline.empty()) return true;
+  auto exact = [&] {
+    if (!geom::point_in_polygon(q, p_.outline)) return false;
+    for (const auto& c : p_.cutouts)
+      if (geom::point_in_polygon(q, c)) return false;
+    return true;
+  };
+  if (q.x < ox_ || q.y < oy_ || q.x >= ox_ + cell_ * nx_ || q.y >= oy_ + cell_ * ny_) return exact();
+  std::uint8_t& c = in_cells_[z(static_cast<int>((q.y - oy_) / cell_) * nx_ + static_cast<int>((q.x - ox_) / cell_))];
+  if (c == 3) return exact();
+  if (c == 0) c = exact() ? 1 : 2;
+  return c == 1;
 }
 
 bool Legality::inside_ok(int part, Point pos, int rot, bool lenient) const {
@@ -106,13 +133,6 @@ bool Legality::inside_ok(int part, Point pos, int rot, bool lenient) const {
         for (int si : seg_cells_[z(y * nx_ + x)])
           if ((margins || z(si) < edge_segs_) && closer(segs_[z(si)], Point{}, s, pos, c)) return true;
     return false;
-  };
-  auto in_board = [&](Point q) {
-    if (p_.outline.empty()) return true;
-    if (!geom::point_in_polygon(q, p_.outline)) return false;
-    for (const auto& c : p_.cutouts)
-      if (geom::point_in_polygon(q, c)) return false;
-    return true;
   };
   for (int s = 0; s < 2; ++s) {
     for (const Shape& cy : g.cy_in[z(s)]) {
