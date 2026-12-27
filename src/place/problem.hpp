@@ -3,8 +3,10 @@
 // Placement problem extracted from a board (design doc 04 §2): parts with courtyards, holes and pins per
 // rotation, weighted nets, the board outline, keepouts and spacing rules. Everything is in integer nm; a part's
 // geometry is stored as offsets from its footprint origin for each of the four 90° rotations.
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -17,6 +19,8 @@ namespace tmk::place {
 using geom::Box;
 using geom::Point;
 using geom::Shape;
+
+struct Constraints;  // place/constraints.hpp
 
 inline std::size_t z(int i) { return static_cast<std::size_t>(i); }
 
@@ -77,6 +81,9 @@ struct Part {
   double angle0 = 0;            // original absolute orientation (degrees); see kStates for state angles
   std::array<PartGeom, kStates> geom;  // per state (states 4–7 only filled for flippable parts)
   bool may_flip() const { return movable && flippable; }  // movability can be revoked after extraction
+  // A room from the placement constraints: the whole body stays inside this box.
+  bool has_room = false;
+  Box room;
   int side_in(int state) const { return side ^ (flipped(state) ? 1 : 0); }
   double angle_of(int state) const { return flipped(state) ? -angle0 + 90.0 * (state & 3) : angle0 + 90.0 * (state & 3); }
   std::vector<int> pins;        // indices into Problem::pins
@@ -126,6 +133,13 @@ struct Problem {
   bool clearance_is_default = true;          // not from a board rule or the command line
   Coord edge_clearance = 0;                  // pad copper to board edge
   Box region;                                // where parts may go (outline bbox)
+  // Placement constraints: courtyard distance each pair of parts asks for (parts x parts, 0 = nothing beyond `clearance`);
+  // empty without a distance constraint.
+  std::vector<Coord> pair_need;
+  Coord max_pair_need = 0;
+  Coord pair_clearance(int a, int b) const {
+    return pair_need.empty() ? clearance : std::max(clearance, pair_need[z(a) * parts.size() + z(b)]);
+  }
   std::vector<std::string> notes;            // extraction decisions worth reporting
 
   int movable_count() const;
@@ -196,6 +210,9 @@ struct ExtractOptions {
   // The input positions of movable parts mean nothing (a board straight from the schematic: parts piled or beside
   // the board). A part that overhangs the edge where the input has it is then not held there.
   bool scratch = false;
+  // Constraints from outside (`--constraints`): ties, distances, rooms and fixed parts. `soft_pct` scales the soft distances.
+  std::shared_ptr<const Constraints> constraints;
+  int soft_pct = 100;
 };
 
 // Builds the problem. `rules` and `board_path` give the courtyard clearance (custom rules or .kicad_pro).

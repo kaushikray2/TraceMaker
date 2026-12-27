@@ -61,7 +61,7 @@ Legality::Legality(const Problem& p) : p_(p) {
   edge_segs_ = segs_.size();
   for (const auto& e : p.margins)
     for (std::size_t k = 0; k + 1 < e.pts.size(); ++k) segs_.push_back(Shape::segment(e.pts[k], e.pts[k + 1], e.r));
-  reach_ = std::max({p.clearance, kThroughMargin, kThroughThrough, p.max_need});
+  reach_ = std::max({p.clearance, kThroughMargin, kThroughThrough, p.max_need, p.max_pair_need});
   fixed_cells_.assign(z(nx_ * ny_), {});
   for (std::size_t i = 0; i < p.fixed_copper.size(); ++i) {
     int x0, y0, x1, y1;
@@ -90,6 +90,11 @@ void Legality::cells_of(const Box& b, int& cx0, int& cy0, int& cx1, int& cy1) co
 bool Legality::inside_ok(int part, Point pos, int rot, bool lenient) const {
   const PartGeom& g = p_.parts[z(part)].geom[z(rot)];
   const Box eb = shift(lenient ? g.edge_box.inflated(-p_.edge_clearance) : g.edge_box, pos);
+  if (p_.parts[z(part)].has_room) {
+    const Box at = shift(g.body, pos);
+    const Box& m = p_.parts[z(part)].room;
+    if (at.x0 < m.x0 || at.y0 < m.y0 || at.x1 > m.x1 || at.y1 > m.y1) return false;
+  }
   const Box& rg = p_.region;
   if (eb.x0 < rg.x0 || eb.y0 < rg.y0 || eb.x1 > rg.x1 || eb.y1 > rg.y1) return false;
   // Margin pieces (after edge_segs_) count for pad copper only, as in KiCad's copper-to-edge check (D192).
@@ -159,7 +164,7 @@ bool Legality::pair_test(int a, Point pa, int ra, int b, Point pb, int rb, Test 
   const PartGeom& gb = p_.parts[z(b)].geom[z(rb)];
   const Coord reach = reach_;
   if (!shift(ga.body, pa).inflated(reach).intersects(shift(gb.body, pb))) return false;
-  const Coord c = test == Test::Courtyards ? 1 : std::max<Coord>(p_.clearance, 1);
+  const Coord c = test == Test::Courtyards ? 1 : std::max<Coord>(p_.pair_clearance(a, b), 1);
   // A copper-only part (ExtractOptions::copper_only) is tested by its holes and copper alone.
   const bool outlines = !p_.parts[z(a)].copper_only && !p_.parts[z(b)].copper_only;
   if (outlines && test != Test::Hard)
@@ -451,6 +456,7 @@ bool Raster::free(int part, Point pos, int rot) const {
 
 bool Raster::free_reference(int part, Point pos, int rot) const { return free_impl(part, pos, rot, false); }
 
+// Rooms and distance constraints are not in the raster: with them "free" is a filter, and the exact test decides as always.
 bool Raster::free_impl(int part, Point pos, int rot, bool sat) const {
   const PartGeom& g = p_.parts[z(part)].geom[z(rot)];
   const Coord infl = std::max(p_.clearance, kThroughMargin) + 1;
@@ -492,7 +498,7 @@ Violations check_all(const Problem& p, const Placement& pl) {
   Legality L(p);
   L.reset(pl);
   std::vector<int> nb;
-  const Coord reach = std::max({p.clearance, kThroughMargin, kThroughThrough, p.max_need});
+  const Coord reach = std::max({p.clearance, kThroughMargin, kThroughThrough, p.max_need, p.max_pair_need});
   for (std::size_t a = 0; a < p.parts.size(); ++a) {
     const int ia = static_cast<int>(a);
     if (!L.inside_ok(ia, pl.pos[a], pl.rot[a])) {

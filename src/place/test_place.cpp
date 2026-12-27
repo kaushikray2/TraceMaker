@@ -15,6 +15,7 @@
 #include "io/kicad/project_reader.hpp"
 #include "place/anneal.hpp"
 #include "place/closure.hpp"
+#include "place/constraints.hpp"
 #include "place/global.hpp"
 #include "place/legalize.hpp"
 #include "place/lower_bound.hpp"
@@ -1368,4 +1369,164 @@ TEST_CASE("placement advice: an advised seed or ECO move is kept only when it ro
   const auto clash = parse_place_advice(R"({"version": 1, "eco": [{"ref": ")" + ra + R"(", "at": [21, 15]}]})", p);
   eo.advised = &clash.eco;
   CHECK(eco_place(p, start, e0, eo, route).routes == 0);
+}
+
+TEST_CASE("constraints: strict parsing", "[place][constraints]") {
+  const auto c = parse_constraints(R"({"version": 1, "note": "n", "ties": [{"part": "C1", "pad": "1", "to": "U1", "to_pad": "4", "weight": 12}],
+    "distances": [{"a": ["R1"], "b": ["L1", "L2"], "mm": 4}, {"a": ["U1"], "b": "*", "except": ["C1"], "mm": 1.5, "soft": true}],
+    "rooms": [{"refs": ["U2"], "rect": [-1, 2, 30.5, 40]}], "fixed": ["J1"]})");
+  REQUIRE(c.ties.size() == 1);
+  CHECK(c.ties[0].weight == 12);
+  REQUIRE(c.distances.size() == 2);
+  CHECK((c.distances[0].need == 4 * MM && !c.distances[0].soft && !c.distances[0].all));
+  CHECK((c.distances[1].all && c.distances[1].soft && c.distances[1].except.size() == 1));
+  CHECK(c.rooms[0].rect.x0 == -MM);
+  CHECK(c.rooms[0].rect.x1 == 30'500'000);
+  CHECK(c.fixed == std::vector<std::string>{"J1"});
+  CHECK(c.has_soft());
+  auto refused = [](const std::string& text, const std::string& needle) {
+    try {
+      parse_constraints(text, "f.json");
+    } catch (const std::runtime_error& e) {
+      INFO(e.what());
+      CHECK(std::string(e.what()).find(needle) != std::string::npos);
+      return true;
+    }
+    return false;
+  };
+  CHECK(refused("{", "not valid JSON"));
+  CHECK(refused(R"({"version": 2})", "version"));
+  CHECK(refused(R"({"version": 1, "tie": []})", "unknown key \"tie\""));
+  CHECK(refused(R"({"version": 1, "ties": [{"part": "C1", "pad": "1", "to": "C1", "to_pad": "2"}]})", "ties[0]"));
+  CHECK(refused(R"({"version": 1, "ties": [{"part": "C1", "to": "U1", "to_pad": "2"}]})", "ties[0].pad"));
+  CHECK(refused(R"({"version": 1, "distances": [{"a": ["A"], "b": ["B"], "mm": -1}]})", "distances[0].mm"));
+  CHECK(refused(R"({"version": 1, "distances": [{"a": ["A"], "b": "all", "mm": 1}]})", "distances[0].b"));
+  CHECK(refused(R"({"version": 1, "distances": [{"a": [], "b": ["B"], "mm": 1}]})", "distances[0].a"));
+  CHECK(refused(R"({"version": 1, "rooms": [{"refs": ["A"], "rect": [5, 0, 5, 9]}]})", "is empty"));
+}
+
+TEST_CASE("constraints: distances and rooms hold through every stage of the placer", "[place][constraints]") {
+  for (std::uint64_t s = 1; s <= 3; ++s) {
+    Problem p = random_problem(30, s, 60 * MM);
+    const std::size_t n = p.parts.size();
+    std::vector<int> mv;
+    for (std::size_t i = 0; i < n; ++i)
+      if (p.parts[i].movable) mv.push_back(static_cast<int>(i));
+    REQUIRE(mv.size() > 12);
+    // 3 mm between two groups that the nets do not keep apart, and a room for a third
+    p.pair_need.assign(n * n, 0);
+    p.max_pair_need = 3 * MM;
+    auto far = [&](int a, int b) { p.pair_need[z(a) * n + z(b)] = p.pair_need[z(b) * n + z(a)] = 3 * MM; };
+    for (int i = 0; i < 4; ++i)
+      for (int k = 4; k < 8; ++k) far(mv[z(i)], mv[z(k)]);
+    const Box room{30 * MM, 30 * MM, 58 * MM, 58 * MM};
+    for (int i = 8; i < 12; ++i) {
+      p.parts[z(mv[z(i)])].has_room = true;
+      p.parts[z(mv[z(i)])].room = room;
+    }
+    PlaceOptions o;
+    o.mode = "full";
+    o.seed = s;
+    o.runs = 2;
+    o.threads = 2;
+    o.effort = 0.3;
+    o.lns_rate = 0.02;
+    Placement pl = Placement::initial(p);
+    const PlaceReport r = place::place(p, pl, o);
+    CHECK(r.legalise_failed == 0);
+    CHECK(r.legal);
+    auto gap2 = [&](int a, int b) {  // squared distance of the two courtyard boxes (rectangles, quarter turns: exact)
+      const Box u = p.parts[z(a)].geom[pl.rot[z(a)]].cy[z(p.parts[z(a)].side)][0].box, v = p.parts[z(b)].geom[pl.rot[z(b)]].cy[z(p.parts[z(b)].side)][0].box;
+      const Point d = pl.pos[z(b)] - pl.pos[z(a)];
+      const double dx = static_cast<double>(std::max<Coord>({v.x0 + d.x - u.x1, u.x0 - v.x1 - d.x, 0})), dy = static_cast<double>(std::max<Coord>({v.y0 + d.y - u.y1, u.y0 - v.y1 - d.y, 0}));
+      return dx * dx + dy * dy;
+    };
+    for (int i = 0; i < 4; ++i)
+      for (int k = 4; k < 8; ++k)
+        if (p.parts[z(mv[z(i)])].side == p.parts[z(mv[z(k)])].side) CHECK(gap2(mv[z(i)], mv[z(k)]) >= 9e12);
+    for (int i = 8; i < 12; ++i) {
+      const int a = mv[z(i)];
+      const Box& b = p.parts[z(a)].geom[pl.rot[z(a)]].body;
+      CHECK((b.x0 + pl.pos[z(a)].x >= room.x0 && b.y0 + pl.pos[z(a)].y >= room.y0 && b.x1 + pl.pos[z(a)].x <= room.x1 && b.y1 + pl.pos[z(a)].y <= room.y1));
+    }
+    // a placement that breaks a distance is counted as a conflict
+    Placement bad = pl;
+    const int a = mv[0], b = mv[4];
+    if (p.parts[z(a)].side == p.parts[z(b)].side) {
+      const Box& u = p.parts[z(a)].geom[bad.rot[z(a)]].body;
+      const Box& v = p.parts[z(b)].geom[bad.rot[z(b)]].body;
+      bad.pos[z(b)] = Point{bad.pos[z(a)].x + u.x1 - v.x0 + MM, bad.pos[z(a)].y};
+      Legality L(p);
+      CHECK(L.pair_conflict(a, bad.pos[z(a)], bad.rot[z(a)], b, bad.pos[z(b)], bad.rot[z(b)]));
+    }
+  }
+}
+
+TEST_CASE("constraints: resolved against a board, and nothing without them", "[place][constraints]") {
+  const auto dir = std::filesystem::temp_directory_path() / ("tm_constraints_" + std::to_string(::getpid()));
+  std::filesystem::create_directories(dir);
+  const std::string path = (dir / "b.kicad_pcb").string();
+  auto part = [](const std::string& ref, double x, const char* n1, const char* n2) {
+    return "(footprint \"L:P\" (layer \"F.Cu\") (at " + std::to_string(x) + " 20) (property \"Reference\" \"" + ref + "\" (at 0 0) (layer \"F.SilkS\"))"
+           "(fp_rect (start -1.5 -1) (end 1.5 1) (stroke (width 0.05) (type solid)) (fill no) (layer \"F.CrtYd\"))"
+           "(pad \"1\" smd rect (at -1 0) (size 0.8 0.8) (layers \"F.Cu\") (net " + n1 + "))(pad \"2\" smd rect (at 1 0) (size 0.8 0.8) (layers \"F.Cu\") (net " + n2 + ")))\n";
+  };
+  std::ofstream(path) << "(kicad_pcb (version 20241229) (generator \"t\") (general (thickness 1.6)) (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user) (31 \"F.CrtYd\" user))\n"
+                         "(net 0 \"\")(net 1 \"A\")(net 2 \"B\")\n(gr_rect (start 0 0) (end 60 40) (stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\"))\n"
+                      << part("U1", 10, "1 \"A\"", "2 \"B\"") << part("C1", 20, "1 \"A\"", "2 \"B\"") << part("R1", 30, "1 \"A\"", "2 \"B\"") << part("L1", 40, "1 \"A\"", "2 \"B\"")
+                      << part("X9", 50, "1 \"A\"", "2 \"B\"") << part("X9", 55, "1 \"A\"", "2 \"B\"") << ")\n";
+  const auto lb = io::read_board_file(path);
+  const auto rules = io::read_design_rules(path);
+  ExtractOptions eo;
+  eo.decap_affinity = false;
+  const Problem plain = extract(lb.board, rules, path, eo);
+  REQUIRE(plain.parts.size() == 6);
+  CHECK(plain.pair_need.empty());
+  auto with = [&](const std::string& text, int pct = 100) {
+    ExtractOptions e = eo;
+    e.constraints = std::make_shared<const Constraints>(parse_constraints(text));
+    e.soft_pct = pct;
+    return extract(lb.board, rules, path, e);
+  };
+  // an empty file changes nothing but the note
+  const Problem none = with(R"({"version": 1})");
+  CHECK((none.nets.size() == plain.nets.size() && none.pair_need.empty() && none.movable_count() == plain.movable_count()));
+  const std::string text = R"({"version": 1, "ties": [{"part": "C1", "pad": "2", "to": "U1", "to_pad": "1", "weight": 15}],
+    "distances": [{"a": ["R1"], "b": ["L1"], "mm": 4}, {"a": ["U1"], "b": "*", "except": ["C1"], "mm": 2, "soft": true}],
+    "rooms": [{"refs": ["L1"], "rect": [20, 5, 58, 38]}], "fixed": ["R1"]})";
+  const Problem p = with(text);
+  auto at = [&](const std::string& ref) {
+    for (std::size_t i = 0; i < p.parts.size(); ++i)
+      if (p.parts[i].ref == ref) return static_cast<int>(i);
+    return -1;
+  };
+  REQUIRE(p.nets.size() == plain.nets.size() + 1);
+  const PNet& t = p.nets.back();
+  CHECK((t.affinity && !t.signal && t.weight == 15 && t.pins.size() == 2));
+  CHECK(p.pins[z(t.pins[0])].part == at("C1"));
+  CHECK(p.pins[z(t.pins[1])].part == at("U1"));
+  CHECK(p.pair_clearance(at("R1"), at("L1")) == 4 * MM);
+  CHECK(p.pair_clearance(at("L1"), at("R1")) == 4 * MM);
+  CHECK(p.pair_clearance(at("U1"), at("C1")) == p.clearance);
+  CHECK(p.pair_clearance(at("U1"), at("L1")) == 2 * MM);
+  CHECK(with(text, 50).pair_clearance(at("U1"), at("L1")) == MM);
+  CHECK(with(text, 0).pair_clearance(at("U1"), at("L1")) == p.clearance);
+  CHECK(with(text, 0).pair_clearance(at("R1"), at("L1")) == 4 * MM);  // a hard distance stays
+  CHECK(!p.parts[z(at("R1"))].movable);
+  CHECK(p.parts[z(at("L1"))].has_room);
+  auto refused = [&](const std::string& body, const std::string& needle) {
+    try {
+      with("{\"version\": 1, " + body + "}");
+    } catch (const std::runtime_error& e) {
+      INFO(e.what());
+      CHECK(std::string(e.what()).find(needle) != std::string::npos);
+      return true;
+    }
+    return false;
+  };
+  CHECK(refused(R"("fixed": ["U77"])", "no footprint \"U77\""));
+  CHECK(refused(R"("fixed": ["X9"])", "more than one footprint"));
+  CHECK(refused(R"("ties": [{"part": "C1", "pad": "9", "to": "U1", "to_pad": "1"}])", "has no pad \"9\""));
+  CHECK(refused(R"("rooms": [{"refs": ["L1"], "rect": [0, 0, 9, 9]}, {"refs": ["L1"], "rect": [0, 0, 8, 8]}])", "already in another room"));
+  std::filesystem::remove_all(dir);
 }

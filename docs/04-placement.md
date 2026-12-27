@@ -729,3 +729,21 @@ judge. serial_gw becomes clean (IC1 1 mm); phone_amp goes from 5 to 4 open; mems
 lost to trial order (a newly legal move came first and the 1,800 s loop limit came before §11's completing move). No board gains a KiCad
 error when footprint errors are matched by footprint; phone_amp fails the position gate only because its moved C3 carries a malformed
 library courtyard. Gate not met, so the keep rule stays an option.
+
+## 13. Constraints from outside (`--constraints FILE`, T3.1/T3.2, 2026-12-27)
+
+The KiCad AI Router knows things about a board that the netlist does not say (the design intent) and works out others itself. It hands
+them over in one JSON file; `src/place/constraints.hpp` gives the format. Four kinds:
+
+| Kind | Effect | Where |
+|---|---|---|
+| `ties` | pad to pad pull with a weight (a signal net weighs 10) | objective only, the pseudo-net of D25 |
+| `distances` | courtyards at least `mm` apart, between two lists or from a list to all others (`"b": "*"`, `except`) | legality (`Problem::pair_clearance`), so every mode and move respects it |
+| `rooms` | the whole body stays inside a rectangle | legality (`inside_ok`) |
+| `fixed` | the part does not move | movability |
+
+A distance with `"soft": true` gives way on a full board: full mode retries with half of all soft distances, then with none, and says so
+in the notes. `routable` and `eco` judge their candidates without the soft distances. Unknown keys, references and pads are errors.
+
+The file adds to the placer's own decoupling ties and component rules; a caller that brings its own ties switches those off
+(`--no-decap-affinity --component-rules off`). Without the file nothing changes: the output is byte-identical.

@@ -8,6 +8,8 @@
 #include <cmath>
 #include <fstream>
 #include <functional>
+#include <map>
+#include <stdexcept>
 
 #include <nlohmann/json.hpp>
 
@@ -15,6 +17,7 @@
 #include "crules/topology.hpp"
 #include "drc/copper.hpp"
 #include "io/kicad/project_reader.hpp"
+#include "place/constraints.hpp"
 #include "place/legality.hpp"
 
 namespace tmk::place {
@@ -301,6 +304,83 @@ Shape text_box(const model::Text& t) {
   std::vector<Point> pts = {{-W, -H}, {W, -H}, {W, H}, {-W, H}};
   for (auto& q : pts) q = t.pos + geom::rotate(q, t.angle);
   return Shape::polygon(std::move(pts), 0);
+}
+
+}  // namespace
+
+namespace {
+
+// Resolves the constraint file against the board. Names that do not resolve are errors: a constraint that is silently dropped
+// looks like one that was met.
+template <class AddTie>
+void apply_constraints(Problem& p, const model::Board& b, const std::vector<int>& part_of_fp, const Constraints& c, int soft_pct, AddTie&& add_tie) {
+  auto fail = [&](const std::string& where, const std::string& what) { throw std::runtime_error(c.source + ": " + where + ": " + what); };
+  std::map<std::string, int> fp_of;  // -1: more than one footprint has this reference
+  for (std::size_t i = 0; i < b.footprints.size(); ++i) {
+    const auto [it, fresh] = fp_of.emplace(b.footprints[i].reference, static_cast<int>(i));
+    if (!fresh) it->second = -1;
+  }
+  auto footprint = [&](const std::string& ref, const std::string& where) {
+    const auto it = fp_of.find(ref);
+    if (it == fp_of.end()) fail(where, "no footprint \"" + ref + "\" on the board");
+    if (it->second < 0) fail(where, "the reference \"" + ref + "\" names more than one footprint");
+    return it->second;
+  };
+  // A part of the board that is no part of the problem (no pads, no courtyard) is not placed: -1.
+  auto parts = [&](const std::vector<std::string>& refs, const std::string& where) {
+    std::vector<int> out;
+    for (const auto& r : refs)
+      if (const int k = part_of_fp[z(footprint(r, where))]; k >= 0) out.push_back(k);
+    return out;
+  };
+  // The pad of a name; of several (a tab with two pads, a thermal pad in pieces) the first.
+  auto pad = [&](const std::string& ref, const std::string& num, const std::string& where) {
+    for (const int pi : b.footprints[z(footprint(ref, where))].pads)
+      if (b.pads[z(pi)].number == num) return pi;
+    fail(where, "part " + ref + " has no pad \"" + num + "\"");
+    return -1;
+  };
+  for (const auto& r : c.fixed) footprint(r, "fixed");
+  int ties = 0;
+  for (const auto& t : c.ties) {
+    const int a = pad(t.part, t.pad, t.where), q = pad(t.to, t.to_pad, t.where);
+    if (part_of_fp[z(b.pads[z(a)].footprint)] < 0 || part_of_fp[z(b.pads[z(q)].footprint)] < 0) continue;
+    add_tie(a, q, t.weight, "~tie " + t.part + "-" + t.to);
+    ++ties;
+  }
+  const std::size_t n = p.parts.size();
+  int pairs = 0;
+  for (const auto& d : c.distances) {
+    const Coord need = d.soft ? d.need * soft_pct / 100 : d.need;
+    const auto a = parts(d.a, d.where + ".a");
+    auto to = parts(d.b, d.where + ".b");
+    const auto skip = parts(d.except, d.where + ".except");
+    if (need <= p.clearance) continue;
+    if (d.all)
+      for (std::size_t i = 0; i < n; ++i) to.push_back(static_cast<int>(i));
+    if (p.pair_need.empty()) p.pair_need.assign(n * n, 0);
+    for (const int i : a)
+      for (const int k : to) {
+        // "all others" leaves out the group itself; two named lists may share a part, which keeps no distance from itself
+        if (i == k || (d.all && (std::find(a.begin(), a.end(), k) != a.end() || std::find(skip.begin(), skip.end(), k) != skip.end()))) continue;
+        for (Coord* v : {&p.pair_need[z(i) * n + z(k)], &p.pair_need[z(k) * n + z(i)]}) *v = std::max(*v, need);
+        ++pairs;
+      }
+    p.max_pair_need = std::max(p.max_pair_need, need);
+  }
+  int roomed = 0;
+  for (const auto& m : c.rooms)
+    for (const int i : parts(m.refs, m.where + ".refs")) {
+      Part& pt = p.parts[z(i)];
+      if (!pt.movable) continue;  // a fixed part stays where it is
+      if (pt.has_room) fail(m.where, pt.ref + " is already in another room");
+      pt.has_room = true;
+      pt.room = m.rect;
+      ++roomed;
+    }
+  p.notes.push_back("constraints: " + std::to_string(ties) + " tie(s), " + std::to_string(pairs) + " pair distance(s)" +
+                    (c.has_soft() && soft_pct != 100 ? " (soft ones at " + std::to_string(soft_pct) + " %)" : std::string()) + ", " + std::to_string(roomed) + " part(s) in rooms, " +
+                    std::to_string(c.fixed.size()) + " fixed");
 }
 
 }  // namespace
@@ -628,6 +708,8 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
 
     // Movability.
     if (fp.locked) pt.fixed_reason = "locked";
+    else if (opt.constraints && std::find(opt.constraints->fixed.begin(), opt.constraints->fixed.end(), fp.reference) != opt.constraints->fixed.end())
+      pt.fixed_reason = "fixed by the constraints";
     else if (fp.board_only) pt.fixed_reason = "board only";
     else if (fp.pads.empty()) pt.fixed_reason = "no pads";
     else if (fp.reference.starts_with("REF**")) pt.fixed_reason = "unannotated (REF**)";
@@ -799,6 +881,7 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
     p.notes.push_back("component rules: " + std::to_string(added) + " proximity pseudo-net(s)" +
                       (skipped ? ", " + std::to_string(skipped) + " skipped (part already tied as a decoupling capacitor)" : std::string()));
   }
+  if (opt.constraints) apply_constraints(p, b, part_of_fp, *opt.constraints, opt.soft_pct, add_affinity);
   // Parts that already overhang the board edge (pads outside, or the courtyard well past it) or sit in a
   // keepout are placed that way on purpose (connectors, sensors, battery holders): keep them where they are.
   // Pads merely closer to the edge than the copper-to-edge clearance do not count (common in old boards).

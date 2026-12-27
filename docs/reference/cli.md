@@ -1348,6 +1348,10 @@ OPTIONS:
           --rules-override TEXT:FILE
                               User override file for --component-rules (JSON, doc 15 §6.3):
                               disable rules, assert/deny categories, set parameters
+          --constraints TEXT:FILE
+                              Placement constraints file (JSON: ties, distances, rooms, fixed
+                              parts; doc 04 §13), usually with --no-decap-affinity and
+                              --component-rules off
           --json TEXT         Write the placement report as JSON
   -v,     --verbose           Log the spreading iterations
           --route-check INT   Route the input and the new placement with this work budget (A*
