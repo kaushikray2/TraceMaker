@@ -7,7 +7,7 @@
 //     "version": 1,
 //     "note": "free text, never acted on",
 //     "ties":      [{"part": "C5", "pad": "1", "to": "U1", "to_pad": "14", "weight": 12}],   // pull this pad to that pad
-//     "distances": [{"a": ["R1", "R2"], "b": ["L1"], "mm": 4, "soft": true},                 // courtyards at least this far apart
+//     "distances": [{"a": ["R1", "R2"], "b": ["L1"], "mm": 4, "soft": true},                 // courtyards at least this far apart, and drilled pins from courtyards
 //                   {"a": ["U1"], "b": "*", "except": ["C5"], "mm": 1.5, "soft": true}],     // room round a part, for all but these
 //     "rooms":     [{"refs": ["U7", "C9"], "rect": [10, 10, 40, 30]}],                       // these parts stay inside (mm, board axes)
 //     "fixed":     ["J1"]                                                                    // these parts do not move

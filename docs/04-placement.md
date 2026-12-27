@@ -738,7 +738,7 @@ them over in one JSON file; `src/place/constraints.hpp` gives the format. Four k
 | Kind | Effect | Where |
 |---|---|---|
 | `ties` | pad to pad pull with a weight (a signal net weighs 10) | objective only, the pseudo-net of D25 |
-| `distances` | courtyards at least `mm` apart, between two lists or from a list to all others (`"b": "*"`, `except`) | legality (`Problem::pair_clearance`), so every mode and move respects it |
+| `distances` | courtyards at least `mm` apart (the drilled pins of a part on the other side too), between two lists or from a list to all others (`"b": "*"`, `except`) | legality (`Problem::pair_clearance`), so every mode and move respects it |
 | `rooms` | the whole body stays inside a rectangle | legality (`inside_ok`) |
 | `fixed` | the part does not move | movability |
 

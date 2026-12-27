@@ -1563,3 +1563,22 @@ TEST_CASE("outline: of several boards in one file, the one with the connected pa
   CHECK(p.region.x1 == 160 * MM);
   CHECK(p.cutouts.size() == 1);
 }
+
+TEST_CASE("constraints: a distance also keeps drilled pins of a part on the other side away", "[place][constraints]") {
+  Problem p = board(40 * MM, 40 * MM);
+  const int chip = add_part(p, {20 * MM, 20 * MM}, 3 * MM, 3 * MM, {{0, 0}}, true, 1);
+  const int pins = add_part(p, {26 * MM, 20 * MM}, 1 * MM, 1 * MM, {}, true, 0), flat = add_part(p, {26 * MM, 20 * MM}, 1 * MM, 1 * MM, {}, true, 0);
+  for (int r = 0; r < 4; ++r) p.parts[z(pins)].geom[z(r)].through.push_back(Shape::point({0, 0}, 500'000));
+  const Point c{20 * MM, 20 * MM}, near{24 * MM, 20 * MM}, away{27 * MM, 20 * MM};
+  CHECK(!Legality(p).pair_conflict(chip, c, 0, pins, near, 0));
+  const std::size_t n = p.parts.size();
+  p.pair_need.assign(n * n, 0);
+  p.max_pair_need = 2 * MM;
+  for (int k : {pins, flat}) p.pair_need[z(chip) * n + z(k)] = p.pair_need[z(k) * n + z(chip)] = 2 * MM;
+  const Legality L(p);
+  CHECK(L.pair_conflict(chip, c, 0, pins, near, 0));
+  CHECK(L.pair_conflict(pins, near, 0, chip, c, 0));
+  CHECK(!L.pair_conflict(chip, c, 0, pins, away, 0));
+  CHECK(!L.hard_conflict(chip, c, 0, pins, near, 0));  // a distance is not an overlap
+  CHECK(!L.pair_conflict(chip, c, 0, flat, near, 0));  // nothing of it reaches the chip's side
+}

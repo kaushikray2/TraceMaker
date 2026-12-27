@@ -173,11 +173,14 @@ bool Legality::pair_test(int a, Point pa, int ra, int b, Point pb, int rb, Test 
         for (const Shape& v : gb.cy[z(s)])
           if (closer(u, pa, v, pb, c)) return true;
   if (test == Test::Courtyards) return false;
+  // A distance from the constraints holds across the board too: drilled pins stand in the way on both sides.
+  const Coord far = test == Test::All && !p_.pair_need.empty() ? p_.pair_need[z(a) * p_.parts.size() + z(b)] : 0;
+  const Coord margin = std::max(kThroughMargin, far);
   for (const auto& t : ga.through) {
     if (outlines)
       for (int s = 0; s < 2; ++s)
         for (const Shape& v : gb.cy[z(s)])
-          if (closer(t, pa, v, pb, kThroughMargin)) return true;
+          if (closer(t, pa, v, pb, margin)) return true;
     for (const auto& u : gb.through)
       if (closer(t, pa, u, pb, kThroughThrough)) return true;
   }
@@ -185,7 +188,7 @@ bool Legality::pair_test(int a, Point pa, int ra, int b, Point pb, int rb, Test 
     for (const auto& t : gb.through)
       for (int s = 0; s < 2; ++s)
         for (const Shape& v : ga.cy[z(s)])
-          if (closer(t, pb, v, pa, kThroughMargin)) return true;
+          if (closer(t, pb, v, pa, margin)) return true;
   // Copper of different parts (pads outside courtyards, large net-class clearances).
   if (!ga.copper.empty() && !gb.copper.empty() && shift(ga.copper_box, pa).inflated(p_.max_need).intersects(shift(gb.copper_box, pb)))
     for (const auto& u : ga.copper) {
