@@ -191,6 +191,7 @@ PlaceReport place(const Problem& p, Placement& pl, const PlaceOptions& o) {
     r.notes.push_back("packing all parts together: " + std::to_string(k.failed.size()) + " left out (one after another: " + std::to_string(ls.failed) + ")");
     if (static_cast<int>(k.failed.size()) < ls.failed) {
       pl = k.pl;
+      r.packed = true;
       ls.placed += ls.failed - static_cast<int>(k.failed.size());
       ls.failed = static_cast<int>(k.failed.size());
       ls.failed_parts = k.failed;
@@ -287,6 +288,7 @@ nlohmann::json report_json(const Problem& p, const PlaceReport& r) {
                  {"spread_iterations", r.spread_iterations},   {"rotation_changes", r.rotation_changes}};
   j["legalise"] = {{"placed", r.legalise_placed}, {"failed", r.legalise_failed}, {"mean_disp_mm", r.legalise_mean_disp_mm},
                    {"max_disp_mm", r.legalise_max_disp_mm}, {"weighted_hpwl_mm", mm(r.legal_start_whpwl) / kSignalWeight}};
+  if (r.packed) j["legalise"]["packed"] = true;
   if (r.arrange_index > 0)
     j["arrange"] = {{"index", r.arrange_index}, {"count", r.arrange_count}, {"parts", r.arrange_parts},
                     {"hpwl_mm", mm(r.arrange_hpwl)}, {"crossings", r.arrange_crossings}};

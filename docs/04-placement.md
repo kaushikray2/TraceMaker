@@ -779,7 +779,7 @@ board. `src/place/pack.hpp` runs before any of that, when the legaliser still fa
   them near by; where no place is better, the conflicts it is in weigh more from then on (min-conflicts with breakout weights).
 - 16 searches of 30,000 moves; the first by number that leaves no conflict is taken, so the thread count does not change the result. If none
   succeeds, the one with the fewest parts to leave out is taken, and the fallbacks above go on from there.
-- Annealing then starts from the packed board.
+- Annealing then starts from the packed board. `legalise.packed` is true in the JSON report: the board is so full that it hardly leaves room for tracks.
 
 Three boards that gave way before, seed 1, constraints of the AI Router flow, faults as counted by KiCad 10.0.9:
 
