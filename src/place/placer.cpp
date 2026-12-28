@@ -11,6 +11,7 @@
 #include "place/arrange.hpp"
 #include "place/global.hpp"
 #include "place/legalize.hpp"
+#include "place/pack.hpp"
 #include "place/lower_bound.hpp"
 #include "place/wirelength.hpp"
 
@@ -181,6 +182,22 @@ PlaceReport place(const Problem& p, Placement& pl, const PlaceOptions& o) {
       ls = lr;
       pl = retry;
     }
+  }
+  if (full && o.pack && ls.failed > 0) {
+    PackOptions po;
+    po.seed = o.seed;
+    po.threads = o.threads > 0 ? o.threads : static_cast<int>(std::min(16u, std::max(1u, std::thread::hardware_concurrency())));
+    const PackResult k = pack(p, before_legal, po);
+    r.notes.push_back("packing all parts together: " + std::to_string(k.failed.size()) + " left out (one after another: " + std::to_string(ls.failed) + ")");
+    if (static_cast<int>(k.failed.size()) < ls.failed) {
+      pl = k.pl;
+      ls.placed += ls.failed - static_cast<int>(k.failed.size());
+      ls.failed = static_cast<int>(k.failed.size());
+      ls.failed_parts = k.failed;
+      ls.failures.clear();
+      for (int i : k.failed) ls.failures.push_back(p.parts[z(i)].ref);
+    }
+    for (int i : k.nowhere) r.notes.push_back(p.parts[z(i)].ref + " has no legal position even with all other movable parts away");
   }
   r.legalise_failed = ls.failed;
   r.legalise_failures = ls.failures;

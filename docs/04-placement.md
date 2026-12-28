@@ -767,3 +767,29 @@ board, at most eight; where fewer than two are that big, the four largest of at 
 The rank does not say which arrangement routes best (rank correlation of crossings with open connections 0.68, of wirelength 0.33, over 40
 placements of one board): a caller should place several and route them. The search takes 1 to 3 s on the five boards it was tried on.
 Without the option the output is byte-identical.
+
+## 15. Packing on full boards (2026-12-28)
+
+The legaliser (§3 D) puts the parts down one after another and evicts a little. On a full board the last ones find no place although all of
+them would fit together, and full mode then gave way: parts lost their courtyard, then lay across others, then were set down beside the
+board. `src/place/pack.hpp` runs before any of that, when the legaliser still fails at KiCad's own courtyard clearance (0) and without the soft distances:
+
+- Every place of every part on a lattice (0.1 mm or board area / 20,000 points) that is legal among the fixed parts is listed once. A part without any is named in the notes.
+- All movable parts are on the board from the start and may overlap. A part in conflict moves to the best of 32 places drawn at random, half of
+  them near by; where no place is better, the conflicts it is in weigh more from then on (min-conflicts with breakout weights).
+- 16 searches of 30,000 moves; the first by number that leaves no conflict is taken, so the thread count does not change the result. If none
+  succeeds, the one with the fewest parts to leave out is taken, and the fallbacks above go on from there.
+- Annealing then starts from the packed board.
+
+Three boards that gave way before, seed 1, constraints of the AI Router flow, faults as counted by KiCad 10.0.9:
+
+| Board | movable | without courtyard / by copper only / beside the board, before | placement faults before | with packing |
+|---|---|---|---|---|
+| jamesturton bose-qc35 | 28 | 13 / 8 / 3 | 10 | 0, all parts placed |
+| dbeinder han-mosquito | 33 | 8 / 4 / 2 | 28 | 0, all parts placed |
+| mathias swept-crkbd | 73 | 8 / 10 / 3 | 27 | 0, all parts placed |
+
+Legalisation with packing took 3, 12 and 27 s on four threads. A board whose parts the legaliser places is byte-identical to before (five boards compared).
+
+A part without a courtyard, or whose courtyard is ignored, is as large as the box over its pads + 0.25 mm. For a part turned by an odd angle this box
+is now drawn in the part's own frame; along the board's axes a 0402 at 35 degrees took twice its room. Parts at multiples of 90 degrees are unchanged.

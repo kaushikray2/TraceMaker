@@ -40,6 +40,8 @@ struct PlaceOptions {
   double flip_rate = 0.1;
   // Full mode: place everything else round the K-th best arrangement of the big parts (arrange.hpp, doc 04 §14); 0 = off.
   int arrange = 0;
+  // Full mode: when the legaliser finds no place for some parts, pack all of them together (pack.hpp, doc 04 §15).
+  bool pack = false;
   // Recording (video): receives intermediate placements with a stage name. Never affects the result.
   // `t` is when the state existed (trace_now()); annealing snapshots are delivered after the run.
   std::function<void(const std::string& stage, const Placement& pl, double t)> trace;

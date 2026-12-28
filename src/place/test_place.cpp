@@ -4,6 +4,7 @@
 
 #include <unistd.h>
 
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <set>
@@ -20,6 +21,7 @@
 #include "place/global.hpp"
 #include "place/legalize.hpp"
 #include "place/lower_bound.hpp"
+#include "place/pack.hpp"
 #include "place/place_advice.hpp"
 #include "place/placer.hpp"
 #include "place/routable.hpp"
@@ -1743,4 +1745,82 @@ TEST_CASE("arrangements: big parts stay off a cut-out and inside a board that is
   Legality L(p);
   for (const auto& x : all)
     for (std::size_t k = 0; k < x.parts.size(); ++k) CHECK(L.inside_ok(x.parts[k], x.pos[k], x.rot[k]));
+}
+
+TEST_CASE("packing: parts that fit only all together", "[place][pack]") {
+  Problem p = board(20 * MM, 20 * MM);
+  p.fixed_copper.clear();
+  p.clearance = 0;
+  const std::vector<Point> none;
+  // A fixed bar across the board and, above and below it, parts that need 84 % of what is left.
+  add_part(p, {10 * MM, 10 * MM}, 10 * MM, 1 * MM, none, false);
+  for (int k = 0; k < 4; ++k) add_part(p, {40 * MM, 0}, 4 * MM, 3 * MM + 900'000, none, true);
+  for (int k = 0; k < 4; ++k) add_part(p, {40 * MM, 0}, 1 * MM + 700'000, 2 * MM, none, true);
+  Placement from = Placement::initial(p);
+  for (std::size_t i = 1; i < p.parts.size(); ++i) from.pos[i] = {10 * MM, 10 * MM};
+  PackOptions o;
+  const PackResult one = pack(p, from, o);
+  CHECK(one.failed.empty());
+  CHECK(one.nowhere.empty());
+  const Violations v = check_all(p, one.pl);
+  CHECK(v.overlaps == 0);
+  CHECK(v.outside == 0);
+  CHECK(one.pl.pos[0] == p.parts[0].pos0);
+  o.threads = 4;  // the thread count changes nothing
+  const PackResult four = pack(p, from, o);
+  CHECK(four.pl.pos == one.pl.pos);
+  CHECK(four.pl.rot == one.pl.rot);
+}
+
+TEST_CASE("packing: what cannot fit is left out and named, the rest is legal", "[place][pack]") {
+  Problem p = board(20 * MM, 20 * MM);
+  p.clearance = 0;
+  const std::vector<Point> none;
+  const int wide = add_part(p, {40 * MM, 0}, 11 * MM, 11 * MM, none, true);  // larger than the board
+  for (int k = 0; k < 5; ++k) add_part(p, {40 * MM, 0}, 4 * MM + 500'000, 4 * MM + 500'000, none, true);  // four fit, not five
+  Placement from = Placement::initial(p);
+  for (auto& q : from.pos) q = {10 * MM, 10 * MM};
+  PackOptions o;
+  o.starts = 4;
+  o.moves = 3000;
+  const PackResult r = pack(p, from, o);
+  CHECK(r.nowhere == std::vector<int>{wide});
+  REQUIRE(r.failed.size() == 2);
+  CHECK(r.failed[0] == wide);
+  Legality L(p);
+  for (std::size_t i = 0; i < p.parts.size(); ++i) {
+    if (std::find(r.failed.begin(), r.failed.end(), static_cast<int>(i)) != r.failed.end()) {
+      CHECK(r.pl.pos[i] == p.parts[i].pos0);
+      continue;
+    }
+    CHECK(L.legal(static_cast<int>(i), r.pl.pos[i], r.pl.rot[i]));
+    L.insert(static_cast<int>(i), r.pl.pos[i], r.pl.rot[i]);
+  }
+}
+
+TEST_CASE("a part without a courtyard, turned by an odd angle, takes the room of its pads and no more", "[place]") {
+  const std::string text = "(kicad_pcb (version 20240108) (generator \"pcbnew\")\n"
+                           "  (layers (0 \"F.Cu\" signal) (31 \"B.Cu\" signal) (44 \"Edge.Cuts\" user))\n  (net 0 \"\")\n"
+                           "  (footprint \"R\" (layer \"F.Cu\") (at 10 10 35)\n    (property \"Reference\" \"R1\" (at 0 0) (layer \"F.Cu\"))\n"
+                           "    (pad \"1\" smd rect (at -1 0 35) (size 1 1) (layers \"F.Cu\"))\n    (pad \"2\" smd rect (at 1 0 35) (size 1 1) (layers \"F.Cu\"))\n  )\n"
+                           "  (gr_rect (start 0 0) (end 20 20) (layer \"Edge.Cuts\") (stroke (width 0.1) (type solid)))\n)\n";
+  const auto dir = std::filesystem::temp_directory_path() / ("tmk_place_odd_" + std::to_string(::getpid()));
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  const std::string path = (dir / "b.kicad_pcb").string();
+  {
+    std::ofstream(path) << text;
+  }
+  const auto lb = io::read_board_file(path);
+  const Problem p = extract(lb.board, io::read_design_rules(path), path);
+  std::filesystem::remove_all(dir);
+  REQUIRE(p.parts.size() == 1);
+  REQUIRE(p.parts[0].geom[0].cy[0].size() == 1);
+  const auto& q = p.parts[0].geom[0].cy[0][0].pts;
+  REQUIRE(q.size() == 4);
+  auto side = [&](std::size_t a, std::size_t b) { return std::hypot(static_cast<double>(q[a].x - q[b].x), static_cast<double>(q[a].y - q[b].y)) / 1e6; };
+  CHECK(std::abs(side(0, 1) - 3.5) < 0.001);  // pads 3 x 1 mm and 0.25 mm around them
+  CHECK(std::abs(side(1, 2) - 1.5) < 0.001);
+  for (const auto& pad : p.parts[0].geom[0].pads)  // it lies along the part: every pad is inside it
+    for (const auto& c : pad.pts) CHECK(geom::point_in_polygon(c, q));
 }

@@ -129,8 +129,9 @@ Placed place_with_fallbacks(const io::LoadedBoard& lb, const model::DesignRules&
 }
 
 Placed place_with_fallbacks_one(const io::LoadedBoard& lb, const model::DesignRules& rules, const std::string& in, place::ExtractOptions eo,
-                                const place::PlaceOptions& o, bool no_fallback) {
+                                const place::PlaceOptions& given, bool no_fallback) {
   Placed x;
+  place::PlaceOptions o = given;
   // Refine keeps the human's spacing rule (KiCad's default courtyard clearance is 0); full mode aims for
   // 0.25 mm and falls back to 0 when the board is too dense for it.
   if (o.mode == "refine") eo.default_clearance = 0;
@@ -152,6 +153,13 @@ Placed place_with_fallbacks_one(const io::LoadedBoard& lb, const model::DesignRu
                         " parts unplaced: retried with KiCad's default courtyard clearance (0)");
     eo.default_clearance = 0;
     x.p = place::extract(lb.board, rules, in, eo);
+    x.pl = place::Placement::initial(x.p);
+    x.r = place::place(x.p, x.pl, o);
+  }
+  // One after another they do not fit: all together, before any part gives up its courtyard (doc 04 §15).
+  if (o.mode == "full" && !no_fallback && x.r.legalise_failed > 0) {
+    fallbacks.push_back(std::to_string(x.r.legalise_failed) + " part(s) found no position one after another: packed all parts together");
+    o.pack = true;
     x.pl = place::Placement::initial(x.p);
     x.r = place::place(x.p, x.pl, o);
   }

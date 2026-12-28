@@ -619,18 +619,28 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
     std::vector<Shape> pads, through;
     std::vector<Box> pad_boxes;
     Box pad_box;
+    // The boxes of a part turned by an odd angle are taken in its own frame: along the board they would be up to twice
+    // its size (a 0402 at 35 degrees), and a full board then has no room for parts that do fit.
+    const bool odd = std::fmod(fp.angle, 90.0) != 0.0;
+    auto own = [&](const Shape& sh) {
+      if (!odd) return sh.box;
+      Shape t = translated(sh, Point{} - fp.pos);
+      for (auto& q : t.pts) q = geom::rotate(q, -fp.angle);
+      t.update_box();
+      return translated(t, fp.pos).box;
+    };
     for (int pi : fp.pads) {
       const auto& pd = b.pads[z(pi)];
       Box one;
       for (auto s : drc::pad_shapes(pd)) {
-        one.add(s.box);
+        one.add(own(s));
         if (pd.copper != 0) pads.push_back(translated(s, Point{} - fp.pos));
         if (pd.drill_x > 0 && pd.type == model::PadType::ThruHole) through.push_back(translated(s, Point{} - fp.pos));
       }
       if (pd.drill_x > 0) {
         const Coord r = std::max(pd.drill_x, pd.drill_y) / 2;
         through.push_back(Shape::point(pd.pos - fp.pos, r));
-        one.add(Box{pd.pos.x - r, pd.pos.y - r, pd.pos.x + r, pd.pos.y + r});
+        one.add(own(Shape::point(pd.pos, r)));
       }
       if (!one.empty()) pad_boxes.push_back(one);
       pad_box.add(one);
@@ -664,7 +674,10 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
       // middle stays usable.
       auto rect = [&](const Box& bx) {
         const Box f = bx.inflated(kFallbackMargin);
-        return Shape::polygon({Point{f.x0, f.y0} - fp.pos, Point{f.x1, f.y0} - fp.pos, Point{f.x1, f.y1} - fp.pos, Point{f.x0, f.y1} - fp.pos}, 0);
+        std::vector<Point> q = {Point{f.x0, f.y0} - fp.pos, Point{f.x1, f.y0} - fp.pos, Point{f.x1, f.y1} - fp.pos, Point{f.x0, f.y1} - fp.pos};
+        if (odd)
+          for (auto& c : q) c = geom::rotate(c, fp.angle);
+        return Shape::polygon(std::move(q), 0);
       };
       const Box fb = pad_box.inflated(kFallbackMargin);
       const long double bb_area = static_cast<long double>(fb.x1 - fb.x0) * static_cast<long double>(fb.y1 - fb.y0);
