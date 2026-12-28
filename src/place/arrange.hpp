@@ -31,7 +31,8 @@ struct Arrangement {
   std::int64_t hpwl = 0, crossings = 0; // of the signal nets between big and fixed parts
 };
 
-// The movable parts whose courtyard box covers at least 1.2 % of the board's box, largest first, at most eight.
+// The movable parts whose courtyard box covers at least 1.2 % of the board's box, largest first, at most eight. Where fewer than
+// two are that big: the four largest of at least 0.4 %.
 std::vector<int> big_parts(const Problem& p);
 
 // At most 64 distinct legal arrangements, best first (empty without big parts, or when none fits). Deterministic for a seed.

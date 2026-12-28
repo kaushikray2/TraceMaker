@@ -1712,6 +1712,13 @@ TEST_CASE("arrangements: none without big parts", "[place][arrange]") {
   const Problem p = random_problem(6, 3, 100 * MM);
   CHECK(big_parts(p).empty());
   CHECK(chip_arrangements(p).empty());
+  Problem few = board(100 * MM, 100 * MM);  // nothing covers 1.2 %: the four largest of what covers 0.4 %
+  for (Coord h : {4, 2, 5, 4, 5, 4}) add_part(few, {50 * MM, 50 * MM}, h * MM, h * MM, {{0, 0}}, true);
+  CHECK(big_parts(few) == std::vector<int>{2, 4, 0, 3});
+  const int one = add_part(few, {50 * MM, 50 * MM}, 8 * MM, 8 * MM, {{0, 0}}, true);
+  CHECK(big_parts(few) == std::vector<int>{one, 2, 4, 0});
+  const int two = add_part(few, {50 * MM, 50 * MM}, 7 * MM, 7 * MM, {{0, 0}}, true);
+  CHECK(big_parts(few) == std::vector<int>{one, two});
 }
 
 TEST_CASE("arrangements: big parts stay off a cut-out and inside a board that is no rectangle", "[place][arrange]") {

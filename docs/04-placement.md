@@ -753,7 +753,7 @@ The file adds to the placer's own decoupling ties and component rules; a caller 
 Every annealing run of full mode starts from the same global placement (§3 A to D), and no move of the annealer carries a big chip across a
 board full of small parts. So all seeds and runs of a board end in the same arrangement of its big chips, and trying more seeds does not try
 another one. `--arrange K` does: `src/place/arrange.hpp` first arranges only the big movable parts (courtyard box at least 1.2 % of the
-board, at most eight), then fixes them, and the ordinary pipeline places the rest round them.
+board, at most eight; where fewer than two are that big, the four largest of at least 0.4 %), then fixes them, and the ordinary pipeline places the rest round them.
 
 - 480 random starts, 6,000 annealing moves each (shift, turn, exchange), on the wirelength of the signal nets between big and fixed
   parts (nets on at most eight of them), with 20 mm of wire for each mm of overlap.

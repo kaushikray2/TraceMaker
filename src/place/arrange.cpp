@@ -15,7 +15,8 @@ namespace tmk::place {
 namespace {
 
 constexpr std::uint64_t kStageArrange = 0x41525247;  // "ARRG"
-constexpr std::size_t kMaxBig = 8;
+constexpr std::size_t kMaxBig = 8, kMaxFew = 4;
+constexpr double kBigShare = 0.012, kSmallShare = 0.004;  // of the board box
 constexpr std::size_t kMaxNetParts = 8;               // a net on more parts than this says little about where a chip goes
 constexpr Coord kEdgeRoom = 500'000;
 constexpr Coord kLattice = 10'000;
@@ -312,12 +313,17 @@ std::vector<int> big_parts(const Problem& p) {
     if (!p.parts[i].movable) continue;
     const Box b = courtyard_box(p.parts[i], 0);
     const double a = static_cast<double>(b.x1 - b.x0) * static_cast<double>(b.y1 - b.y0);
-    if (a >= 0.012 * board) v.emplace_back(-a, static_cast<int>(i));
+    if (a >= kSmallShare * board) v.emplace_back(-a, static_cast<int>(i));
   }
   std::sort(v.begin(), v.end());
   std::vector<int> out;
   for (const auto& [a, i] : v)
-    if (out.size() < kMaxBig) out.push_back(i);
+    if (out.size() < kMaxBig && -a >= kBigShare * board) out.push_back(i);
+  if (out.size() < 2) {  // a roomy board: its largest parts, though none is big
+    out.clear();
+    for (const auto& [a, i] : v)
+      if (out.size() < kMaxFew) out.push_back(i);
+  }
   return out;
 }
 
