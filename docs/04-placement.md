@@ -747,3 +747,23 @@ in the notes. `routable` and `eco` judge their candidates without the soft dista
 
 The file adds to the placer's own decoupling ties and component rules; a caller that brings its own ties switches those off
 (`--no-decap-affinity --component-rules off`). Without the file nothing changes: the output is byte-identical.
+
+## 14. Arrangements of the big parts (`--arrange K`, 2026-12-28)
+
+Every annealing run of full mode starts from the same global placement (§3 A to D), and no move of the annealer carries a big chip across a
+board full of small parts. So all seeds and runs of a board end in the same arrangement of its big chips, and trying more seeds does not try
+another one. `--arrange K` does: `src/place/arrange.hpp` first arranges only the big movable parts (courtyard box at least 1.2 % of the
+board, at most eight), then fixes them, and the ordinary pipeline places the rest round them.
+
+- 480 random starts, 6,000 annealing moves each (shift, turn, exchange), on the wirelength of the signal nets between big and fixed
+  parts (nets on at most eight of them), with 20 mm of wire for each mm of overlap.
+- Free space counts as part of the box: 2 mm between big parts (more where the constraints ask for it) and 8 mm in front of a fixed part
+  with 16 pins or more, at most 15 % of the board's short side.
+- The search tests boxes only. Each arrangement that is kept is then set down with the exact legality test, moved at most 6 mm.
+- Ranked by wirelength plus 2 mm per crossing; two arrangements differ when a part is turned or lies 8 mm away. At most 64 are kept.
+- The list does not depend on `--seed` or on the thread count, so `K` names an arrangement. Where there is no K-th one the board is placed as
+  without the option, and the notes say so. `arrange` in the JSON report gives the index, the number of arrangements and the parts.
+
+The rank does not say which arrangement routes best (rank correlation of crossings with open connections 0.68, of wirelength 0.33, over 40
+placements of one board): a caller should place several and route them. The search takes 1 to 3 s on the five boards it was tried on.
+Without the option the output is byte-identical.

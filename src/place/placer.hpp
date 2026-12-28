@@ -38,6 +38,8 @@ struct PlaceOptions {
   bool flip = false;
   double via_mm = 2.0;
   double flip_rate = 0.1;
+  // Full mode: place everything else round the K-th best arrangement of the big parts (arrange.hpp, doc 04 §14); 0 = off.
+  int arrange = 0;
   // Recording (video): receives intermediate placements with a stage name. Never affects the result.
   // `t` is when the state existed (trace_now()); annealing snapshots are delivered after the run.
   std::function<void(const std::string& stage, const Placement& pl, double t)> trace;
@@ -74,6 +76,10 @@ struct PlaceReport {
   std::int64_t legal_start_whpwl = 0;  // weighted HPWL entering the annealer
   AnnealResult anneal;
   std::uint64_t lns_tried = 0, lns_improved = 0;  // polish stage
+  // PlaceOptions::arrange: which arrangement was used (0 = none), of how many, and its parts and wires.
+  int arrange_index = 0, arrange_count = 0;
+  std::vector<std::string> arrange_parts;
+  std::int64_t arrange_hpwl = 0, arrange_crossings = 0;
   double seconds_total = 0;
   std::vector<std::pair<std::string, double>> stage_seconds;
   std::vector<std::string> notes, log;

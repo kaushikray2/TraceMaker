@@ -3,10 +3,12 @@
 
 #include <algorithm>
 #include <chrono>
+#include <optional>
 #include <thread>
 
 #include <nlohmann/json.hpp>
 
+#include "place/arrange.hpp"
 #include "place/global.hpp"
 #include "place/legalize.hpp"
 #include "place/lower_bound.hpp"
@@ -65,7 +67,48 @@ std::optional<Placement> repaired(const Problem& p, const Placement& pl, int* mo
   return out;
 }
 
+namespace {
+// Full mode round one arrangement of the big parts: they are fixed where it has them, and the ordinary pipeline places the rest.
+std::optional<PlaceReport> place_round_arrangement(const Problem& p, Placement& pl, const PlaceOptions& o) {
+  const auto t = Clock::now();
+  ArrangeOptions ao;
+  ao.threads = o.threads > 0 ? o.threads : static_cast<int>(std::min(16u, std::max(1u, std::thread::hardware_concurrency())));
+  const auto all = chip_arrangements(p, ao);  // the same list for every seed: K names an arrangement
+  if (static_cast<std::size_t>(o.arrange) > all.size()) return std::nullopt;
+  const Arrangement& a = all[z(o.arrange - 1)];
+  const double seconds = since(t);
+  Problem q = p;
+  Placement start = pl;
+  for (std::size_t i = 0; i < a.parts.size(); ++i) {
+    q.parts[z(a.parts[i])].movable = false;
+    q.parts[z(a.parts[i])].fixed_reason = "arranged first";
+    start.pos[z(a.parts[i])] = a.pos[i];
+    start.rot[z(a.parts[i])] = a.rot[i];
+  }
+  PlaceOptions rest = o;
+  rest.arrange = 0;
+  PlaceReport r = place(q, start, rest);
+  pl = start;
+  r.arrange_index = o.arrange;
+  r.arrange_count = static_cast<int>(all.size());
+  for (int b : a.parts) r.arrange_parts.push_back(p.parts[z(b)].ref);
+  r.arrange_hpwl = a.hpwl;
+  r.arrange_crossings = a.crossings;
+  r.stage_seconds.emplace(r.stage_seconds.begin(), "arrangements", seconds);
+  r.seconds_total += seconds;
+  return r;
+}
+}  // namespace
+
 PlaceReport place(const Problem& p, Placement& pl, const PlaceOptions& o) {
+  if (o.arrange > 0 && o.mode == "full") {
+    if (auto r = place_round_arrangement(p, pl, o)) return *r;
+    PlaceOptions plain = o;
+    plain.arrange = 0;
+    PlaceReport r = place(p, pl, plain);
+    r.notes.push_back("no arrangement " + std::to_string(o.arrange) + " of the big parts: placed as without --arrange");
+    return r;
+  }
   PlaceReport r;
   const auto t_start = Clock::now();
   r.mode = o.mode;
@@ -227,6 +270,9 @@ nlohmann::json report_json(const Problem& p, const PlaceReport& r) {
                  {"spread_iterations", r.spread_iterations},   {"rotation_changes", r.rotation_changes}};
   j["legalise"] = {{"placed", r.legalise_placed}, {"failed", r.legalise_failed}, {"mean_disp_mm", r.legalise_mean_disp_mm},
                    {"max_disp_mm", r.legalise_max_disp_mm}, {"weighted_hpwl_mm", mm(r.legal_start_whpwl) / kSignalWeight}};
+  if (r.arrange_index > 0)
+    j["arrange"] = {{"index", r.arrange_index}, {"count", r.arrange_count}, {"parts", r.arrange_parts},
+                    {"hpwl_mm", mm(r.arrange_hpwl)}, {"crossings", r.arrange_crossings}};
   j["anneal"] = {{"best_run", r.anneal.best_run}, {"moves", r.anneal.moves}, {"accepted", r.anneal.accepted},
                  {"rejected_illegal", r.anneal.illegal}, {"time_limited", r.anneal.time_limited}, {"run_costs", r.anneal.run_costs},
                  {"exchanges_tried", r.anneal.exchanges_tried}, {"exchanges_accepted", r.anneal.exchanges_accepted},

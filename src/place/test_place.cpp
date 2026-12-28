@@ -14,6 +14,7 @@
 #include "io/kicad/board_reader.hpp"
 #include "io/kicad/project_reader.hpp"
 #include "place/anneal.hpp"
+#include "place/arrange.hpp"
 #include "place/closure.hpp"
 #include "place/constraints.hpp"
 #include "place/global.hpp"
@@ -1635,4 +1636,104 @@ TEST_CASE("board text on a mask layer keeps pads away, as mask graphics do", "[p
   CHECK(!L.legal(0, {23 * MM, 15 * MM}, 0));
   CHECK(L.legal(0, {29 * MM, 15 * MM}, 0));    // beside them
   CHECK(L.legal(0, {20 * MM, 25 * MM}, 0));    // silkscreen is no opening
+}
+
+TEST_CASE("arrangements: distinct legal placements of the big parts, the same for every thread count", "[place][arrange]") {
+  Problem p = random_problem(12, 5, 60 * MM);
+  std::vector<Point> row;
+  for (int i = 0; i < 20; ++i) row.push_back({0, (i - 10) * 2 * MM});
+  const int j = add_part(p, {4 * MM, 30 * MM}, 2 * MM, 21 * MM, row, false);  // a connector with 20 pins on the left
+  const std::vector<Point> four = {{-5 * MM, -5 * MM}, {5 * MM, -5 * MM}, {5 * MM, 5 * MM}, {-5 * MM, 5 * MM}};
+  const int a = add_part(p, {30 * MM, 30 * MM}, 7 * MM, 6 * MM, four, true), b = add_part(p, {30 * MM, 30 * MM}, 6 * MM, 6 * MM, four, true);
+  for (int i = 0; i < 4; ++i) add_net(p, {{j, row[z(4 * i)]}, {a, four[z(i)]}, {b, four[z(3 - i)]}});
+  for (int i = 4; i < 20; ++i) add_net(p, {{j, row[z(i)]}});
+  CHECK(big_parts(p) == std::vector<int>{a, b});
+
+  ArrangeOptions o;
+  o.starts = 24;
+  o.moves = 1500;
+  const auto one = chip_arrangements(p, o);
+  o.threads = 4;
+  const auto four_threads = chip_arrangements(p, o);
+  REQUIRE(one.size() > 1);
+  REQUIRE(one.size() == four_threads.size());
+  // The wires that count, from scratch: the reference for the search's own sums.
+  Problem wires = p;
+  for (auto& n : wires.nets) std::erase_if(n.pins, [&](int q) { const int t = p.pins[z(q)].part; return p.parts[z(t)].movable && t != a && t != b; });
+  std::erase_if(wires.nets, [&](const PNet& n) {
+    std::set<int> on;
+    for (int q : n.pins) on.insert(p.pins[z(q)].part);
+    return !n.signal || on.size() < 2;
+  });
+  Legality L(p);
+  for (std::size_t i = 0; i < one.size(); ++i) {
+    Placement w = Placement::initial(p);
+    for (std::size_t k = 0; k < 2; ++k) {
+      w.pos[z(one[i].parts[k])] = one[i].pos[k];
+      w.rot[z(one[i].parts[k])] = one[i].rot[k];
+    }
+    CHECK(one[i].hpwl == total_hpwl(wires, w));
+    CHECK(one[i].crossings == count_crossings(wires, w));
+    CHECK(one[i].pos == four_threads[i].pos);
+    CHECK(one[i].rot == four_threads[i].rot);
+    if (i > 0) CHECK(one[i - 1].hpwl + 2 * MM * one[i - 1].crossings <= one[i].hpwl + 2 * MM * one[i].crossings);
+    L.clear();
+    for (std::size_t k = 0; k < p.parts.size(); ++k)
+      if (!p.parts[k].movable) L.insert(static_cast<int>(k), p.parts[k].pos0, 0);
+    for (std::size_t k = 0; k < 2; ++k) {
+      CHECK(L.legal(one[i].parts[k], one[i].pos[k], one[i].rot[k]));
+      L.insert(one[i].parts[k], one[i].pos[k], one[i].rot[k]);
+    }
+  }
+
+  // Full mode keeps the big parts where the arrangement has them; one that does not exist leaves the placer as it is.
+  PlaceOptions po;
+  po.threads = 2;
+  po.effort = 0.2;
+  Placement plain = Placement::initial(p), second = plain, none = plain;
+  const PlaceReport r0 = place::place(p, plain, po);
+  po.arrange = 2;
+  const PlaceReport r2 = place::place(p, second, po);
+  CHECK(r0.arrange_index == 0);
+  CHECK(r2.arrange_index == 2);
+  REQUIRE(r2.arrange_count > 1);
+  CHECK(r2.legal);
+  CHECK(check_all(p, second).overlaps == 0);
+  const auto all = chip_arrangements(p);
+  CHECK(second.pos[z(a)] == all[1].pos[0]);
+  CHECK(second.pos[z(b)] == all[1].pos[1]);
+  po.arrange = 100'000;
+  const PlaceReport rn = place::place(p, none, po);
+  CHECK(rn.arrange_index == 0);
+  CHECK(none.pos == plain.pos);
+}
+
+TEST_CASE("arrangements: none without big parts", "[place][arrange]") {
+  const Problem p = random_problem(6, 3, 100 * MM);
+  CHECK(big_parts(p).empty());
+  CHECK(chip_arrangements(p).empty());
+}
+
+TEST_CASE("arrangements: big parts stay off a cut-out and inside a board that is no rectangle", "[place][arrange]") {
+  Problem p = board(60 * MM, 40 * MM);
+  p.outline = {{0, 0}, {60 * MM, 0}, {60 * MM, 20 * MM}, {25 * MM, 20 * MM}, {25 * MM, 40 * MM}, {0, 40 * MM}};  // an L
+  p.cutouts = {{{40 * MM, 8 * MM}, {46 * MM, 8 * MM}, {46 * MM, 12 * MM}, {40 * MM, 12 * MM}}};
+  p.edges.clear();
+  for (auto loop : {p.outline, p.cutouts[0]}) {
+    loop.push_back(loop[0]);
+    p.edges.push_back(Shape::polyline(loop, 0));
+  }
+  const std::vector<Point> two = {{-4 * MM, 0}, {4 * MM, 0}};
+  const int j = add_part(p, {55 * MM, 3 * MM}, 2 * MM, 2 * MM, {{0, 0}}, false), a = add_part(p, {0, 0}, 5 * MM, 5 * MM, two, true),
+            b = add_part(p, {0, 0}, 6 * MM, 4 * MM, two, true);
+  add_net(p, {{j, {0, 0}}, {a, two[0]}});
+  add_net(p, {{a, two[1]}, {b, two[0]}});
+  ArrangeOptions o;
+  o.starts = 40;
+  o.moves = 2000;
+  const auto all = chip_arrangements(p, o);
+  REQUIRE(all.size() > 1);
+  Legality L(p);
+  for (const auto& x : all)
+    for (std::size_t k = 0; k < x.parts.size(); ++k) CHECK(L.inside_ok(x.parts[k], x.pos[k], x.rot[k]));
 }

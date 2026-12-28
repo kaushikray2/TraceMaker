@@ -892,6 +892,9 @@ int main(int argc, char** argv) {
                  "Placement constraints file (JSON: ties, distances, rooms, fixed parts; doc 04 §13), usually with --no-decap-affinity "
                  "and --component-rules off")
       ->check(CLI::ExistingFile);
+  app.add_option("--arrange", o.arrange,
+                 "full: arrange the big parts first and place the rest round the K-th best arrangement (1, 2, ...; 0 = off; doc 04 §14)")
+      ->check(CLI::NonNegativeNumber);
   app.add_option("--json", json_path, "Write the placement report as JSON");
   app.add_flag("-v,--verbose", o.verbose, "Log the spreading iterations");
   std::string debug_part;
@@ -967,6 +970,10 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "error: %s\n", e.what());
       return 1;
     }
+  }
+  if (o.arrange > 0 && o.mode != "full") {
+    std::fprintf(stderr, "error: --arrange needs --mode full\n");
+    return 1;
   }
   if (edge_attraction && component_rules != "soft" && component_rules != "on") {
     std::fprintf(stderr, "error: --edge-attraction needs --component-rules soft or on\n");

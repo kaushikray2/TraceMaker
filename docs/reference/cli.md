@@ -1352,6 +1352,7 @@ OPTIONS:
                               Placement constraints file (JSON: ties, distances, rooms, fixed
                               parts; doc 04 §13), usually with --no-decap-affinity and
                               --component-rules off
+  --arrange INT:NONNEGATIVE   full: arrange the big parts first and place the rest round the K-th best arrangement (1, 2, ...; 0 = off; doc 04 §14)
           --json TEXT         Write the placement report as JSON
   -v,     --verbose           Log the spreading iterations
           --route-check INT   Route the input and the new placement with this work budget (A*
