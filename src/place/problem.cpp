@@ -672,8 +672,8 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
       // No courtyard: the pad bounding box inflated by 0.25 mm, or for large sparse footprints (shield headers,
       // board outlines drawn as footprints: pads cover < 20% of the box) one such box per pad, so the empty
       // middle stays usable.
-      auto rect = [&](const Box& bx) {
-        const Box f = bx.inflated(kFallbackMargin);
+      auto rect = [&](const Box& bx, Coord margin) {
+        const Box f = bx.inflated(margin);
         std::vector<Point> q = {Point{f.x0, f.y0} - fp.pos, Point{f.x1, f.y0} - fp.pos, Point{f.x1, f.y1} - fp.pos, Point{f.x0, f.y1} - fp.pos};
         if (odd)
           for (auto& c : q) c = geom::rotate(c, fp.angle);
@@ -686,9 +686,17 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
         const Box f = bx.inflated(kFallbackMargin);
         pads_area += static_cast<long double>(f.x1 - f.x0) * static_cast<long double>(f.y1 - f.y0);
       }
-      if (bb_area <= 100e12L || pads_area >= 0.2L * bb_area) cy0[z(pt.side)].push_back(rect(pad_box));
+      // A module on two pin rows is as sparse, but it has a body between them: a part that will be moved keeps the whole
+      // box unless that is a quarter of the board (KiCad reports nothing when two such modules lie on each other).
+      const long double board = static_cast<long double>(p.region.x1 - p.region.x0) * static_cast<long double>(p.region.y1 - p.region.y0);
+      const bool body = !fp.locked && !fp.reference.starts_with("REF**") && bb_area < 0.25L * board;
+      if (bb_area <= 100e12L || pads_area >= 0.2L * bb_area || body) {
+        const bool give = opt.interlock && bb_area > 100e12L && pad_boxes.size() > 2;
+        cy0[z(pt.side)].push_back(rect(pad_box, give ? -std::min(pad_box.x1 - pad_box.x0, pad_box.y1 - pad_box.y0) / 20 : kFallbackMargin));
+        p.interlocked += give;
+      }
       else
-        for (const auto& bx : pad_boxes) cy0[z(pt.side)].push_back(rect(bx));
+        for (const auto& bx : pad_boxes) cy0[z(pt.side)].push_back(rect(bx, kFallbackMargin));
       no_courtyard.push_back(fp.reference);
     }
     if (cy0[0].empty() && cy0[1].empty()) {

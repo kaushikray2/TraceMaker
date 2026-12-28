@@ -131,6 +131,7 @@ struct Problem {
   int copper_layers = 2;
   Coord clearance = 250'000;                 // courtyard-to-courtyard clearance
   bool clearance_is_default = true;          // not from a board rule or the command line
+  int interlocked = 0;                       // parts that ExtractOptions::interlock made smaller
   Coord edge_clearance = 0;                  // pad copper to board edge
   Box region;                                // where parts may go (outline bbox)
   // Placement constraints: courtyard distance each pair of parts asks for (parts x parts, 0 = nothing beyond `clearance`);
@@ -203,6 +204,9 @@ struct ExtractOptions {
   // drawn without a courtyard. Full mode's fallback for parts whose courtyard fits nowhere (designers overlap
   // courtyards routinely: 24 of the 40 boards of set H do; doc 04 §9).
   std::vector<std::string> pads_only;
+  // Large footprints without a courtyard may reach into each other's pad box by a tenth of its smaller side (key
+  // switches interlock like this on their usual pitch); copper and holes keep their clearances (doc 04 §15).
+  bool interlock = false;
   // References tested by copper and holes only: neither their outline nor the other parts' courtyards count
   // against them (copper clearance, hole spacing and the board edge still do). The last resort before a part is
   // left off the board: battery holders, modules and headers that the designer placed across other courtyards.

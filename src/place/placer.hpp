@@ -42,6 +42,7 @@ struct PlaceOptions {
   int arrange = 0;
   // Full mode: when the legaliser finds no place for some parts, pack all of them together (pack.hpp, doc 04 §15).
   bool pack = false;
+  bool quit_unplaced = false;  // full mode: stop after the legalisation when parts found no place (the caller tries something else)
   // Recording (video): receives intermediate placements with a stage name. Never affects the result.
   // `t` is when the state existed (trace_now()); annealing snapshots are delivered after the run.
   std::function<void(const std::string& stage, const Placement& pl, double t)> trace;

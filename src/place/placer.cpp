@@ -208,6 +208,7 @@ PlaceReport place(const Problem& p, Placement& pl, const PlaceOptions& o) {
   for (const auto& f : ls.failures) r.notes.push_back("legaliser found no position for " + f);
   if (ls.raster_disagree) r.notes.push_back("raster/exact disagreement x" + std::to_string(ls.raster_disagree));
   stage("D legalisation", t);
+  if (full && o.quit_unplaced && ls.failed > 0) return r;
   emit("legalised", pl);
   r.legal_start_whpwl = weighted_hpwl(p, pl);
 

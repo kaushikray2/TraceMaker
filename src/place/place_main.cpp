@@ -137,6 +137,7 @@ Placed place_with_fallbacks_one(const io::LoadedBoard& lb, const model::DesignRu
   if (o.mode == "refine") eo.default_clearance = 0;
   x.p = place::extract(lb.board, rules, in, eo);
   x.pl = place::Placement::initial(x.p);
+  o.quit_unplaced = eo.scratch && !no_fallback;  // from scratch only the last attempt can be kept with parts left over
   x.r = place::place(x.p, x.pl, o);
   std::vector<std::string> fallbacks;
   // Soft distances give way before anything else does.
@@ -162,6 +163,18 @@ Placed place_with_fallbacks_one(const io::LoadedBoard& lb, const model::DesignRu
     o.pack = true;
     x.pl = place::Placement::initial(x.p);
     x.r = place::place(x.p, x.pl, o);
+  }
+  // Still failing: large parts without a courtyard may interlock (doc 04 §15).
+  if (o.mode == "full" && !no_fallback && x.r.legalise_failed > 0) {
+    place::ExtractOptions tight = eo;
+    tight.interlock = true;
+    if (place::Problem p = place::extract(lb.board, rules, in, tight); p.interlocked > 0) {
+      fallbacks.push_back("let " + std::to_string(p.interlocked) + " large part(s) without courtyard reach into each other's pad box by up to a tenth of its smaller side, and packed again");
+      eo = tight;
+      x.p = std::move(p);
+      x.pl = place::Placement::initial(x.p);
+      x.r = place::place(x.p, x.pl, o);
+    }
   }
   // Still failing: a part whose courtyard fits nowhere is placed by its pads instead (box + 0.25 mm), up to three
   // rounds. KiCad then reports a courtyard overlap for it, as it does for the designer's own placement of such
@@ -194,6 +207,11 @@ Placed place_with_fallbacks_one(const io::LoadedBoard& lb, const model::DesignRu
     if (added == 0) break;
     fallbacks.push_back(std::to_string(added) + " part(s) still found no position: placed by their copper and holes only (they may lie across other courtyards)");
     x.p = place::extract(lb.board, rules, in, eo);
+    x.pl = place::Placement::initial(x.p);
+    x.r = place::place(x.p, x.pl, o);
+  }
+  if (o.quit_unplaced && o.mode == "full" && x.r.legalise_failed > 0) {
+    o.quit_unplaced = false;
     x.pl = place::Placement::initial(x.p);
     x.r = place::place(x.p, x.pl, o);
   }

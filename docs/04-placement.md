@@ -241,7 +241,7 @@ src/place/eval_place.py --route --truth --jobs 12 <PCBench board names>   # the 
 
 | Stage | File | As built |
 |---|---|---|
-| Problem | `problem.cpp` | Parts with courtyards per side (convex hull of the `F/B.CrtYd` graphics; no courtyard → pad box + 0.25 mm, or one box per pad for sparse footprints), through obstacles (PTH pad copper and holes, both sides), copper shapes with layers, net and required clearance (net class, local overrides, board minimum, 2 × solder-mask expansion so masks cannot bridge; with custom clearance rules their largest minimum, conservatively), pins per rotation, net weights (power-like names or > 30 pins: 0.1, else 1), outline = largest Edge.Cuts loop containing ≥ 80 % of the pads within the Edge.Cuts extents (of several boards in one file: the one with the connected parts; gap tolerance up to 0.5 mm, else the Edge.Cuts bounding box), cut-outs, footprint keepouts, fixed board copper (tracks, vias, copper graphics and text). |
+| Problem | `problem.cpp` | Parts with courtyards per side (convex hull of the `F/B.CrtYd` graphics; no courtyard → pad box + 0.25 mm, or one box per pad for sparse footprints that are locked, are named `REF**` or span a quarter of the board: any other sparse part, such as a module on two rows of pins, has a body between its pads), through obstacles (PTH pad copper and holes, both sides), copper shapes with layers, net and required clearance (net class, local overrides, board minimum, 2 × solder-mask expansion so masks cannot bridge; with custom clearance rules their largest minimum, conservatively), pins per rotation, net weights (power-like names or > 30 pins: 0.1, else 1), outline = largest Edge.Cuts loop containing ≥ 80 % of the pads within the Edge.Cuts extents (of several boards in one file: the one with the connected parts; gap tolerance up to 0.5 mm, else the Edge.Cuts bounding box), cut-outs, footprint keepouts, fixed board copper (tracks, vias, copper graphics and text). |
 | Fixed parts | `problem.cpp` | locked, `board_only`, no pads, `REF**`, single-pad footprints (vias, test points, fiducials), mounting holes (`H*`/`MH*` without nets, `MountingHole` libs), footprints owning Edge.Cuts or keepouts, footprints touching routed copper, connectors (`J*`, `P<n>`, `CN*`, `USB*`) within 2 mm of the edge (`--move-connectors` frees them), and parts that already overhang the outline in the input. Parts entirely clear of the outline's bounding box stay movable: KiCad drops new footprints beside the board. Pads outside the Edge.Cuts extents do not count toward outline selection (D74). |
 | (A) | `global.cpp` | B2B quadratic placement, Eigen CG with Jacobi preconditioner, 10 re-linearisations from the board centre, weak (1e-4) pull to the centre for strict convexity. |
 | (B) | `global.cpp` | SimPL: lower-bound solve ↔ rough legalisation, anchor pseudo-nets of weight 0.1·k × the part's own net weight, until the bin overflow of the lower-bound placement is ≤ 10 % (≤ 40 iterations). Rough legalisation is recursive bisection over a capacity grid (free area per bin after the outline, keepouts and fixed parts), cutting parts at their area median and the region where its capacity is in the same proportion. **Why SimPL, not electrostatics:** boards have tens to a few hundred parts, so the per-iteration cost is negligible either way; SimPL needs no step-size control or γ annealing, reuses the B2B solver of (A), is deterministic, and its rough legaliser handles irregular outlines and fixed blockages through the capacity grid. The electrostatic method remains the plan for the GPU multi-start version. |
@@ -787,9 +787,16 @@ Three boards that gave way before, seed 1, constraints of the AI Router flow, fa
 |---|---|---|---|---|
 | jamesturton bose-qc35 | 28 | 13 / 8 / 3 | 10 | 0, all parts placed |
 | dbeinder han-mosquito | 33 | 8 / 4 / 2 | 28 | 0, all parts placed |
-| mathias swept-crkbd | 73 | 8 / 10 / 3 | 27 | 0, all parts placed |
+| mathias swept-crkbd | 73 | 8 / 10 / 3 | 27 | 0, all parts placed (with two modules on each other, see below) |
 
 Legalisation with packing took 3, 12 and 27 s on four threads. A board whose parts the legaliser places is byte-identical to before (five boards compared).
 
 A part without a courtyard, or whose courtyard is ignored, is as large as the box over its pads + 0.25 mm. For a part turned by an odd angle this box
 is now drawn in the part's own frame; along the board's axes a 0402 at 35 degrees took twice its room. Parts at multiples of 90 degrees are unchanged.
+
+A module on two rows of pins is mostly empty, and was one box per pad (§3): two such modules, or a module and small parts, could lie on each other, and
+KiCad reports nothing without a courtyard. A part that is to be moved now keeps its whole box, unless that spans a quarter of the board.
+Where packing with these boxes fails, parts without a courtyard of more than 100 mm² and with more than two pads give up a twentieth of their smaller side
+on every side (`ExtractOptions::interlock`): key switches interlock like this in designers' layouts (1.1 mm on swept-crkbd). Copper and holes keep their clearances.
+
+From scratch, an attempt that leaves parts over is no longer annealed unless it is the last one. The result is the same.

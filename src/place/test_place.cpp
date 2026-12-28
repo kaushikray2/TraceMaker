@@ -1824,3 +1824,43 @@ TEST_CASE("a part without a courtyard, turned by an odd angle, takes the room of
   for (const auto& pad : p.parts[0].geom[0].pads)  // it lies along the part: every pad is inside it
     for (const auto& c : pad.pts) CHECK(geom::point_in_polygon(c, q));
 }
+
+TEST_CASE("a module on two rows of pins without a courtyard has a body between them", "[place]") {
+  auto module = [](const char* ref, double x, const char* locked) {
+    std::string s = "  (footprint \"M\" (layer \"F.Cu\")" + std::string(locked) + " (at " + std::to_string(x) + " 40)\n    (property \"Reference\" \"" + ref + "\" (at 0 0) (layer \"F.Cu\"))\n";
+    for (int i = 0; i < 12; ++i)
+      s += "    (pad \"" + std::to_string(i) + "\" smd rect (at " + (i < 6 ? "-8 " : "8 ") + std::to_string((i % 6) * 4 - 10) + ") (size 1 1) (layers \"F.Cu\"))\n";
+    return s + "  )\n";
+  };
+  const std::string text = "(kicad_pcb (version 20240108) (generator \"pcbnew\")\n"
+                           "  (layers (0 \"F.Cu\" signal) (31 \"B.Cu\" signal) (44 \"Edge.Cuts\" user))\n  (net 0 \"\")\n" +
+                           module("U1", 30, "") + module("U2", 60, " (locked yes)") +
+                           "  (gr_rect (start 0 0) (end 100 80) (layer \"Edge.Cuts\") (stroke (width 0.1) (type solid)))\n)\n";
+  const auto dir = std::filesystem::temp_directory_path() / ("tmk_place_body_" + std::to_string(::getpid()));
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  const std::string path = (dir / "b.kicad_pcb").string();
+  {
+    std::ofstream(path) << text;
+  }
+  const auto lb = io::read_board_file(path);
+  const auto rules = io::read_design_rules(path);
+  const Problem p = extract(lb.board, rules, path);
+  ExtractOptions tight;
+  tight.interlock = true;
+  const Problem q = extract(lb.board, rules, path, tight);
+  std::filesystem::remove_all(dir);
+  REQUIRE(p.parts.size() == 2);
+  REQUIRE(q.parts.size() == 2);
+  CHECK(p.interlocked == 0);
+  CHECK(q.interlocked == 1);
+  for (std::size_t i = 0; i < 2; ++i) {
+    const auto &a = p.parts[i].geom[0].cy[0], &b = q.parts[i].geom[0].cy[0];
+    CHECK(a.size() == (p.parts[i].ref == "U1" ? 1u : 12u));  // a fixed frame or shield stays open in the middle
+    if (p.parts[i].ref != "U1") continue;
+    // 17 x 21 mm over the pads: 0.25 mm more on every side, or a twentieth of 17 mm less when parts may interlock.
+    CHECK(a[0].box.x1 - a[0].box.x0 == 17'500'000);
+    CHECK(b[0].box.x1 - b[0].box.x0 == 15'300'000);
+    CHECK(b[0].box.y1 - b[0].box.y0 == 19'300'000);
+  }
+}
