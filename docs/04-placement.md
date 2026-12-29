@@ -763,6 +763,9 @@ board, at most eight; where fewer than two are that big, the four largest of at 
 - Ranked by wirelength plus 2 mm per crossing; two arrangements differ when a part is turned or lies 8 mm away. At most 64 are kept.
 - The list does not depend on `--seed` or on the thread count, so `K` names an arrangement. Where there is no K-th one the board is placed as
   without the option, and the notes say so. `arrange` in the JSON report gives the index, the number of arrangements and the parts.
+- Once the rest is placed, the big parts are let go and all parts are refined together (the annealer of refine mode: small moves, a cool
+  start). The arrangement was made from the wires between big parts only, so it is a rough guess. The refinement is kept when it is legal
+  and its cost is lower; `released` in the report says so.
 
 The rank does not say which arrangement routes best (rank correlation of crossings with open connections 0.68, of wirelength 0.33, over 40
 placements of one board): a caller should place several and route them. The search takes 1 to 3 s on the five boards it was tried on.

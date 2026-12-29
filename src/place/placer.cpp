@@ -89,6 +89,23 @@ std::optional<PlaceReport> place_round_arrangement(const Problem& p, Placement& 
   PlaceOptions rest = o;
   rest.arrange = 0;
   PlaceReport r = place(q, start, rest);
+  if (o.release_arranged && r.legal && r.legalise_failed == 0) {
+    // The arrangement knew the wires between the big parts only. With the small parts in place they may move a little too.
+    PlaceOptions free = rest;
+    free.mode = "refine";
+    Placement loose = start;
+    const PlaceReport f = place(p, loose, free);
+    auto cost = [&](const Placement& x) { return anneal_cost(p, x, o.alpha_cross_mm, o.beta_congestion, o.congestion, o.flip ? o.via_mm : 0); };
+    if (f.legal && cost(loose) < cost(start)) {
+      start = loose;
+      r.after = measure(p, start, &pl);
+      r.anneal = f.anneal;
+      r.arrange_released = true;
+    }
+    r.stage_seconds.emplace_back("big parts released", f.seconds_total);
+    r.seconds_total += f.seconds_total;
+  }
+  r.movable = p.movable_count();
   pl = start;
   r.arrange_index = o.arrange;
   r.arrange_count = static_cast<int>(all.size());
@@ -292,7 +309,7 @@ nlohmann::json report_json(const Problem& p, const PlaceReport& r) {
   if (r.packed) j["legalise"]["packed"] = true;
   if (r.arrange_index > 0)
     j["arrange"] = {{"index", r.arrange_index}, {"count", r.arrange_count}, {"parts", r.arrange_parts},
-                    {"hpwl_mm", mm(r.arrange_hpwl)}, {"crossings", r.arrange_crossings}};
+                    {"hpwl_mm", mm(r.arrange_hpwl)}, {"crossings", r.arrange_crossings}, {"released", r.arrange_released}};
   j["anneal"] = {{"best_run", r.anneal.best_run}, {"moves", r.anneal.moves}, {"accepted", r.anneal.accepted},
                  {"rejected_illegal", r.anneal.illegal}, {"time_limited", r.anneal.time_limited}, {"run_costs", r.anneal.run_costs},
                  {"exchanges_tried", r.anneal.exchanges_tried}, {"exchanges_accepted", r.anneal.exchanges_accepted},

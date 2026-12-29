@@ -1695,7 +1695,17 @@ TEST_CASE("arrangements: distinct legal placements of the big parts, the same fo
   Placement plain = Placement::initial(p), second = plain, none = plain;
   const PlaceReport r0 = place::place(p, plain, po);
   po.arrange = 2;
+  Placement loose = plain;
+  const PlaceReport rf = place::place(p, loose, po);  // with the big parts let go at the end
+  po.release_arranged = false;
   const PlaceReport r2 = place::place(p, second, po);
+  po.release_arranged = true;
+  CHECK(rf.legal);
+  CHECK(rf.arrange_index == 2);
+  CHECK(rf.movable == p.movable_count());
+  CHECK_FALSE(r2.arrange_released);
+  CHECK(check_all(p, loose).overlaps == 0);
+  CHECK(anneal_cost(p, loose, po.alpha_cross_mm) <= anneal_cost(p, second, po.alpha_cross_mm));
   CHECK(r0.arrange_index == 0);
   CHECK(r2.arrange_index == 2);
   REQUIRE(r2.arrange_count > 1);

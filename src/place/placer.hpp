@@ -40,6 +40,7 @@ struct PlaceOptions {
   double flip_rate = 0.1;
   // Full mode: place everything else round the K-th best arrangement of the big parts (arrange.hpp, doc 04 §14); 0 = off.
   int arrange = 0;
+  bool release_arranged = true;  // then let the big parts go and refine all parts together, kept when the cost falls
   // Full mode: when the legaliser finds no place for some parts, pack all of them together (pack.hpp, doc 04 §15).
   bool pack = false;
   bool quit_unplaced = false;  // full mode: stop after the legalisation when parts found no place (the caller tries something else)
@@ -84,6 +85,7 @@ struct PlaceReport {
   int arrange_index = 0, arrange_count = 0;
   std::vector<std::string> arrange_parts;
   std::int64_t arrange_hpwl = 0, arrange_crossings = 0;
+  bool arrange_released = false;  // the result is the refinement with the big parts free
   double seconds_total = 0;
   std::vector<std::pair<std::string, double>> stage_seconds;
   std::vector<std::string> notes, log;
