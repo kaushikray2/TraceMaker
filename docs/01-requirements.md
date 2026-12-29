@@ -19,7 +19,7 @@ whole process as it happens.
 
 | ID | Requirement | Notes |
 |---|---|---|
-| F1 | Read a KiCad project: `.kicad_pro`, `.kicad_sch` (hierarchical), `.kicad_pcb` | KiCad 10.0.x (board format 20260206), 9.0 readable; native s-expression parsers; `kicad-cli` used for netlist cross-checks |
+| F1 | Read a KiCad project: `.kicad_pro`, `.kicad_sch` (hierarchical), `.kicad_pcb` | KiCad 10.0.x (board format 20260206), 9.0 readable; KiCad 11.0 (20261031, tried on 11.0.0-rc1) read and written in its own format, newer files refused; native s-expression parsers; `kicad-cli` used for netlist cross-checks |
 | F2 | Read every design rule KiCad applies: net classes, custom rules (`.kicad_dru`), stackup, board constraints, keepouts/rule areas, mask rules | "Never route on rules that could not be read" — warn and fall back to conservative values |
 | F3 | Start from (a) a board with footprints already placed, (b) a board with footprints piled outside the outline (KiCad "Update PCB from schematic"), or (c) a schematic only plus footprint libraries | (c) builds footprints from library `.kicad_mod` files |
 | F4 | **Place** movable components: position, rotation (90° steps by default, arbitrary optional), side (top/bottom where allowed) | Locked footprints, connectors marked fixed, mounting holes never move |

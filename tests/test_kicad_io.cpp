@@ -425,6 +425,52 @@ TEST_CASE("flipping a KiCad 5 module: user copper names, signed arc sweeps", "[k
   CHECK(tmk::io::read_board(lb.doc).footprints[0].back);
 }
 
+TEST_CASE("KiCad 11 part positions: read, moved and flipped like KiCad 10's, unknown forms refused", "[kicad][io][kicad11]") {
+  auto board = [](const std::string& version, const std::string& place) {
+    return "(kicad_pcb (version " + version + R"() (generator "pcbnew")
+  (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
+  (footprint "l:F" (layer "F.Cu") )" + place + R"(
+    (pad "1" smd rect (at 3 0 90) (size 1 2) (layers "F.Cu")))))";
+  };
+  const std::string old_text = board("20260206", "(at 10 20 90)");
+  const std::string new_text = board("20261031", "(transform (translate 10 20) (rotate 90) (scale 1 1))");
+  auto same = [](const tmk::io::LoadedBoard& a, const tmk::io::LoadedBoard& b) {
+    const auto &fa = a.board.footprints.at(0), &fb = b.board.footprints.at(0);
+    CHECK(fa.pos == fb.pos);
+    CHECK(fa.angle == fb.angle);
+    CHECK(fa.back == fb.back);
+    CHECK(a.board.pads.at(0).pos == b.board.pads.at(0).pos);
+    CHECK(a.board.pads.at(0).angle == b.board.pads.at(0).angle);
+  };
+  auto parse = [](const std::string& t) { return tmk::io::read_board(tmk::sexpr::Document::parse(t)); };
+  auto load = [&](const std::string& t) {
+    tmk::io::LoadedBoard lb{tmk::sexpr::Document::parse(t), {}};
+    lb.board = tmk::io::read_board(lb.doc);
+    return lb;
+  };
+  auto a = load(old_text), b = load(new_text);
+  CHECK(b.board.footprints.at(0).pos == tmk::model::Point{10'000'000, 20'000'000});
+  same(a, b);
+  for (auto* lb : {&a, &b}) tmk::io::BoardEditor(*lb).move_footprint(0, {5'500'000, 6'000'000}, 180.0);
+  CHECK(b.doc.write().find("(transform (translate 5.5 6) (rotate 180) (scale 1 1))") != std::string::npos);
+  CHECK(b.doc.write().find("(at 5.5") == std::string::npos);
+  a = load(a.doc.write());
+  b = load(b.doc.write());
+  same(a, b);
+  std::string why;
+  REQUIRE(tmk::io::flip_supported(b, 0, &why));
+  for (auto* lb : {&a, &b}) tmk::io::BoardEditor(*lb).flip_footprint(0, {7'000'000, 8'000'000}, 0.0);
+  a = load(a.doc.write());
+  b = load(b.doc.write());
+  CHECK(b.board.footprints.at(0).back);
+  CHECK(b.doc.write().find("(transform (translate 7 8) (rotate 0) (scale 1 1))") != std::string::npos);
+  same(a, b);
+  CHECK_THROWS(parse(board("20261031", "")));
+  CHECK_THROWS(parse(board("20261031", "(transform (rotate 90) (scale 1 1))")));
+  CHECK_THROWS(parse(board("20261031", "(transform (translate 10 20) (rotate 90) (scale 2 2))")));
+  CHECK_THROWS(parse(board("20270101", "(transform (translate 10 20) (rotate 90) (scale 1 1))")));
+}
+
 TEST_CASE("generated ids do not repeat the ids of a board written with the same seed", "[kicad][io][editor]") {
   // A second route on top of a board TraceMaker wrote (a warm start, `route --finish`) starts the same id sequence
   // again. KiCad 10 reported connected nets as unconnected on boards with the repeated ids.
