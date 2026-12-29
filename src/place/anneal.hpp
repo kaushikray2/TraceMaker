@@ -80,7 +80,7 @@ struct AnnealResult {
 // `start` must be legal for every movable part.
 AnnealResult anneal(const Problem& p, const Placement& start, const AnnealOptions& o);
 
-// Cost used by the annealer, from scratch (reference path): weighted HPWL + α·crossings + β·RUDY overflow,
+// Cost used by the annealer, from scratch (reference path): weighted HPWL + α·crossings + β·RUDY overflow (+ blocked ways out),
 // all in the annealer's integer units.
 std::int64_t anneal_cost(const Problem& p, const Placement& pl, double alpha_cross_mm, double beta = 0,
                          const CongestionMap* m = nullptr, double via_mm = 0);

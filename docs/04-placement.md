@@ -803,3 +803,19 @@ Where packing with these boxes fails, parts without a courtyard of more than 100
 on every side (`ExtractOptions::interlock`): key switches interlock like this in designers' layouts (1.1 mm on swept-crkbd). Copper and holes keep their clearances.
 
 From scratch, an attempt that leaves parts over is no longer annealed unless it is the last one. The result is the same.
+
+## 16. Ways out of chips' pins (`--exits W`, 2026-12-29)
+
+A decoupling capacitor belongs beside its supply pin, and wirelength is content to put it across the signal pins next to that one. On volumer
+(RP2040, 0.4 mm pitch) every placement had a row of capacitors in front of pins 45 to 48, and the router left USB D- at pin 46 open each time; the
+designer's layout keeps that side free. Over the 22 development boards 274 of 887 signal pins had other copper within 3.5 mm straight in front
+of them in our placements, 189 in the designers'.
+
+`--exits W` counts it (`src/place/exits.hpp`). From each surface-mount signal pin on the rim of a part with 12 or more such pads a strip 3.5 mm long and
+0.2 mm wider than the pad goes straight out. Another part's copper in it costs `W` mm of signal wire for every mm of the strip that lies
+behind the copper, times the part of the width it covers, so the nearest copper costs most and moving aside pays gradually. For each strip and
+part the worst piece of copper counts. A part that has the pin's own net is exempt (the series resistor of a USB pair belongs there). A
+corner pad looks out along its longer side. Parts turned by an odd angle have no strips, and copper on another layer does not count.
+
+The term is part of the annealer's integer cost (full and refine mode), not of the global placement or of the choice of arrangements (§14).
+`after.exits_blocked_mm` in the JSON report is the sum. Off by default: without the option the output is byte-identical.

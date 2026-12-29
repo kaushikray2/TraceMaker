@@ -18,6 +18,7 @@
 #include "place/arrange.hpp"
 #include "place/closure.hpp"
 #include "place/constraints.hpp"
+#include "place/exits.hpp"
 #include "place/global.hpp"
 #include "place/legalize.hpp"
 #include "place/lower_bound.hpp"
@@ -1872,5 +1873,90 @@ TEST_CASE("a module on two rows of pins without a courtyard has a body between t
     CHECK(a[0].box.x1 - a[0].box.x0 == 17'500'000);
     CHECK(b[0].box.x1 - b[0].box.x0 == 15'300'000);
     CHECK(b[0].box.y1 - b[0].box.y0 == 19'300'000);
+  }
+}
+
+TEST_CASE("ways out: what stands in front of a chip's signal pins costs, and the search moves it aside", "[place][exits]") {
+  // A chip with seven 0.4 x 1.2 mm pads at the top and at the bottom, 0.8 mm apart. Pads 1 to 7 (top) carry S1 to S7, but pad 4 VCC; the
+  // bottom ones no net, but pad 8 (left corner) S8. C1 lies across pads 4 and 5, R5 has S5 itself.
+  auto part = [](const char* ref, double x, double y, const std::string& pads) {
+    return "  (footprint \"" + std::string(ref) + "\" (layer \"F.Cu\") (at " + std::to_string(x) + " " + std::to_string(y) + ")\n    (property \"Reference\" \"" + ref +
+           "\" (at 0 0) (layer \"F.Cu\"))\n" + pads + "  )\n";
+  };
+  auto pad = [](int n, double x, double y, double w, double h, int net, const std::string& name) {
+    return "    (pad \"" + std::to_string(n) + "\" smd rect (at " + std::to_string(x) + " " + std::to_string(y) + ") (size " + std::to_string(w) + " " + std::to_string(h) +
+           ") (layers \"F.Cu\")" + (net ? " (net " + std::to_string(net) + " \"" + name + "\")" : std::string()) + ")\n";
+  };
+  auto name = [](int n) { return n == 4 ? std::string("VCC") : n == 9 ? std::string("GND") : "/S" + std::to_string(n); };
+  std::string nets = "  (net 0 \"\")\n", chip, far;
+  for (int n = 1; n <= 9; ++n) nets += "  (net " + std::to_string(n) + " \"" + name(n) + "\")\n";
+  for (int i = 0; i < 7; ++i) chip += pad(i + 1, (i - 3) * 0.8, -3, 0.4, 1.2, i + 1, name(i + 1));
+  for (int i = 0; i < 7; ++i) chip += pad(i + 8, (i - 3) * 0.8, 3, 0.4, 1.2, i == 0 ? 8 : 0, name(8));
+  for (int i = 0; i < 9; ++i) far += pad(i + 1, i * 2.54, 0, 1, 1, i + 1, name(i + 1));
+  const std::string text = "(kicad_pcb (version 20240108) (generator \"pcbnew\")\n  (layers (0 \"F.Cu\" signal) (31 \"B.Cu\" signal) (44 \"Edge.Cuts\" user))\n" + nets +
+                           part("U1", 20, 20, chip) + part("J1", 10, 5, far) + part("C1", 20.4, 15.4, pad(1, 0, 0.5, 0.8, 0.6, 4, "VCC") + pad(2, 0, -0.5, 0.8, 0.6, 9, "GND")) +
+                           part("R5", 21, 12, pad(1, 0, 0.5, 0.6, 0.6, 5, name(5)) + pad(2, 0, -0.5, 0.6, 0.6, 6, name(6))) +
+                           "  (gr_rect (start 0 0) (end 40 40) (layer \"Edge.Cuts\") (stroke (width 0.1) (type solid)))\n)\n";
+  const auto dir = std::filesystem::temp_directory_path() / ("tmk_place_exits_" + std::to_string(::getpid()));
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  const std::string path = (dir / "b.kicad_pcb").string();
+  {
+    std::ofstream(path) << text;
+  }
+  const auto lb = io::read_board_file(path);
+  const auto rules = io::read_design_rules(path);
+  ExtractOptions eo;
+  eo.flip = true;
+  eo.decap_affinity = false;
+  const Problem off = extract(lb.board, rules, path, eo);
+  eo.exit_weight = 1.0;
+  const Problem p = extract(lb.board, rules, path, eo);
+  std::filesystem::remove_all(dir);
+  CHECK(off.exit_weight == 0);
+  CHECK(off.parts[0].geom[0].exits.empty());
+  REQUIRE(p.parts.size() == 4);
+  REQUIRE(p.exit_weight == kSignalWeight);
+  const auto& ex = p.parts[0].geom[0].exits;  // S1 to S3, S5 to S7 up and S8 down: the corner pads belong to their long side
+  REQUIRE(ex.size() == 7);
+  for (std::size_t i = 0; i < 6; ++i) CHECK(ex[i].out == Point{0, -1});
+  CHECK(ex[6].out == Point{0, 1});
+  CHECK(ex[0].box.x0 == -2'700'000);
+  CHECK(ex[0].box.x1 == -2'100'000);
+  CHECK(ex[0].box.y0 == -7'100'000);
+  CHECK(ex[0].box.y1 == -3'600'000);
+  CHECK(p.parts[0].geom[1].exits[0].out == rot90(Point{0, -1}, 1));
+  REQUIRE(p.parts[0].flippable);
+  CHECK(p.parts[0].geom[kFlipBit].exits[0].out == Point{0, 1});  // mirrored to the other side, where C1's copper is not
+  CHECK(p.parts[0].geom[kFlipBit].exits[0].layers != ex[0].layers);
+
+  // C1 covers x 20.0 to 20.8. The way of pad 5 (20.5 to 21.1) is covered by half; its nearer copper ends at y 16.2, 3.3 mm of the way lie behind.
+  const Placement pl = Placement::initial(p);
+  CHECK(exits_blocked(p, 0, pl.pos[0], 0, 2, pl.pos[2], 0) == 1'650'000);
+  CHECK(exits_blocked(p, 2, pl.pos[2], 0, 0, pl.pos[0], 0) == 1'650'000);
+  CHECK(exits_blocked(p, 0, pl.pos[0], kFlipBit, 2, pl.pos[2], 0) == 0);
+  // R5 in the way of pads 5 and 6, whose nets it has: nothing. In front of pad 7 (S7): 3.5 mm less the 0.2 mm that are left free.
+  CHECK(exits_blocked(p, 0, pl.pos[0], 0, 3, {20'800'000, 15'400'000}, 0) == 0);
+  CHECK(exits_blocked(p, 0, pl.pos[0], 0, 3, {22'400'000, 15'400'000}, 0) == 3'300'000);
+  CHECK(exits_blocked(p, pl) == 1'650'000);
+
+  // The incremental cost is the reference cost, with every kind of move, and what stood in the way is gone.
+  Problem q = p;
+  q.parts[0].movable = q.parts[1].movable = false;
+  for (const bool tempering : {false, true}) {
+    AnnealOptions o;
+    o.runs = 2;
+    o.threads = 2;
+    o.effort = 2;
+    o.beta_congestion = 1;
+    o.lns_rate = 0.02;
+    o.flip = true;
+    o.tempering = tempering;
+    for (const Problem& w : {p, q}) {
+      const AnnealResult r = anneal(w, pl, o);
+      CHECK(r.start_cost == anneal_cost(w, pl, o.alpha_cross_mm, 1, nullptr, o.via_mm));
+      CHECK(r.cost == anneal_cost(w, r.pl, o.alpha_cross_mm, 1, nullptr, o.via_mm));
+      CHECK(exits_blocked(w, r.pl) < 100'000);
+    }
   }
 }

@@ -18,6 +18,7 @@
 #include "drc/copper.hpp"
 #include "io/kicad/project_reader.hpp"
 #include "place/constraints.hpp"
+#include "place/exits.hpp"
 #include "place/legality.hpp"
 
 namespace tmk::place {
@@ -1001,6 +1002,7 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
   // Flipped states: pin offsets mirrored in y, then turned (see kStates).
   for (auto& q : p.pins)
     for (int r = 0; r < 4; ++r) q.off[z(4 + r)] = rot90(mirror_y(q.off[0]), r);
+  if (opt.exit_weight > 0) add_exits(p, b, part_of_fp, opt.exit_weight);
   // Side assignment: only parts that may move at all, never parts the user pinned to their side (rule 6).
   if (opt.flip) {
     int n = 0;

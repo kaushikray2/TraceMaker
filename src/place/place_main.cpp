@@ -911,6 +911,7 @@ int main(int argc, char** argv) {
                "With --component-rules soft/on: pull movable connectors (CONN-01, USB2-11, DISP-02) toward the nearest board edge "
                "(objective only; pin headers are not pulled)");
   std::string constraints;
+  double exits = 0;
   app.add_option("--rules-override", rules_override,
                  "User override file for --component-rules (JSON, doc 15 §6.3): disable rules, assert/deny categories, set parameters")
       ->check(CLI::ExistingFile);
@@ -921,6 +922,9 @@ int main(int argc, char** argv) {
   app.add_option("--arrange", o.arrange,
                  "full: arrange the big parts first and place the rest round the K-th best arrangement (1, 2, ...; 0 = off; doc 04 §14)")
       ->check(CLI::NonNegativeNumber);
+  app.add_option("--exits", exits,
+                 "full, refine: keep the ways out of chips' signal pins open: mm of signal HPWL that 1 mm of blocked way costs (0 = off, the default; doc 04 §16)")
+      ->check(CLI::Range(0.0, 100.0));
   app.add_option("--json", json_path, "Write the placement report as JSON");
   app.add_flag("-v,--verbose", o.verbose, "Log the spreading iterations");
   std::string debug_part;
@@ -996,6 +1000,10 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "error: %s\n", e.what());
       return 1;
     }
+  }
+  if (exits > 0 && o.mode != "full" && o.mode != "refine") {
+    std::fprintf(stderr, "error: --exits needs --mode full or refine\n");
+    return 1;
   }
   if (o.arrange > 0 && o.mode != "full") {
     std::fprintf(stderr, "error: --arrange needs --mode full\n");
@@ -1106,6 +1114,7 @@ int main(int argc, char** argv) {
     eo.decap_spread = decap_spread;
     eo.decap_standoff = static_cast<Coord>(std::llround(decap_standoff_mm * 1e6));
     eo.decap_weight = decap_weight;
+    eo.exit_weight = exits;
     eo.crules_weight_pct = crules_weight_pct;
     eo.crules_two_stage = crules_two_stage;
     const int crules_ties = apply_component_rules(lb.board, component_rules, rules_override, edge_attraction, eo);
@@ -1251,6 +1260,7 @@ int main(int argc, char** argv) {
     std::printf("  conflicts       before %10d      after %10d   new %d (outside board: %d -> %d, new %d; fixed-only pairs %d)\n",
                 r.before.overlaps, r.after.overlaps, r.after.new_overlaps, r.before.outside, r.after.outside, r.after.new_outside,
                 r.after.fixed_overlaps);
+    if (p.exit_weight > 0) std::printf("  ways out        before %10.1f mm   after %10.1f mm blocked\n", mm(r.before.exits_blocked), mm(r.after.exits_blocked));
     if (o.flip)
       std::printf("  side assignment: %d part(s) may flip, %d flipped; via estimate before %lld after %lld\n", p.flippable_count(), r.after.flipped,
                   static_cast<long long>(r.before.side_vias), static_cast<long long>(r.after.side_vias));

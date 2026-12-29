@@ -54,6 +54,7 @@ struct Metrics {
   std::int64_t hpwl = 0;         // Σ HPWL over all nets, nm
   std::int64_t crossings = 0;    // MST airwire crossings between different signal nets
   int flipped = 0;               // parts on the other side than in the input
+  std::int64_t exits_blocked = 0;  // blocked ways out of chips' pins, nm (exits.hpp; only when the problem counts them)
   std::int64_t side_vias = 0;    // via estimate of the side assignment (unweighted side_vias)
   int overlaps = 0, outside = 0; // violations involving movable parts
   int fixed_overlaps = 0, fixed_outside = 0;

@@ -9,6 +9,7 @@
 #include <nlohmann/json.hpp>
 
 #include "place/arrange.hpp"
+#include "place/exits.hpp"
 #include "place/global.hpp"
 #include "place/legalize.hpp"
 #include "place/pack.hpp"
@@ -29,6 +30,7 @@ Metrics measure(const Problem& p, const Placement& pl, const Placement* referenc
   m.hpwl = total_hpwl(p, pl);
   m.crossings = count_crossings(p, pl);
   m.side_vias = side_vias(p, pl, false);
+  if (p.exit_weight > 0) m.exits_blocked = exits_blocked(p, pl);
   for (std::size_t i = 0; i < p.parts.size(); ++i) m.flipped += flipped(pl.rot[i]) ? 1 : 0;
   const Violations v = check_all(p, pl);
   m.overlaps = v.overlaps;
@@ -295,6 +297,7 @@ nlohmann::json report_json(const Problem& p, const PlaceReport& r) {
   j["pins"] = r.pins;
   j["before"] = metrics(r.before);
   j["after"] = metrics(r.after);
+  if (p.exit_weight > 0) j["before"]["exits_blocked_mm"] = mm(r.before.exits_blocked), j["after"]["exits_blocked_mm"] = mm(r.after.exits_blocked);
   j["legal"] = r.legal;
   // Weighted HPWL is reported in "signal-mm" (divided by the signal weight 10, so power nets count 0.1).
   j["bounds"] = {{"lb_fixed_rotation_mm", mm(r.lb_fixed_rot) / kSignalWeight},

@@ -39,6 +39,14 @@ struct CopperShape {
   Coord need = 0;
 };
 
+// The way out of a pin (exits.hpp): offsets from the footprint origin.
+struct Exit {
+  Box box;
+  Point out;                    // unit vector along the board's axes, away from the part
+  model::LayerMask layers = 0;
+  model::NetId net = 0;         // board net id of the pin
+};
+
 struct PartGeom {               // one rotation of a part, offsets from the footprint origin
   std::array<std::vector<Shape>, 2> cy;  // courtyard polygons per side (empty = no courtyard on that side)
   std::vector<Shape> through;   // drilled holes and plated-through pad copper (obstacles on both sides)
@@ -50,6 +58,8 @@ struct PartGeom {               // one rotation of a part, offsets from the foot
   // copper against the edge (copper_edge_clearance); a courtyard may reach a little past it.
   std::array<std::vector<Shape>, 2> cy_in;
   Box edge_box;                 // bounding box of the inset courtyards and pads inflated by the edge clearance
+  std::vector<Exit> exits;      // only with ExtractOptions::exit_weight
+  Box exit_box;                 // bounding box of `exits`
 };
 
 // Orientation state of a part (Placement::rot): bits 0–1 = quarter turns r, bit 2 = flipped to the other side.
@@ -87,6 +97,7 @@ struct Part {
   int side_in(int state) const { return side ^ (flipped(state) ? 1 : 0); }
   double angle_of(int state) const { return flipped(state) ? -angle0 + 90.0 * (state & 3) : angle0 + 90.0 * (state & 3); }
   std::vector<int> pins;        // indices into Problem::pins
+  std::vector<model::NetId> board_nets;  // of its pads, sorted; only with ExtractOptions::exit_weight
   Coord area = 0;               // courtyard box area incl. clearance (nm², saturating), for spreading
   std::uint64_t shape_key = 0;  // equal keys = interchangeable footprints (swap moves)
 };
@@ -141,6 +152,7 @@ struct Problem {
   Coord pair_clearance(int a, int b) const {
     return pair_need.empty() ? clearance : std::max(clearance, pair_need[z(a) * parts.size() + z(b)]);
   }
+  std::int64_t exit_weight = 0;              // cost units per nm of blocked ways out (exits.hpp); 0 = not counted
   std::vector<std::string> notes;            // extraction decisions worth reporting
 
   int movable_count() const;
@@ -217,6 +229,8 @@ struct ExtractOptions {
   // Constraints from outside (`--constraints`): ties, distances, rooms and fixed parts. `soft_pct` scales the soft distances.
   std::shared_ptr<const Constraints> constraints;
   int soft_pct = 100;
+  // Keep the ways out of chips' signal pins open (exits.hpp, doc 04 §16): mm of signal wire that 1 mm of blocked way costs (0 = off).
+  double exit_weight = 0;
 };
 
 // Builds the problem. `rules` and `board_path` give the courtyard clearance (custom rules or .kicad_pro).
