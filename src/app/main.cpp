@@ -48,6 +48,7 @@
 #include "server/messages.hpp"
 #include "server/viewer_server.hpp"
 #include "learn/knowledge_base.hpp"
+#include "passes/close_gaps.hpp"
 #include "passes/style.hpp"
 #include "route/cut_test.hpp"
 #include "route/diff_pair.hpp"
@@ -234,6 +235,48 @@ int cmd_rules(const std::string& path, const std::string& mode_s, const std::str
 
 // A copy of a board with `count` copper layers (BoardEditor::set_copper_layer_count), its project files beside it so KiCad and the
 // router read the same rules: the boards `route --try-layers` routes, for judging each count on its own (doc 05 §53).
+// Closes the open connections of a finished board that a very fine lattice, or moving other nets' copper aside a little, can close.
+int cmd_close(const std::string& in, const std::string& out, const std::string& json_out, double pitch_um, double slack_um, const std::vector<std::string>& no_tracks_on,
+              const std::vector<std::string>& only) {
+  namespace fs = std::filesystem;
+  auto lb = tmk::io::read_board_file(in);
+  const auto rules = tmk::io::read_design_rules(in);
+  tmk::passes::CloseGapsOptions o;
+  o.pitch = static_cast<tmk::Coord>(pitch_um * 1000);
+  o.slack = static_cast<tmk::Coord>(slack_um * 1000);
+  for (const auto& name : no_tracks_on) {
+    const int l = lb.board.copper_index(name);
+    if (l < 0) throw std::runtime_error("--no-tracks-on: no copper layer " + name);
+    o.no_track_layers |= tmk::model::layer_bit(l);
+  }
+  if (!only.empty())
+    for (const auto& n : lb.board.nets)
+      if (std::find(only.begin(), only.end(), n.name) == only.end()) o.skip_nets.push_back(n.id);
+  const auto t0 = std::chrono::steady_clock::now();
+  const auto r = tmk::passes::close_gaps(lb.board, rules, o, [](const std::string& l) { std::printf("%s\n", l.c_str()); });
+  const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  nlohmann::json steps = nlohmann::json::array();
+  int closed = 0;
+  for (const auto& s : r.steps) {
+    closed += s.closed ? 1 : 0;
+    steps.push_back({{"net", lb.board.nets[static_cast<std::size_t>(s.net)].name}, {"from", s.from}, {"to", s.to}, {"closed", s.closed}, {"nudged", s.nudged}, {"moved", s.moved},
+                     {"max_move_mm", s.max_move_mm}, {"length_mm", s.length_mm}, {"vias", s.vias}, {"why", s.why}, {"work", s.work}});
+  }
+  tmk::io::BoardEditor ed(lb);
+  for (auto it = r.gone_tracks.rbegin(); it != r.gone_tracks.rend(); ++it) ed.remove_track(static_cast<std::size_t>(*it));
+  for (auto it = r.gone_vias.rbegin(); it != r.gone_vias.rend(); ++it) ed.remove_via(static_cast<std::size_t>(*it));
+  for (const auto& t : r.tracks) ed.add_track(t);
+  for (const auto& v : r.vias) ed.add_via(v);
+  ed.save(out);
+  for (const char* ext : {".kicad_pro", ".kicad_dru"})
+    if (const fs::path src = fs::path(in).replace_extension(ext); fs::exists(src) && fs::absolute(in) != fs::absolute(out))
+      fs::copy_file(src, fs::path(out).replace_extension(ext), fs::copy_options::overwrite_existing);
+  if (!json_out.empty())
+    std::ofstream(json_out) << nlohmann::json{{"board", in}, {"open_before", r.open_before}, {"open_after", r.open_after}, {"closed", closed}, {"steps", steps}, {"work", r.work}, {"seconds", sec}}.dump(1) << "\n";
+  std::printf("close: %d of %d open connections closed, %d left (%.1f s)\n", closed, r.open_before, r.open_after, sec);
+  return 0;
+}
+
 int cmd_layers(const std::string& in, int count, const std::string& out) {
   namespace fs = std::filesystem;
   auto lb = tmk::io::read_board_file(in);
@@ -705,11 +748,12 @@ int cmd_escape(const std::string& path, const std::string& json_path, bool flow,
   return 0;
 }
 
-int cmd_debug_seg(const std::string& path, const std::vector<double>& v, int layer, double width_mm, const std::string& netname) {
+int cmd_debug_seg(const std::string& path, const std::vector<double>& v, int layer, double width_mm, const std::string& netname, bool soft_zones) {
   auto lb = tmk::io::read_board_file(path);
   const auto rules = tmk::io::read_design_rules(path);
   tmk::model::Board b = lb.board;
   tmk::route::Obstacles obs(b, rules);
+  obs.set_soft_zones(soft_zones);
   tmk::model::NetId net = 0;
   for (std::size_t i = 0; i < b.nets.size(); ++i)
     if (b.nets[i].name == netname) net = static_cast<tmk::model::NetId>(i);
@@ -717,6 +761,13 @@ int cmd_debug_seg(const std::string& path, const std::vector<double>& v, int lay
   const tmk::geom::Point e{static_cast<tmk::Coord>(v[2] * 1e6), static_cast<tmk::Coord>(v[3] * 1e6)};
   const tmk::Coord w = static_cast<tmk::Coord>(width_mm * 1e6);
   std::printf("segment_state %d (net %d)\n", obs.segment_state(a, e, layer, w, net, true, nullptr), static_cast<int>(net));
+  // Where along the segment, and by which kind of obstacle.
+  for (int i = 0; i <= 40; ++i) {
+    const tmk::geom::Point p{a.x + (e.x - a.x) * i / 40, a.y + (e.y - a.y) * i / 40};
+    const long o0 = obs.rej_outside, c0 = obs.rej_copper, r0 = obs.rej_other;
+    if (obs.disk_state(p, layer, w / 2, net, 0, false) != 0)
+      std::printf("  blocked at %.4f %.4f by %s\n", tmk::nm_to_mm(p.x), tmk::nm_to_mm(p.y), obs.rej_outside > o0 ? "the board outline" : obs.rej_copper > c0 ? "copper" : obs.rej_other > r0 ? "a hole, edge, mask opening or keepout" : "?");
+  }
   const auto s = tmk::geom::Shape::segment(a, e, w / 2);
   for (const auto& it : obs.copper().items) {
     if (it.removed || !(it.layers & tmk::model::layer_bit(layer))) continue;
@@ -1797,6 +1848,17 @@ static int run_main(int argc, char** argv) {
   walled_cmd->add_option("--json", wa_json, "Write the walled-in pins as JSON");
   walled_cmd->add_flag("--soft-zones", wa_soft, "Zone fills of other nets, and net-less copper graphics on the pin, are no walls (route --soft-zones, --soft-copper-graphics)");
   walled_cmd->add_flag("--via-in-pad", wa_vip, "A via may sit in the pin's own pad (route --via-in-pad)");
+  auto* close_cmd = app.add_subcommand("close", "Close the last open connections of a finished board: a search on a very fine lattice near each, with other nets' tracks moved aside a little where that is all a way misses (doc 05 §88)");
+  std::string cg_in, cg_out, cg_json;
+  double cg_pitch = 20, cg_slack = 100;
+  std::vector<std::string> cg_layers, cg_nets;
+  close_cmd->add_option("board", cg_in, "A routed board")->required()->check(CLI::ExistingFile);
+  close_cmd->add_option("-o,--output", cg_out, "Output .kicad_pcb (the board's .kicad_pro and .kicad_dru are copied next to it)")->required();
+  close_cmd->add_option("--json", cg_json, "Write what was tried and closed as JSON");
+  close_cmd->add_option("--pitch-um", cg_pitch, "Lattice pitch in micrometres (default 20)")->check(CLI::Range(5.0, 200.0));
+  close_cmd->add_option("--slack-um", cg_slack, "How far a way may miss the rules to unlocked tracks and vias, which are then moved aside (default 100; 0 = move nothing)")->check(CLI::Range(0.0, 400.0));
+  close_cmd->add_option("--no-tracks-on", cg_layers, "Copper layers that take no new tracks (comma-separated)")->delimiter(',');
+  close_cmd->add_option("--net", cg_nets, "Only this net (repeatable)");
   auto* layers_cmd = app.add_subcommand("layers", "Write a copy of a board with another copper layer count (inner layers added, or empty ones removed; doc 05 §53)");
   std::string ly_in, ly_out;
   int ly_count = 0;
@@ -1836,6 +1898,8 @@ static int run_main(int argc, char** argv) {
   dseg->add_option("--layer", ds_layer);
   dseg->add_option("--width", ds_width);
   dseg->add_option("--net", ds_net);
+  bool ds_soft = false;
+  dseg->add_flag("--soft-zones", ds_soft);
   auto* dbg = app.add_subcommand("debug-pad", "Print the router's legality map around a pad");
   dbg->group("");
   std::string d_board, d_ref, d_num;
@@ -1922,7 +1986,7 @@ static int run_main(int argc, char** argv) {
     if (*selftest) return cmd_selftest_edit(st_in, st_out);
     if (*srj_in) return cmd_srj_import(si_in, si_out, si_clearance, si_hole, si_json, si_margin, si_unpointed);
     if (*srj_out) return cmd_srj_export(so_board, so_problem, so_out, so_json);
-    if (*dseg) return cmd_debug_seg(ds_board, ds_pts, ds_layer, ds_width, ds_net);
+    if (*dseg) return cmd_debug_seg(ds_board, ds_pts, ds_layer, ds_width, ds_net, ds_soft);
     if (*rep) {
       const auto summary = nlohmann::json::parse(std::ifstream(rep_json));
       std::ofstream(rep_out) << tmk::report::render(summary, tmk::report::format_for_path(rep_out), std::filesystem::path(rep_json).filename().string());
@@ -1952,6 +2016,7 @@ static int run_main(int argc, char** argv) {
     }
     if (*fc_cmd) return cmd_footprint_check(fc_board, fc_refs, fc_trusted, fc_trust_all, fc_opt, fc_all, fc_strict, fc_json, fc_view, fc_port, fc_host, fc_token, fc_insecure);
     if (*style_cmd) return cmd_style(sty_board, sty_json, sty_conn);
+    if (*close_cmd) return cmd_close(cg_in, cg_out, cg_json, cg_pitch, cg_slack, cg_layers, cg_nets);
     if (*layers_cmd) return cmd_layers(ly_in, ly_count, ly_out);
     if (*walled_cmd) return cmd_walled(wa_board, wa_pins, wa_soft, wa_vip, wa_json);
     if (*cuts_cmd) return cmd_cuts(cu_board, cu_rules, cu_clearance, cu_max_gap, cu_json);

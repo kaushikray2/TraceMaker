@@ -3821,3 +3821,30 @@ connections are planned (`line_crossings` in `router.cpp`, also used by `--order
 congestion and at least 11.5 crossings per connection (`kTwoLayerCrossings`), the "next" advice adds a line suggesting `--try-layers 2,4`.
 The threshold comes from the router's count on all 200 srj20 boards. The eight boards above it (11.8-14.6) were never routed clean on two
 layers. The highest board that has been routed clean is at 11.0 (`bench/records/m26/f9`). The routing is unchanged.
+
+## 88. Closing the last gaps (`tracemaker close`, 2026-12-29, D201)
+
+**Problem.** The router's lattice is about a quarter of width plus clearance, 0.1 mm on a usual board. A way between two fine-pitch tracks
+that is legal, or misses the rules by a few um, does not show on it, so the connection stays open.
+
+**Change.** `tracemaker close BOARD -o OUT` (`src/passes/close_gaps`) takes the open connections of a finished board one by one, the
+shortest first, and searches each near its two ends:
+
+- The lattice is 20 um, laid through one end's centre and then the other's, with the router's exact checks. Zone fills are no obstacle,
+  since KiCad refills them, and count as copper that joins their net.
+- A place that misses the rules by at most `--slack-um` (100) to unlocked tracks and vias can be crossed at a price. That copper is then
+  moved aside by the realizer (`route/legalize.hpp`). Locked, tuned and free copper is never moved.
+- A connection is kept only when no pads that were joined come apart, fewer pieces are open and the DRC finds no more faults of any
+  kind. Otherwise the board stays as it was.
+- `--no-tracks-on` keeps the new tracks off layers. The work is bounded per attempt and in all, so equal input gives equal output.
+
+A fill is not computed, so a track that cuts a pour in two shows only in KiCad's DRC with zones refilled. Judge the result with that.
+
+**Measured** on 27 AUTO results with open connections, from the pinned phase-4-end router and with the layers each board was routed with
+banned (KiCad 10.0.9, zones refilled): 157 open before, 145 after. Seven boards are better with no new fault. ThePurple went 1 to 0 and
+2 to 0 on two placements, the second with one starved thermal more. On jamesturton two starved thermals came for no gain, as a pour was cut.
+None of the seven better boards is one of the original designs. The slowest took 61 s. Moves of up to 0.2 and 0.3 mm closed no more in all and ran
+out of time on the fullest boards. Most of what stays open has no way within 0.1 mm of the rules at all.
+
+**Not closed on purpose.** zl2brg's last pin sits in a solder-mask window its connector draws over several pins. KiCad allows the track by
+clearance but counts seven more solder-mask bridges, so the router's rule to keep out of such windows stands.

@@ -63,6 +63,10 @@ SUBCOMMANDS:
                               (doc 05 §67)
   walled                      Pins no track can leave past the board's fixed copper on any
                               layer, with no room for a via (doc 20 §2.4)
+  close                       Close the last open connections of a finished board: a search
+                              on a very fine lattice near each, with other nets' tracks
+                              moved aside a little where that is all a way misses (doc 05
+                              §88)
   layers                      Write a copy of a board with another copper layer count (inner
                               layers added, or empty ones removed; doc 05 §53)
   srj-import                  Convert a Simple Route JSON problem (tscircuit) to a KiCad board
@@ -1180,6 +1184,36 @@ OPTIONS:
           --via-in-pad        A via may sit in the pin's own pad (route --via-in-pad)
 ```
 
+### `tracemaker close`
+
+```text
+Close the last open connections of a finished board: a search on a very fine
+lattice near each, with other nets' tracks moved aside a little where that is
+all a way misses (doc 05 §88)
+
+
+tracemaker close [OPTIONS] board
+
+
+POSITIONALS:
+  board TEXT:FILE REQUIRED    A routed board
+
+OPTIONS:
+  -h,     --help              Print this help message and exit
+  -o,     --output TEXT REQUIRED
+                              Output .kicad_pcb (the board's .kicad_pro and .kicad_dru are
+                              copied next to it)
+          --json TEXT         Write what was tried and closed as JSON
+          --pitch-um FLOAT:FLOAT in [5 - 200]
+                              Lattice pitch in micrometres (default 20)
+          --slack-um FLOAT:FLOAT in [0 - 400]
+                              How far a way may miss the rules to unlocked tracks and vias,
+                              which are then moved aside (default 100; 0 = move nothing)
+          --no-tracks-on TEXT ...
+                              Copper layers that take no new tracks (comma-separated)
+          --net TEXT ...      Only this net (repeatable)
+```
+
 ### `tracemaker layers`
 
 ```text
@@ -1355,6 +1389,10 @@ OPTIONS:
           --arrange INT:NONNEGATIVE
                               full: arrange the big parts first and place the rest round the
                               K-th best arrangement (1, 2, ...; 0 = off; doc 04 §14)
+          --exits FLOAT:FLOAT in [0 - 100]
+                              full, refine: keep the ways out of chips' signal pins open: mm
+                              of signal HPWL that 1 mm of blocked way costs (0 = off, the
+                              default; doc 04 §16)
           --json TEXT         Write the placement report as JSON
   -v,     --verbose           Log the spreading iterations
           --route-check INT   Route the input and the new placement with this work budget (A*
