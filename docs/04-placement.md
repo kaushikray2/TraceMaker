@@ -29,7 +29,9 @@ Extracted from the KiCad project (doc 08):
 - **Footprint geometry**: courtyard polygons (`F.CrtYd`/`B.CrtYd`; fallback: pad + fab bounding box with
   margin), pads per layer, through-hole flag (blocks both sides), 3D height if present (for keepouts).
 - **Fixed objects**: locked footprints, user-fixed groups, mounting holes, edge connectors (default),
-  board outline, cutouts, keepout rule areas with `footprints` disallowed.
+  board outline, cutouts, keepout rule areas with `footprints` disallowed,
+  and rule areas with `tracks` disallowed (an antenna's): no pad that has to be connected may lie in one,
+  unless a copper area of its net may reach it there.
 - **Allowed states** per footprint: sides (SMD both, THT top only by default), rotations (0/90/180/270
   default; 45° steps opt-in; free angle opt-in), placement region (rule-area membership).
 - **Courtyard clearance** from the board's `courtyard_clearance` rule and custom rules.

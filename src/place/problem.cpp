@@ -448,6 +448,12 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
   const model::LayerMask all_layers = p.copper_layers >= 64 ? ~model::LayerMask{0} : (model::LayerMask{1} << p.copper_layers) - 1;
   const Coord hole_need = std::max({rules.minimums.hole_clearance, rules.default_class().clearance, custom_max});
   std::vector<std::vector<CopperShape>> fp_copper(b.footprints.size());
+  std::vector<int> net_pads(b.nets.size() + 1, 0);
+  std::vector<std::uint8_t> poured(b.nets.size() + 1, 0);
+  for (const auto& pd : b.pads)
+    if (pd.net > 0) ++net_pads[z(pd.net)];
+  for (const auto& zn : b.zones)
+    if (!zn.rule_area && !zn.teardrop && zn.net > 0) poured[z(zn.net)] = 1;
   for (const auto& it : cm.items) {
     if (it.kind == drc::ItemKind::Zone) continue;  // zone fills are regenerated around the new placement
     Coord need = net_need(it.net);
@@ -468,6 +474,7 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
     }
     for (const auto& s : it.shapes) {
       CopperShape cs{s, it.layers, it.net, need};
+      if (it.kind == drc::ItemKind::Pad && it.net > 0) cs.joins = net_pads[z(it.net)] > 1, cs.poured = poured[z(it.net)] != 0;
       if (it.footprint >= 0) fp_copper[z(it.footprint)].push_back(std::move(cs));
       else p.fixed_copper.push_back(std::move(cs));
     }
@@ -563,6 +570,11 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
     }
     if (k.side[0] || k.side[1]) p.keepouts.push_back(std::move(k));
   }
+
+  // Areas without tracks (an antenna's, mostly): KiCad accepts a pad there, but nothing can connect it.
+  for (const auto& zn : b.zones)
+    if (zn.rule_area && zn.keepout_tracks && zn.footprint < 0 && zn.copper && !zn.outline.empty() && zn.outline.front().size() >= 3)
+      p.no_tracks.push_back(NoTracks{Shape::polygon(zn.outline.front(), 0), zn.copper, !zn.keepout_pour});
 
   // Pads with routed copper on them pin their footprint (moving would break the routing).
   std::vector<Point> track_ends;
@@ -745,7 +757,7 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
       }
       for (const auto& cs : fp_copper[fi]) {
         g.copper.push_back(CopperShape{rot_shape(pre(translated(cs.s, Point{} - fp.pos))), fl ? flip_layers(cs.layers, p.copper_layers) : cs.layers,
-                                       cs.net, cs.need});
+                                       cs.net, cs.need, cs.joins, cs.poured});
         g.copper_box.add(g.copper.back().s.box);
       }
       g.body.add(g.copper_box);

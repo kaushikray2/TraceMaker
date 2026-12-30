@@ -1587,6 +1587,50 @@ TEST_CASE("constraints: a distance also keeps drilled pins of a part on the othe
   CHECK(!L.pair_conflict(chip, c, 0, flat, near, 0));  // nothing of it reaches the chip's side
 }
 
+TEST_CASE("a pin that has to be connected stays out of an area without tracks", "[place]") {
+  const auto dir = std::filesystem::temp_directory_path() / ("tm_no_tracks_" + std::to_string(::getpid()));
+  std::filesystem::create_directories(dir);
+  const std::string path = (dir / "b.kicad_pcb").string();
+  auto part = [](const std::string& ref, double x, const char* n1, const char* n2) {
+    return "(footprint \"L:P\" (layer \"F.Cu\") (at " + std::to_string(x) + " 30) (property \"Reference\" \"" + ref + "\" (at 0 0) (layer \"F.SilkS\"))"
+           "(fp_rect (start -1.5 -1) (end 1.5 1) (stroke (width 0.05) (type solid)) (fill no) (layer \"F.CrtYd\"))"
+           "(pad \"1\" smd rect (at -1 0) (size 0.8 0.8) (layers \"F.Cu\") (net " + n1 + "))(pad \"2\" smd rect (at 1 0) (size 0.8 0.8) (layers \"F.Cu\") (net " + n2 + ")))\n";
+  };
+  // the upper 10 mm of the board without tracks; net G has a copper area, net X a single pad
+  auto extract_with = [&](const char* layers, const char* pour) {
+    std::ofstream(path) << "(kicad_pcb (version 20241229) (generator \"t\") (general (thickness 1.6)) (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user) (31 \"F.CrtYd\" user))\n"
+                           "(net 0 \"\")(net 1 \"A\")(net 2 \"G\")(net 3 \"X\")\n(gr_rect (start 0 0) (end 60 40) (stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\"))\n"
+                           "(zone (net 0) (net_name \"\") (layers " << layers << ") (uuid \"1\") (hatch edge 0.5) (keepout (tracks not_allowed) (vias not_allowed) (pads allowed) (copperpour " << pour << ") (footprints allowed))"
+                           " (polygon (pts (xy 0 0) (xy 60 0) (xy 60 10) (xy 0 10))))\n"
+                           "(zone (net 2) (net_name \"G\") (layer \"B.Cu\") (uuid \"2\") (hatch edge 0.5) (polygon (pts (xy 0 0) (xy 60 0) (xy 60 40) (xy 0 40))))\n"
+                        << part("R1", 10, "1 \"A\"", "1 \"A\"") << part("C1", 20, "2 \"G\"", "2 \"G\"") << part("T1", 30, "3 \"X\"", "0 \"\"") << ")\n";
+    return extract(io::read_board_file(path).board, io::read_design_rules(path), path, {});
+  };
+  auto at = [](const Problem& p, const std::string& ref) {
+    for (std::size_t i = 0; i < p.parts.size(); ++i)
+      if (p.parts[i].ref == ref) return static_cast<int>(i);
+    return -1;
+  };
+  const Point in{30 * MM, 5 * MM}, below{30 * MM, 20 * MM}, edge{30 * MM, 10'300'000};
+  const Problem p = extract_with("\"F.Cu\" \"B.Cu\"", "not_allowed");
+  REQUIRE(p.no_tracks.size() == 1);
+  const Legality L(p);
+  Raster grid(p, 100'000);
+  for (const char* ref : {"R1", "C1"}) {
+    const int i = at(p, ref);
+    CHECK_FALSE(L.inside_ok(i, in, 0));
+    CHECK_FALSE(L.inside_ok(i, edge, 0));  // a part of the pad reaches in
+    CHECK_FALSE(grid.free_reference(i, in, 0));
+    CHECK(L.inside_ok(i, below, 0));
+  }
+  CHECK(L.inside_ok(at(p, "T1"), in, 0));  // nothing to connect
+  const Problem back = extract_with("\"B.Cu\"", "not_allowed");  // the pads' own side is open
+  CHECK(Legality(back).inside_ok(at(back, "R1"), in, 0));
+  const Problem open = extract_with("\"F.Cu\" \"B.Cu\"", "allowed");  // the copper area may reach its own pads
+  CHECK(Legality(open).inside_ok(at(open, "C1"), in, 0));
+  CHECK_FALSE(Legality(open).inside_ok(at(open, "R1"), in, 0));
+}
+
 TEST_CASE("legality: the inside test gives the same answer whatever was asked before", "[place][constraints]") {
   Problem p = board(60 * MM, 40 * MM);
   p.outline = {{0, 0}, {60 * MM, 0}, {60 * MM, 40 * MM}, {33 * MM, 40 * MM}, {21 * MM, 17 * MM}, {9 * MM, 40 * MM}, {0, 40 * MM}};  // a notch from below

@@ -148,6 +148,10 @@ bool Legality::inside_ok(int part, Point pos, int rot, bool lenient) const {
     if (near_edge(pd, ec, !lenient)) return false;
     if (!in_board(pd.pts[0] + pos)) return false;
   }
+  if (!lenient)
+    for (const auto& k : p_.no_tracks)
+      for (const auto& cs : g.copper)
+        if (k.shuts(cs) && closer(k.poly, Point{}, cs.s, pos, 1)) return false;
   // Fixed board copper (tracks, vias, copper graphics and text).
   if (!lenient)
     for (const auto& cs : g.copper) {
@@ -377,19 +381,32 @@ Raster::Raster(const Problem& p, Coord cell) : p_(p), h_(cell) {
     keep_[s].assign(n, 0);
   }
   // Keepouts: cells whose centre is inside, or that an edge of the keepout crosses.
-  for (const auto& k : p.keepouts) {
+  auto cells_under = [&](const Shape& poly) {
     std::vector<std::uint8_t> m(n, 0);
-    const Box kb = k.poly.box;
+    const Box kb = poly.box;
     for (int y = 0; y < ny_; ++y)
       for (int x = 0; x < nx_; ++x) {
         const Point c{ox_ + x * h_ + h_ / 2, oy_ + y * h_ + h_ / 2};
         if (c.x < kb.x0 || c.x > kb.x1 || c.y < kb.y0 || c.y > kb.y1) continue;
-        if (geom::point_in_polygon(c, k.poly.pts)) m[z(y * nx_ + x)] = 1;
+        if (geom::point_in_polygon(c, poly.pts)) m[z(y * nx_ + x)] = 1;
       }
-    mark_path(k.poly.pts, true, m, 1);
+    mark_path(poly.pts, true, m, 1);
+    return m;
+  };
+  for (const auto& k : p.keepouts) {
+    const auto m = cells_under(k.poly);
     for (int s = 0; s < 2; ++s)
       if (k.side[s])
         for (std::size_t i = 0; i < n; ++i) keep_[s][i] = static_cast<std::uint16_t>(keep_[s][i] | m[i]);
+  }
+  if (!p.no_tracks.empty())
+    for (int s = 0; s < 2; ++s) no_tracks_[s].assign(n, 0);
+  for (const auto& k : p.no_tracks) {
+    const auto m = cells_under(k.poly);
+    const int sides = copper_sides(p, k.layers);
+    for (int s = 0; s < 2; ++s)
+      if (sides & (1 << s))
+        for (std::size_t i = 0; i < n; ++i) no_tracks_[s][i] = static_cast<std::uint16_t>(no_tracks_[s][i] | m[i]);
   }
   for (int s = 0; s < 2; ++s) fixed_[s].assign(n, 0);
   for (const auto& cs : p.fixed_copper) {
@@ -401,6 +418,7 @@ Raster::Raster(const Problem& p, Coord cell) : p_(p), h_(cell) {
     build_sat(blocked_[s], sat_blocked_[s]);
     build_sat(keep_[s], sat_keep_[s]);
     build_sat(fixed_[s], sat_fixed_[s]);
+    if (!no_tracks_[s].empty()) build_sat(no_tracks_[s], sat_no_tracks_[s]);
   }
 }
 
@@ -500,6 +518,9 @@ bool Raster::free_impl(int part, Point pos, int rot, bool sat) const {
   const Coord cinfl = std::max({p_.max_need, p_.clearance, kThroughMargin, kThroughThrough}) + 1;
   for (const auto& cs : g.copper) {
     const int sides = copper_sides(p_, cs.layers);
+    if (cs.joins)
+      for (int s = 0; s < 2; ++s)
+        if ((sides & (1 << s)) && !no_tracks_[s].empty() && hit(no_tracks_[s], sat_no_tracks_[s], shift(cs.s.box, pos))) return false;
     for (int s = 0; s < 2; ++s)
       if ((sides & (1 << s)) && (hit(occ_[s], sat_occ_[s], shift(cs.s.box, pos).inflated(cinfl)) ||
                                  hit(fixed_[s], sat_fixed_[s], shift(cs.s.box, pos).inflated(cinfl))))

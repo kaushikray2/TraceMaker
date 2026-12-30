@@ -37,6 +37,8 @@ struct CopperShape {
   model::LayerMask layers = 0;
   model::NetId net = 0;         // board net id (0 = no net)
   Coord need = 0;
+  bool joins = false;           // a pad that has to be reached: its net has another pad
+  bool poured = false;          // ... and copper areas of the net are on the board, which may reach it without a track
 };
 
 // The way out of a pin (exits.hpp): offsets from the footprint origin.
@@ -128,6 +130,14 @@ struct Keepout {
   bool side[2] = {false, false};
 };
 
+// An area where no track may run on `layers`: a pad that has to be reached cannot lie in it.
+struct NoTracks {
+  Shape poly;
+  model::LayerMask layers = 0;
+  bool pour = false;            // copper areas may enter it
+  bool shuts(const CopperShape& c) const { return c.joins && !(c.layers & ~layers) && !(pour && c.poured); }
+};
+
 struct Problem {
   std::vector<Part> parts;
   std::vector<Pin> pins;
@@ -137,6 +147,7 @@ struct Problem {
   std::vector<Shape> edges;                  // every Edge.Cuts piece as segments (r = 0)
   std::vector<Shape> margins;                // Margin layer pieces with their stroke: KiCad holds pads off them too (D192)
   std::vector<Keepout> keepouts;
+  std::vector<NoTracks> no_tracks;
   std::vector<CopperShape> fixed_copper;     // board copper that never moves: tracks, vias, copper graphics and text
   Coord max_need = 0;                        // largest copper clearance any item asks for
   int copper_layers = 2;

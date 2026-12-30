@@ -103,6 +103,8 @@ Bins make_bins(const Problem& p) {
     };
     for (const auto& k : p.keepouts)
       if (k.side[s]) clear_box(k.poly.box, [&](Point c) { return geom::point_in_polygon(c, k.poly.pts); });
+    for (const auto& k : p.no_tracks)
+      if (k.layers & model::layer_bit(s == 0 ? 0 : p.copper_layers - 1)) clear_box(k.poly.box, [&](Point c) { return geom::point_in_polygon(c, k.poly.pts); });
     for (const auto& pt : p.parts) {
       if (pt.movable) continue;
       const PartGeom& g = pt.geom[0];
