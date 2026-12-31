@@ -801,6 +801,8 @@ is now drawn in the part's own frame; along the board's axes a 0402 at 35 degree
 
 A module on two rows of pins is mostly empty, and was one box per pad (§3): two such modules, or a module and small parts, could lie on each other, and
 KiCad reports nothing without a courtyard. A part that is to be moved now keeps its whole box, unless that spans a quarter of the board.
+A part whose box covers more than half of the board is taken pad by pad until its pads fill half of it (2026-12-31; before, a fifth): on mikoto a locked
+frame of 26 pins, 23 % full, was one block over 90 % of the board, so no other part had a legal place and 49 of 50 gave up their courtyard (63 faults, now 0).
 Where packing with these boxes fails, parts without a courtyard of more than 100 mm² and with more than two pads give up a twentieth of their smaller side
 on every side (`ExtractOptions::interlock`): key switches interlock like this in designers' layouts (1.1 mm on swept-crkbd). Copper and holes keep their clearances.
 

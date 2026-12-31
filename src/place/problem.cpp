@@ -703,7 +703,11 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
       // box unless that is a quarter of the board (KiCad reports nothing when two such modules lie on each other).
       const long double board = static_cast<long double>(p.region.x1 - p.region.x0) * static_cast<long double>(p.region.y1 - p.region.y0);
       const bool body = !fp.locked && !fp.reference.starts_with("REF**") && bb_area < 0.25L * board;
-      if (bb_area <= 100e12L || pads_area >= 0.2L * bb_area || body) {
+      // A frame over more than half of the board (the board's own pin rows round everything else) is no block until its pads fill
+      // half of it: as one, it left no legal place to any other part (mikoto, 26 pads in 23% of a box over 90% of the board).
+      // Not less than half: a radio module on a small board covers a third of it, and nothing may go under that.
+      const long double full = bb_area < 0.5L * board ? 0.2L : 0.5L;
+      if (bb_area <= 100e12L || pads_area >= full * bb_area || body) {
         const bool give = opt.interlock && bb_area > 100e12L && pad_boxes.size() > 2;
         cy0[z(pt.side)].push_back(rect(pad_box, give ? -std::min(pad_box.x1 - pad_box.x0, pad_box.y1 - pad_box.y0) / 20 : kFallbackMargin));
         p.interlocked += give;

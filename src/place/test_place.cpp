@@ -1920,6 +1920,46 @@ TEST_CASE("a module on two rows of pins without a courtyard has a body between t
   }
 }
 
+TEST_CASE("a locked frame of pins round the board leaves its middle to the other parts", "[place]") {
+  // Two rows of 13 pins, 1.7 mm each, on a board of 18 x 33 mm: with 0.25 mm round them they fill 23% of the box.
+  std::string u = "  (footprint \"M\" (layer \"F.Cu\") (locked yes) (at 9 16.5)\n    (property \"Reference\" \"U4\" (at 0 0) (layer \"F.Cu\"))\n";
+  for (int i = 0; i < 26; ++i)
+    u += "    (pad \"" + std::to_string(i) + "\" thru_hole circle (at " + (i < 13 ? "-7.62 " : "7.62 ") + std::to_string((i % 13) * 2.54 - 15.24) + ") (size 1.7 1.7) (drill 1) (layers \"*.Cu\"))\n";
+  const std::string text = "(kicad_pcb (version 20240108) (generator \"pcbnew\")\n"
+                           "  (layers (0 \"F.Cu\" signal) (31 \"B.Cu\" signal) (44 \"Edge.Cuts\" user))\n  (net 0 \"\")\n" + u + "  )\n"
+                           "  (footprint \"R\" (layer \"F.Cu\") (at 40 10)\n    (property \"Reference\" \"R1\" (at 0 0) (layer \"F.Cu\"))\n"
+                           "    (pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\"))\n    (pad \"2\" smd rect (at 1 0) (size 1 1) (layers \"F.Cu\"))\n  )\n"
+                           "  (gr_rect (start 0 0) (end 18 33) (layer \"Edge.Cuts\") (stroke (width 0.1) (type solid)))\n)\n";
+  auto load = [](const std::string& t) {
+    const auto dir = std::filesystem::temp_directory_path() / ("tmk_place_frame_" + std::to_string(::getpid()));
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    const std::string path = (dir / "b.kicad_pcb").string();
+    {
+      std::ofstream(path) << t;
+    }
+    const auto lb = io::read_board_file(path);
+    Problem q = extract(lb.board, io::read_design_rules(path), path);
+    std::filesystem::remove_all(dir);
+    return q;
+  };
+  auto cells = [&](const std::string& end) {
+    std::string t = text;
+    const std::string old = "(end 18 33)";
+    const Problem q = load(t.replace(t.find(old), old.size(), end));
+    return q.parts[q.parts[0].ref == "U4" ? 0 : 1].geom[0].cy[0].size();
+  };
+  const Problem p = load(text);
+  REQUIRE(p.parts.size() == 2);
+  const int u4 = p.parts[0].ref == "U4" ? 0 : 1, r1 = 1 - u4;
+  CHECK(p.parts[static_cast<std::size_t>(u4)].geom[0].cy[0].size() == 26);
+  const Legality L(p);
+  CHECK_FALSE(L.pair_conflict(u4, p.parts[static_cast<std::size_t>(u4)].pos0, 0, r1, Point{9'000'000, 16'500'000}, 0));  // in the middle
+  CHECK(L.pair_conflict(u4, p.parts[static_cast<std::size_t>(u4)].pos0, 0, r1, Point{1'380'000, 16'500'000}, 0));       // on a pin
+  CHECK(cells("(end 18 60)") == 26);  // 53% of the board
+  CHECK(cells("(end 18 70)") == 1);   // 45%: a module with a body
+}
+
 TEST_CASE("ways out: what stands in front of a chip's signal pins costs, and the search moves it aside", "[place][exits]") {
   // A chip with seven 0.4 x 1.2 mm pads at the top and at the bottom, 0.8 mm apart. Pads 1 to 7 (top) carry S1 to S7, but pad 4 VCC; the
   // bottom ones no net, but pad 8 (left corner) S8. C1 lies across pads 4 and 5, R5 has S5 itself.
