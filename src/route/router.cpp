@@ -155,6 +155,10 @@ struct Router::Impl {
       ptr.reset(static_cast<T*>(p));
       cap = nc;
     }
+    void release() {
+      ptr.reset();
+      cap = 0;
+    }
     T& operator[](std::size_t i) { return ptr[i]; }
     const T& operator[](std::size_t i) const { return ptr[i]; }
   };
@@ -169,6 +173,7 @@ struct Router::Impl {
   };
   static_assert(sizeof(SNode) == 16);
   ZeroBuf<SNode> snode;
+  std::size_t snode_written = 0;  // states written since the buffer was last taken fresh (--paged-nodes gives the memory back past the budget)
   // Packed 16-byte per-cell cache (cost, generation stamp, point state, target flag) so each planar
   // neighbour check touches a single cache line instead of four separate arrays.
   struct CellCache {
@@ -2270,9 +2275,8 @@ struct Router::Impl {
         }
       }
     }
-    // The paged store's footprint follows the states a search touches, not the window's worst case, so none of
-    // the degradations below is pre-empted by geometry for it: the same budget binds in the store, at touch
-    // time, against the blocks the search itself touches (NodeStore).
+    // With --paged-nodes the budget counts the states a search really writes, not the window's worst case, so none of
+    // the degradations below is pre-empted by geometry for it: the search itself stops when it passes the budget.
     if (opt.paged_nodes) return true;
     if (opt.search_mem_mb <= 0) return true;
     auto max_cells = [&](std::size_t D) {
@@ -2354,6 +2358,12 @@ struct Router::Impl {
     const std::size_t D = opt.bend_states && !mem_fast_bends ? 9 : 1;  // direction states per lattice point
     const std::size_t states = cells * static_cast<std::size_t>(nl) * D;
     // Grow search buffers geometrically (1.5x) via demand-zeroed calloc without re-zeroing existing entries.
+    // The buffer is demand-zeroed: only the pages a search wrote take memory. With --paged-nodes those of earlier searches
+    // are given back once together they pass the budget, so the searches of one variant do not add up.
+    if (opt.paged_nodes && opt.search_mem_mb > 0 && snode_written > static_cast<std::size_t>(opt.search_mem_mb) * 1024 * 1024 / sizeof(SNode)) {
+      snode.release();
+      snode_written = 0;
+    }
     snode.ensure(states);
     const std::size_t lcells_need = cells * static_cast<std::size_t>(nl);
     // Clear previous search's target flags before potentially reallocating ccache.
@@ -2622,7 +2632,7 @@ struct Router::Impl {
     // --paged-nodes: the window is never drawn in, and --search-mem bounds the states this search really writes instead.
     const std::size_t mem_states = opt.paged_nodes && opt.search_mem_mb > 0 ? static_cast<std::size_t>(opt.search_mem_mb) * 1024 * 1024 / sizeof(SNode) : 0;
     std::size_t states_written = 0;
-    auto push = [&](std::int64_t g, std::int64_t f, std::size_t st) { ++states_written; open.emplace(f, qkey(g, st)); };
+    auto push = [&](std::int64_t g, std::int64_t f, std::size_t st) { ++states_written; ++snode_written; open.emplace(f, qkey(g, st)); };
     const Point sp = b.pads[static_cast<std::size_t>(c.pad_a)].pos;
     start_stubs.clear();
     (void)sp;

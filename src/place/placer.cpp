@@ -276,19 +276,20 @@ PlaceReport place(const Problem& p, Placement& pl, const PlaceOptions& o) {
   r.after = measure(p, pl, &input);
   r.legal = r.after.new_overlaps == 0 && r.after.new_outside == 0;
   // A fixed part that lies entirely clear of the board (KiCad parks new parts beside it) cannot be a finished placement:
-  // report it by name and make the result not legal, so the exit code says so (D202). Parts that overhang the edge on
-  // purpose touch the board region and stay legal.
+  // report it by name, and the exit code says so (finished(), D202). `legal` stays about what the placer did: no other
+  // attempt could move a fixed part, so a good placement must not be thrown away for one. Parts that overhang the edge on
+  // purpose touch the board region; parts without a connected pad (fiducials, the other outlines of a panel file) do not
+  // belong to this placement.
   if (!p.region.empty())
     for (std::size_t i = 0; i < p.parts.size(); ++i) {
       const auto& pt = p.parts[i];
-      if (pt.movable) continue;
+      if (pt.movable || pt.pins.empty()) continue;
       const Box& bd = pt.geom[pl.rot[i]].body;
       if (bd.empty() || Box{bd.x0 + pl.pos[i].x, bd.y0 + pl.pos[i].y, bd.x1 + pl.pos[i].x, bd.y1 + pl.pos[i].y}.intersects(p.region)) continue;
       r.fixed_off_board.push_back(pt.ref);
       r.notes.push_back(pt.ref + " is fixed (" + (pt.fixed_reason.empty() ? std::string("fixed") : pt.fixed_reason) +
                         ") and lies off the board: the placement is not finished");
     }
-  if (!r.fixed_off_board.empty()) r.legal = false;
   emit("placed", pl);
   stage("final check", t);
   r.seconds_total = since(t_start);
@@ -312,7 +313,7 @@ nlohmann::json report_json(const Problem& p, const PlaceReport& r) {
   j["before"] = metrics(r.before);
   j["after"] = metrics(r.after);
   if (p.exit_weight > 0) j["before"]["exits_blocked_mm"] = mm(r.before.exits_blocked), j["after"]["exits_blocked_mm"] = mm(r.after.exits_blocked);
-  j["legal"] = r.legal;
+  j["legal"] = r.finished();
   // Weighted HPWL is reported in "signal-mm" (divided by the signal weight 10, so power nets count 0.1).
   j["bounds"] = {{"lb_fixed_rotation_mm", mm(r.lb_fixed_rot) / kSignalWeight},
                  {"lb_any_rotation_mm", mm(r.lb_any_rot) / kSignalWeight},

@@ -419,7 +419,7 @@ TEST_CASE("parts dropped beside the board are placed; parts overhanging the edge
   }
 }
 
-TEST_CASE("D202: a part that owns a keepout is placed; a fixed part off the board makes the result not legal", "[place][m28]") {
+TEST_CASE("D202: a part that owns a keepout is placed; a fixed part off the board makes the result not finished", "[place][m28]") {
   // R1 on a 20 x 10 mm board. K1 parked beside it with its own track keepout (footprints allowed: movable).
   // K2 with a keepout that excludes footprints stays fixed. L1 is locked beside the board.
   auto fp = [](const char* ref, double x, double y, const std::string& extra) {
@@ -439,6 +439,8 @@ TEST_CASE("D202: a part that owns a keepout is placed; a fixed part off the boar
                            "  (net 0 \"\") (net 1 \"A\") (net 2 \"B\")\n" +
                            fp("R1", 5, 5, "") + "  )\n" + fp("K1", 40, 5, "") + zone(40, 5, "allowed") + "  )\n" +
                            fp("K2", 50, 5, "") + zone(50, 5, "not_allowed") + "  )\n" + fp("L1", 60, 20, " (locked yes)") + "  )\n" +
+                           "  (footprint \"D\" (layer \"F.Cu\") (at 70 20) (locked yes)\n    (property \"Reference\" \"D1\" (at 0 0) (layer \"F.SilkS\"))\n"
+                           "    (pad \"\" smd circle (at 0 0) (size 1 1) (layers \"F.Cu\")))\n" +
                            "  (gr_rect (start 0 0) (end 20 10) (layer \"Edge.Cuts\") (stroke (width 0.1) (type solid)))\n)\n";
   const auto dir = std::filesystem::temp_directory_path() / ("tmk_place_keepout_" + std::to_string(tmk::platform::current_pid()));
   std::filesystem::remove_all(dir);
@@ -474,8 +476,10 @@ TEST_CASE("D202: a part that owns a keepout is placed; a fixed part off the boar
   const Box& body = p.parts[k].geom[pl.rot[k]].body;
   CHECK(pl.pos[k].x + body.x0 >= 0);
   CHECK(pl.pos[k].x + body.x1 <= 20 * MM);
-  // K2 and L1 are fixed beside the board: named, and the result is not legal.
-  CHECK_FALSE(r.legal);
+  // K2 and L1 are fixed beside the board: named, and the result is not finished. What was placed is legal, so no fallback
+  // throws it away; D1, a locked mark without a connected pad, is no part of the placement.
+  CHECK(r.legal);
+  CHECK_FALSE(r.finished());
   CHECK(r.fixed_off_board == std::vector<std::string>{"K2", "L1"});
 }
 
