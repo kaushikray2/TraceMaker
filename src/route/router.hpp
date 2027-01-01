@@ -104,7 +104,7 @@ struct RouterOptions {
                                 // 2026-11-29, after the ruled-board arm and the #86 keep guard); 2.0 = the
                                 // hardcoded price it was, and slice 3's original default.
   bool allow_vias = true;
-  bool via_retry = false;       // D153 (M22 item 5): a search that stopped at its expansion cap is searched again at once with cheap vias and its busiest layer dearer
+  bool via_retry = false;       // D153 (M22 item 5): a strict search that hit its expansion cap or exact check is searched again at once with cheap vias and its busiest layer dearer
   double polish_fraction = 0;   // share of the budget reserved for rebuilding the open connections of the best state (doc 16)
   int polish_trials = 20;       // seeded orders tried per open connection in the polish
   int lns_open_trials = 0;      // regional rebuild of open connections: seeded orders tried per open connection (0 = off, doc 16 F4)
