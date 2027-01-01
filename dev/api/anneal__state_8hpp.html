@@ -103,6 +103,7 @@ $(function(){initNavTree('anneal__state_8hpp.html','',''); });
 <code>#include &quot;<a class="el" href="rng_8hpp_source.html">core/rng.hpp</a>&quot;</code><br />
 <code>#include &quot;<a class="el" href="anneal_8hpp_source.html">place/anneal.hpp</a>&quot;</code><br />
 <code>#include &quot;<a class="el" href="congestion_8hpp_source.html">place/congestion.hpp</a>&quot;</code><br />
+<code>#include &quot;<a class="el" href="exits_8hpp_source.html">place/exits.hpp</a>&quot;</code><br />
 <code>#include &quot;<a class="el" href="wirelength_8hpp_source.html">place/wirelength.hpp</a>&quot;</code><br />
 </div>
 <p><a href="anneal__state_8hpp_source.html">Go to the source code of this file.</a></p>
@@ -147,7 +148,7 @@ Variables</h2></td></tr>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock"><p>Internal: the incremental annealing state shared by simulated annealing, parallel tempering, large- neighbourhood search and exact windows (anneal.cpp, tempering.cpp, lns.cpp). </p>
 <p>Not part of the public API.</p>
-<p>The state is always legal for the movable parts (every committed move passed the exact test). Its cost is an exact integer, kept incrementally: Σ w·HPWL + α·crossings + β·RUDY overflow. </p>
+<p>The state is always legal for the movable parts (every committed move passed the exact test). Its cost is an exact integer, kept incrementally: Σ w·HPWL + α·crossings + β·RUDY overflow (+ what stands in the ways out of chips' pins, when the problem counts them). </p>
 
 <p class="definition">Definition in file <a class="el" href="anneal__state_8hpp_source.html">anneal_state.hpp</a>.</p>
 </div></div><!-- contents -->

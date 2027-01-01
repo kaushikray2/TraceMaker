@@ -1,5 +1,8 @@
 var namespacetmk_1_1passes =
 [
+    [ "CloseGapsOptions", "structtmk_1_1passes_1_1CloseGapsOptions.html", "structtmk_1_1passes_1_1CloseGapsOptions" ],
+    [ "GapStep", "structtmk_1_1passes_1_1GapStep.html", "structtmk_1_1passes_1_1GapStep" ],
+    [ "CloseGapsResult", "structtmk_1_1passes_1_1CloseGapsResult.html", "structtmk_1_1passes_1_1CloseGapsResult" ],
     [ "OctilinearOptions", "structtmk_1_1passes_1_1OctilinearOptions.html", "structtmk_1_1passes_1_1OctilinearOptions" ],
     [ "OctilinearResult", "structtmk_1_1passes_1_1OctilinearResult.html", "structtmk_1_1passes_1_1OctilinearResult" ],
     [ "OptimizeOptions", "structtmk_1_1passes_1_1OptimizeOptions.html", "structtmk_1_1passes_1_1OptimizeOptions" ],
@@ -19,6 +22,7 @@ var namespacetmk_1_1passes =
     [ "WidenNet", "structtmk_1_1passes_1_1WidenNet.html", "structtmk_1_1passes_1_1WidenNet" ],
     [ "WidenResult", "structtmk_1_1passes_1_1WidenResult.html", "structtmk_1_1passes_1_1WidenResult" ],
     [ "branch_of", "namespacetmk_1_1passes.html#aada7d6297d3ce9984eba4bd13692fbaf", null ],
+    [ "close_gaps", "namespacetmk_1_1passes.html#a75a2968a27816a6083505df39000add7", null ],
     [ "items_within", "namespacetmk_1_1passes.html#a9d6c27288b0616475e85b7cbcb0cdb7e", null ],
     [ "measure_style", "namespacetmk_1_1passes.html#ad9c8875a09d7cf6713ded3307309d89d", null ],
     [ "neck_at_pads", "namespacetmk_1_1passes.html#a90f895067fa6554bccc2eb9cddf36b5b", null ],

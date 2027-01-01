@@ -105,6 +105,8 @@ Public Attributes</h2></td></tr>
 <tr class="memdesc:a01184d9c93a72b7711b7bf932f05e491"><td class="mdescLeft">&#160;</td><td class="mdescRight">MST airwire crossings between different signal nets.  <br /></td></tr>
 <tr class="memitem:a06f1d793f4444dec71db692236f85119" id="r_a06f1d793f4444dec71db692236f85119"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a06f1d793f4444dec71db692236f85119">flipped</a> = 0</td></tr>
 <tr class="memdesc:a06f1d793f4444dec71db692236f85119"><td class="mdescLeft">&#160;</td><td class="mdescRight">parts on the other side than in the input  <br /></td></tr>
+<tr class="memitem:ad89982e6144f4ab3f84493c0872cf957" id="r_ad89982e6144f4ab3f84493c0872cf957"><td class="memItemLeft" align="right" valign="top">std::int64_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad89982e6144f4ab3f84493c0872cf957">exits_blocked</a> = 0</td></tr>
+<tr class="memdesc:ad89982e6144f4ab3f84493c0872cf957"><td class="mdescLeft">&#160;</td><td class="mdescRight">blocked ways out of chips' pins, nm (<a class="el" href="exits_8hpp.html" title="Ways out of a chip&#39;s pins (design doc 04 §16): the strip straight out from each surface-mount signal ...">exits.hpp</a>; only when the problem counts them)  <br /></td></tr>
 <tr class="memitem:adb9bc07351239fe25ba7df20a648e664" id="r_adb9bc07351239fe25ba7df20a648e664"><td class="memItemLeft" align="right" valign="top">std::int64_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#adb9bc07351239fe25ba7df20a648e664">side_vias</a> = 0</td></tr>
 <tr class="memdesc:adb9bc07351239fe25ba7df20a648e664"><td class="mdescLeft">&#160;</td><td class="mdescRight">via estimate of the side assignment (unweighted side_vias)  <br /></td></tr>
 <tr class="memitem:a03aedf7a84b3b7f246108534424441a8" id="r_a03aedf7a84b3b7f246108534424441a8"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a03aedf7a84b3b7f246108534424441a8">overlaps</a> = 0</td></tr>
@@ -122,7 +124,7 @@ Public Attributes</h2></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock">
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00046">46</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00052">52</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 </div><a name="doc-variable-members" id="doc-variable-members"></a><h2 id="header-doc-variable-members" class="groupheader">Member Data Documentation</h2>
 <a id="aa907db5f09110d4898eb190a820564d3" name="aa907db5f09110d4898eb190a820564d3"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#aa907db5f09110d4898eb190a820564d3">&#9670;&#160;</a></span>conflicts</h2>
@@ -138,7 +140,7 @@ Public Attributes</h2></td></tr>
 
 <p>"A/B" pairs and "A/outline" (movable-involved) </p>
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00058">58</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00065">65</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -156,7 +158,25 @@ Public Attributes</h2></td></tr>
 
 <p>MST airwire crossings between different signal nets. </p>
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00049">49</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00055">55</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+
+</div>
+</div>
+<a id="ad89982e6144f4ab3f84493c0872cf957" name="ad89982e6144f4ab3f84493c0872cf957"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ad89982e6144f4ab3f84493c0872cf957">&#9670;&#160;</a></span>exits_blocked</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::int64_t tmk::place::Metrics::exits_blocked = 0</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>blocked ways out of chips' pins, nm (<a class="el" href="exits_8hpp.html" title="Ways out of a chip&#39;s pins (design doc 04 §16): the strip straight out from each surface-mount signal ...">exits.hpp</a>; only when the problem counts them) </p>
+
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00057">57</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -172,7 +192,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00053">53</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00060">60</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -188,7 +208,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00053">53</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00060">60</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -206,7 +226,7 @@ Public Attributes</h2></td></tr>
 
 <p>parts on the other side than in the input </p>
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00050">50</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00056">56</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -224,7 +244,7 @@ Public Attributes</h2></td></tr>
 
 <p>Σ HPWL over all nets, nm. </p>
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00048">48</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00054">54</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -240,7 +260,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00056">56</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00063">63</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -259,7 +279,7 @@ Public Attributes</h2></td></tr>
 <p>Relative to a reference (the input) placement: violations where at least one involved movable part was moved. </p>
 <p>Pairs whose parts both stayed put existed in the input and are not ours. </p>
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00056">56</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00063">63</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -277,7 +297,7 @@ Public Attributes</h2></td></tr>
 
 <p>overlapping pairs that do not overlap in the reference placement (M24: a moved part may keep its input pairs) </p>
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00057">57</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00064">64</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -295,7 +315,7 @@ Public Attributes</h2></td></tr>
 
 <p>violations involving movable parts </p>
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00052">52</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00059">59</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -311,7 +331,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00052">52</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00059">59</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -329,7 +349,7 @@ Public Attributes</h2></td></tr>
 
 <p>via estimate of the side assignment (unweighted side_vias) </p>
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00051">51</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00058">58</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -347,7 +367,7 @@ Public Attributes</h2></td></tr>
 
 <p>Σ weight·HPWL (signal nets weight 10, power nets 1), nm. </p>
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00047">47</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00053">53</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>

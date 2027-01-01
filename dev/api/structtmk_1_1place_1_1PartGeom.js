@@ -6,6 +6,8 @@ var structtmk_1_1place_1_1PartGeom =
     [ "cy", "structtmk_1_1place_1_1PartGeom.html#a55317640ccabc1ca3076e3b677cc46aa", null ],
     [ "cy_in", "structtmk_1_1place_1_1PartGeom.html#a2714678403a39fb54f62b2b1a5fb10e5", null ],
     [ "edge_box", "structtmk_1_1place_1_1PartGeom.html#a64f865a5de5325bbb37d8471e44a4837", null ],
+    [ "exit_box", "structtmk_1_1place_1_1PartGeom.html#a845dffc883634169ba96f3eaf7bd77b8", null ],
+    [ "exits", "structtmk_1_1place_1_1PartGeom.html#a313da4e912b05253a69f67a100abc3c4", null ],
     [ "pads", "structtmk_1_1place_1_1PartGeom.html#a290f4119cedad9d30866afea264823c8", null ],
     [ "through", "structtmk_1_1place_1_1PartGeom.html#ae8ca87586b24e469ea38f100115d30c6", null ]
 ];

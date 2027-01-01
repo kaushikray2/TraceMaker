@@ -2,6 +2,7 @@ var structtmk_1_1place_1_1Metrics =
 [
     [ "conflicts", "structtmk_1_1place_1_1Metrics.html#aa907db5f09110d4898eb190a820564d3", null ],
     [ "crossings", "structtmk_1_1place_1_1Metrics.html#a01184d9c93a72b7711b7bf932f05e491", null ],
+    [ "exits_blocked", "structtmk_1_1place_1_1Metrics.html#ad89982e6144f4ab3f84493c0872cf957", null ],
     [ "fixed_outside", "structtmk_1_1place_1_1Metrics.html#af521232c6187b19027c437f2e64f516c", null ],
     [ "fixed_overlaps", "structtmk_1_1place_1_1Metrics.html#ad28504bb317eb3e36b7305983c6bb4de", null ],
     [ "flipped", "structtmk_1_1place_1_1Metrics.html#a06f1d793f4444dec71db692236f85119", null ],

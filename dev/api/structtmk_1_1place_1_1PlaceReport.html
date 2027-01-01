@@ -118,6 +118,8 @@ Public Attributes</h2></td></tr>
 <tr class="memitem:a9a593e560d2eff854480ee9aa2794b1d" id="r_a9a593e560d2eff854480ee9aa2794b1d"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a9a593e560d2eff854480ee9aa2794b1d">rotation_changes</a> = 0</td></tr>
 <tr class="memitem:a23b63e2237577638f861f55e3d6d13b9" id="r_a23b63e2237577638f861f55e3d6d13b9"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a23b63e2237577638f861f55e3d6d13b9">legalise_failed</a> = 0</td></tr>
 <tr class="memitem:ab907db9635039b64955e3948d2ce15d9" id="r_ab907db9635039b64955e3948d2ce15d9"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab907db9635039b64955e3948d2ce15d9">legalise_placed</a> = 0</td></tr>
+<tr class="memitem:a3978fb1827972dc8396378389cec15b8" id="r_a3978fb1827972dc8396378389cec15b8"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a3978fb1827972dc8396378389cec15b8">packed</a> = false</td></tr>
+<tr class="memdesc:a3978fb1827972dc8396378389cec15b8"><td class="mdescLeft">&#160;</td><td class="mdescRight">the start of the annealing comes from <a class="el" href="namespacetmk_1_1place.html#acfecc33e071a361de6c2f282e25da17e" title="from: where the parts would like to be. Failed parts keep their position of Placement::initial.">pack()</a> (<a class="el" href="structtmk_1_1place_1_1PlaceOptions.html#ac4755a8e074ce47c35d04af5107e61a3" title="Full mode: when the legaliser finds no place for some parts, pack all of them together (pack....">PlaceOptions::pack</a>)  <br /></td></tr>
 <tr class="memitem:abca9dec2a824d7e3a3956295d88bcc1a" id="r_abca9dec2a824d7e3a3956295d88bcc1a"><td class="memItemLeft" align="right" valign="top">std::vector&lt; std::string &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#abca9dec2a824d7e3a3956295d88bcc1a">legalise_failures</a></td></tr>
 <tr class="memdesc:abca9dec2a824d7e3a3956295d88bcc1a"><td class="mdescLeft">&#160;</td><td class="mdescRight">references of the parts that found no position  <br /></td></tr>
 <tr class="memitem:af36a9948e5686e18d2482c660aa13bc4" id="r_af36a9948e5686e18d2482c660aa13bc4"><td class="memItemLeft" align="right" valign="top">double&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af36a9948e5686e18d2482c660aa13bc4">legalise_mean_disp_mm</a> = 0</td></tr>
@@ -128,6 +130,14 @@ Public Attributes</h2></td></tr>
 <tr class="memitem:a49e824c7c854000e4f213b758fcdf645" id="r_a49e824c7c854000e4f213b758fcdf645"><td class="memItemLeft" align="right" valign="top">std::uint64_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a49e824c7c854000e4f213b758fcdf645">lns_tried</a> = 0</td></tr>
 <tr class="memitem:adcd802076f653e3110c2250d43854fa1" id="r_adcd802076f653e3110c2250d43854fa1"><td class="memItemLeft" align="right" valign="top">std::uint64_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#adcd802076f653e3110c2250d43854fa1">lns_improved</a> = 0</td></tr>
 <tr class="memdesc:adcd802076f653e3110c2250d43854fa1"><td class="mdescLeft">&#160;</td><td class="mdescRight">polish stage  <br /></td></tr>
+<tr class="memitem:a19dfc088c2c9b4cdc0d4ec167aed0066" id="r_a19dfc088c2c9b4cdc0d4ec167aed0066"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a19dfc088c2c9b4cdc0d4ec167aed0066">arrange_index</a> = 0</td></tr>
+<tr class="memdesc:a19dfc088c2c9b4cdc0d4ec167aed0066"><td class="mdescLeft">&#160;</td><td class="mdescRight"><a class="el" href="structtmk_1_1place_1_1PlaceOptions.html#aecbe2dd09fc22ee54d38371ab3d8abdc" title="Full mode: place everything else round the K-th best arrangement of the big parts (arrange....">PlaceOptions::arrange</a>: which arrangement was used (0 = none), of how many, and its parts and wires.  <br /></td></tr>
+<tr class="memitem:a1e939a54f265ec7847cce8457f149312" id="r_a1e939a54f265ec7847cce8457f149312"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a1e939a54f265ec7847cce8457f149312">arrange_count</a> = 0</td></tr>
+<tr class="memitem:a8d9f52661f91f0e472d9452b9b346601" id="r_a8d9f52661f91f0e472d9452b9b346601"><td class="memItemLeft" align="right" valign="top">std::vector&lt; std::string &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a8d9f52661f91f0e472d9452b9b346601">arrange_parts</a></td></tr>
+<tr class="memitem:a6feb44adcf6833cc78b0a18c670f696e" id="r_a6feb44adcf6833cc78b0a18c670f696e"><td class="memItemLeft" align="right" valign="top">std::int64_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6feb44adcf6833cc78b0a18c670f696e">arrange_hpwl</a> = 0</td></tr>
+<tr class="memitem:a938a2beefedeaa825b8f4a1c42237f63" id="r_a938a2beefedeaa825b8f4a1c42237f63"><td class="memItemLeft" align="right" valign="top">std::int64_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a938a2beefedeaa825b8f4a1c42237f63">arrange_crossings</a> = 0</td></tr>
+<tr class="memitem:a40963068451bec2858336e1f5baf9bb2" id="r_a40963068451bec2858336e1f5baf9bb2"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a40963068451bec2858336e1f5baf9bb2">arrange_released</a> = false</td></tr>
+<tr class="memdesc:a40963068451bec2858336e1f5baf9bb2"><td class="mdescLeft">&#160;</td><td class="mdescRight">the result is the refinement with the big parts free  <br /></td></tr>
 <tr class="memitem:a8f2193d1b7b869dba69eba7c56393846" id="r_a8f2193d1b7b869dba69eba7c56393846"><td class="memItemLeft" align="right" valign="top">double&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a8f2193d1b7b869dba69eba7c56393846">seconds_total</a> = 0</td></tr>
 <tr class="memitem:a7bbf69c69009b6dcf05ba5289943b1aa" id="r_a7bbf69c69009b6dcf05ba5289943b1aa"><td class="memItemLeft" align="right" valign="top">std::vector&lt; std::pair&lt; std::string, double &gt; &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7bbf69c69009b6dcf05ba5289943b1aa">stage_seconds</a></td></tr>
 <tr class="memitem:a690ec0d43e0e62eb16c0b59b3f1a4b8e" id="r_a690ec0d43e0e62eb16c0b59b3f1a4b8e"><td class="memItemLeft" align="right" valign="top">std::vector&lt; std::string &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a690ec0d43e0e62eb16c0b59b3f1a4b8e">notes</a></td></tr>
@@ -137,7 +147,7 @@ Public Attributes</h2></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock">
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00061">61</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00068">68</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 </div><a name="doc-variable-members" id="doc-variable-members"></a><h2 id="header-doc-variable-members" class="groupheader">Member Data Documentation</h2>
 <a id="aebb9b8eff5e8c483122a64b51a3fe9f7" name="aebb9b8eff5e8c483122a64b51a3fe9f7"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#aebb9b8eff5e8c483122a64b51a3fe9f7">&#9670;&#160;</a></span>after</h2>
@@ -151,7 +161,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00064">64</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00071">71</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -167,7 +177,107 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00075">75</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00083">83</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+
+</div>
+</div>
+<a id="a1e939a54f265ec7847cce8457f149312" name="a1e939a54f265ec7847cce8457f149312"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a1e939a54f265ec7847cce8457f149312">&#9670;&#160;</a></span>arrange_count</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">int tmk::place::PlaceReport::arrange_count = 0</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00086">86</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+
+</div>
+</div>
+<a id="a938a2beefedeaa825b8f4a1c42237f63" name="a938a2beefedeaa825b8f4a1c42237f63"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a938a2beefedeaa825b8f4a1c42237f63">&#9670;&#160;</a></span>arrange_crossings</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::int64_t tmk::place::PlaceReport::arrange_crossings = 0</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00088">88</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+
+</div>
+</div>
+<a id="a6feb44adcf6833cc78b0a18c670f696e" name="a6feb44adcf6833cc78b0a18c670f696e"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a6feb44adcf6833cc78b0a18c670f696e">&#9670;&#160;</a></span>arrange_hpwl</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::int64_t tmk::place::PlaceReport::arrange_hpwl = 0</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00088">88</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+
+</div>
+</div>
+<a id="a19dfc088c2c9b4cdc0d4ec167aed0066" name="a19dfc088c2c9b4cdc0d4ec167aed0066"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a19dfc088c2c9b4cdc0d4ec167aed0066">&#9670;&#160;</a></span>arrange_index</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">int tmk::place::PlaceReport::arrange_index = 0</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p><a class="el" href="structtmk_1_1place_1_1PlaceOptions.html#aecbe2dd09fc22ee54d38371ab3d8abdc" title="Full mode: place everything else round the K-th best arrangement of the big parts (arrange....">PlaceOptions::arrange</a>: which arrangement was used (0 = none), of how many, and its parts and wires. </p>
+
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00086">86</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+
+</div>
+</div>
+<a id="a8d9f52661f91f0e472d9452b9b346601" name="a8d9f52661f91f0e472d9452b9b346601"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a8d9f52661f91f0e472d9452b9b346601">&#9670;&#160;</a></span>arrange_parts</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::vector&lt;std::string&gt; tmk::place::PlaceReport::arrange_parts</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00087">87</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+
+</div>
+</div>
+<a id="a40963068451bec2858336e1f5baf9bb2" name="a40963068451bec2858336e1f5baf9bb2"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a40963068451bec2858336e1f5baf9bb2">&#9670;&#160;</a></span>arrange_released</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool tmk::place::PlaceReport::arrange_released = false</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>the result is the refinement with the big parts free </p>
+
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00089">89</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -183,7 +293,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00064">64</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00071">71</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -201,7 +311,7 @@ Public Attributes</h2></td></tr>
 
 <p>L4 bound valid for any rotations (bounds the final placement). </p>
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00066">66</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00073">73</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -219,7 +329,7 @@ Public Attributes</h2></td></tr>
 
 <p>L4 bound with the input's rotations. </p>
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00065">65</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00072">72</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -237,7 +347,7 @@ Public Attributes</h2></td></tr>
 
 <p>no new violation (relative to the input) in the result </p>
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00080">80</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00093">93</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -255,7 +365,7 @@ Public Attributes</h2></td></tr>
 
 <p>weighted HPWL entering the annealer </p>
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00074">74</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00082">82</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -271,7 +381,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00071">71</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00078">78</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -289,7 +399,7 @@ Public Attributes</h2></td></tr>
 
 <p>references of the parts that found no position </p>
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00072">72</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00080">80</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -305,7 +415,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00073">73</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00081">81</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -321,7 +431,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00073">73</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00081">81</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -337,7 +447,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00071">71</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00078">78</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -355,7 +465,7 @@ Public Attributes</h2></td></tr>
 
 <p>polish stage </p>
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00076">76</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00084">84</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -371,7 +481,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00076">76</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00084">84</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -387,7 +497,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00079">79</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00092">92</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -403,7 +513,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00062">62</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00069">69</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -419,7 +529,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00063">63</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00070">70</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -435,7 +545,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00063">63</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00070">70</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -451,7 +561,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00079">79</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00092">92</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -467,7 +577,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00068">68</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00075">75</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -483,7 +593,25 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00068">68</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00075">75</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+
+</div>
+</div>
+<a id="a3978fb1827972dc8396378389cec15b8" name="a3978fb1827972dc8396378389cec15b8"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a3978fb1827972dc8396378389cec15b8">&#9670;&#160;</a></span>packed</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool tmk::place::PlaceReport::packed = false</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>the start of the annealing comes from <a class="el" href="namespacetmk_1_1place.html#acfecc33e071a361de6c2f282e25da17e" title="from: where the parts would like to be. Failed parts keep their position of Placement::initial.">pack()</a> (<a class="el" href="structtmk_1_1place_1_1PlaceOptions.html#ac4755a8e074ce47c35d04af5107e61a3" title="Full mode: when the legaliser finds no place for some parts, pack all of them together (pack....">PlaceOptions::pack</a>) </p>
+
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00079">79</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -499,7 +627,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00063">63</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00070">70</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -515,7 +643,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00063">63</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00070">70</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -533,7 +661,7 @@ Public Attributes</h2></td></tr>
 
 <p>weighted HPWL of the B2B quadratic optimum (A), full mode </p>
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00067">67</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00074">74</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -549,7 +677,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00070">70</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00077">77</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -565,7 +693,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00077">77</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00090">90</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -581,7 +709,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00070">70</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00077">77</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -597,7 +725,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00078">78</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00091">91</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>
@@ -615,7 +743,7 @@ Public Attributes</h2></td></tr>
 
 <p>movable demand / free area per side </p>
 
-<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00069">69</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00076">76</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>

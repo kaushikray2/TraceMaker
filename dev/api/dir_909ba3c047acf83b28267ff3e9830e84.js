@@ -1,5 +1,6 @@
 var dir_909ba3c047acf83b28267ff3e9830e84 =
 [
+    [ "close_gaps.hpp", "close__gaps_8hpp.html", "close__gaps_8hpp" ],
     [ "octilinear.hpp", "octilinear_8hpp.html", "octilinear_8hpp" ],
     [ "optimize.hpp", "optimize_8hpp.html", "optimize_8hpp" ],
     [ "pour.hpp", "pour_8hpp.html", "pour_8hpp" ],

@@ -95,6 +95,9 @@ $(function(){initNavTree('namespacetmk_1_1passes.html','',''); });
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-nested-classes" class="groupheader"><a id="nested-classes" name="nested-classes"></a>
 Classes</h2></td></tr>
+<tr class="memitem:CloseGapsOptions" id="r_CloseGapsOptions"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structtmk_1_1passes_1_1CloseGapsOptions.html">CloseGapsOptions</a></td></tr>
+<tr class="memitem:GapStep" id="r_GapStep"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structtmk_1_1passes_1_1GapStep.html">GapStep</a></td></tr>
+<tr class="memitem:CloseGapsResult" id="r_CloseGapsResult"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structtmk_1_1passes_1_1CloseGapsResult.html">CloseGapsResult</a></td></tr>
 <tr class="memitem:OctilinearOptions" id="r_OctilinearOptions"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structtmk_1_1passes_1_1OctilinearOptions.html">OctilinearOptions</a></td></tr>
 <tr class="memitem:OctilinearResult" id="r_OctilinearResult"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structtmk_1_1passes_1_1OctilinearResult.html">OctilinearResult</a></td></tr>
 <tr class="memitem:OptimizeOptions" id="r_OptimizeOptions"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structtmk_1_1passes_1_1OptimizeOptions.html">OptimizeOptions</a></td></tr>
@@ -119,6 +122,8 @@ Classes</h2></td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-func-members" class="groupheader"><a id="func-members" name="func-members"></a>
 Functions</h2></td></tr>
+<tr class="memitem:a75a2968a27816a6083505df39000add7" id="r_a75a2968a27816a6083505df39000add7"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structtmk_1_1passes_1_1CloseGapsResult.html">CloseGapsResult</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a75a2968a27816a6083505df39000add7">close_gaps</a> (const <a class="el" href="structtmk_1_1model_1_1Board.html">model::Board</a> &amp;board, const <a class="el" href="structtmk_1_1model_1_1DesignRules.html">model::DesignRules</a> &amp;rules, const <a class="el" href="structtmk_1_1passes_1_1CloseGapsOptions.html">CloseGapsOptions</a> &amp;opt={}, const std::function&lt; void(const std::string &amp;)&gt; &amp;log={})</td></tr>
+<tr class="memdesc:a75a2968a27816a6083505df39000add7"><td class="mdescLeft">&#160;</td><td class="mdescRight">Zone fills are ignored as obstacles (KiCad refills them) and count as copper that joins their net's items. Deterministic.  <br /></td></tr>
 <tr class="memitem:a68399ebdbdbfc78e820116caa20d949b" id="r_a68399ebdbdbfc78e820116caa20d949b"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structtmk_1_1passes_1_1OctilinearResult.html">OctilinearResult</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a68399ebdbdbfc78e820116caa20d949b">octilinear_tracks</a> (const <a class="el" href="structtmk_1_1model_1_1Board.html">model::Board</a> &amp;board, const <a class="el" href="structtmk_1_1model_1_1DesignRules.html">model::DesignRules</a> &amp;rules, std::vector&lt; <a class="el" href="structtmk_1_1model_1_1Track.html">model::Track</a> &gt; &amp;tracks, const std::vector&lt; <a class="el" href="structtmk_1_1model_1_1Via.html">model::Via</a> &gt; &amp;vias, const <a class="el" href="structtmk_1_1passes_1_1OctilinearOptions.html">OctilinearOptions</a> &amp;opt, std::vector&lt; std::int64_t &gt; *track_ids=nullptr)</td></tr>
 <tr class="memdesc:a68399ebdbdbfc78e820116caa20d949b"><td class="mdescLeft">&#160;</td><td class="mdescRight"><span class="tt">board</span> is the board as the router saw it (without the new copper); <span class="tt">tracks</span> and <span class="tt">vias</span> are the run's new copper.  <br /></td></tr>
 <tr class="memitem:a2c7fb91252a1a7dbcb8dcc13db3225f5" id="r_a2c7fb91252a1a7dbcb8dcc13db3225f5"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2c7fb91252a1a7dbcb8dcc13db3225f5">off_octilinear_segment</a> (<a class="el" href="structtmk_1_1geom_1_1Point.html">model::Point</a> a, <a class="el" href="structtmk_1_1geom_1_1Point.html">model::Point</a> b)</td></tr>
@@ -178,6 +183,39 @@ Functions</h2></td></tr>
 
 <p>Branch and dead-end primitives over a board's copper graph (the CopperGraph of repair.cpp), for callers outside the repair pass (the finish rip-walls phase, issue 47). </p>
 <p>Kinds are 0 = track, 1 = via; indices are into the board's tracks/vias. A branch is the chain of one net between two stops (a pad, a zone fill, an arc or copper graphic, or a junction of three or more); branch_of returns it whole, or nothing when it holds a fixed item (a locked or tuning-pattern track, a locked or free via), so lifting a branch never cuts one. </p>
+
+</div>
+</div>
+<a id="a75a2968a27816a6083505df39000add7" name="a75a2968a27816a6083505df39000add7"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a75a2968a27816a6083505df39000add7">&#9670;&#160;</a></span>close_gaps()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="structtmk_1_1passes_1_1CloseGapsResult.html">CloseGapsResult</a> tmk::passes::close_gaps </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="structtmk_1_1model_1_1Board.html">model::Board</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>board</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="structtmk_1_1model_1_1DesignRules.html">model::DesignRules</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>rules</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="structtmk_1_1passes_1_1CloseGapsOptions.html">CloseGapsOptions</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>opt</em></span><span class="paramdefsep"> = </span><span class="paramdefval">{}</span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const std::function&lt; void(const std::string &amp;)&gt; &amp;</td>          <td class="paramname"><span class="paramname"><em>log</em></span><span class="paramdefsep"> = </span><span class="paramdefval">{}</span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Zone fills are ignored as obstacles (KiCad refills them) and count as copper that joins their net's items. Deterministic. </p>
 
 </div>
 </div>

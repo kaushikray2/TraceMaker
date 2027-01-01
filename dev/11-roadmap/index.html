@@ -2345,7 +2345,7 @@ every later milestone can be watched while it is built.</p>
 </tr>
 <tr>
 <td>M4</td>
-<td>*<em>First router (lattice A<em>)</em></em></td>
+<td><strong>First router (lattice A*)</strong></td>
 <td>Rerun debug logging of searches (optional), transactions, scoring, union-find, bit-planes, A* + radix heap, insertion with exact validation, basic pull-tight; sequential routing in net order; <code>tracemaker route</code> CLI; bench harness v1 with KiCad-DRC judge and Freerouting runner</td>
 <td>Routes the simple fixture set with 0 added KiCad DRC errors; harness produces the comparison table</td>
 </tr>
@@ -2363,7 +2363,7 @@ every later milestone can be watched while it is built.</p>
 </tr>
 <tr>
 <td>M7</td>
-<td><strong>Placement A–D</strong></td>
+<td><strong>Placement A–D</strong> (2026-12-29: constraints file, arrangements, packing of full boards and ways out of chips' pins built for the AI Router, doc 04 §13–§16; on its 22 development boards 12 complete after routing, 16 with the human placement, 15 wanted: missed, so the AI Router offers placement as an experimental option)</td>
 <td>Constraint extraction, decoupling detection, quadratic B2B (PCG), electrostatic global placement (CPU then GPU batched), rotation/side assignment, LP legalisation; placement report with optimality levels and lower bound</td>
 <td>Placements are legal (zero courtyard overlaps, inside outline); HPWL ≤ SA-PCB baseline on the placement set</td>
 </tr>
@@ -2423,7 +2423,7 @@ every later milestone can be watched while it is built.</p>
 </tr>
 <tr>
 <td>M19</td>
-<td><strong>KiCad 11 readiness</strong> (started 2026-10-27: the weekly drift job against the newest KiCad image is built, doc 18 §12, D142; 4/4 boards pass on 10.0.6 and 10.0.7; no KiCad 11 release candidate exists yet, so the 11 formats and the plugin wait; doc 18 §4 A4)</td>
+<td><strong>KiCad 11 readiness</strong> (started 2026-10-27: the weekly drift job against the newest KiCad image is built, doc 18 §12, D142; 4/4 boards pass on 10.0.6 and 10.0.7; doc 18 §4 A4; 2026-12-29: 11.0.0-rc1 is out, its board files are read and written, and newer ones are refused; 22 AI Router boards given in both formats: 21 with the same copper and KiCad 11 DRC, zl2brg differs through KiCad 11's zone fill; the DRC parity corpus and the plugin are still open)</td>
 <td>Scheduled job running DRC parity and round trip against the newest KiCad container and, when one exists, a KiCad 11 release candidate; reader and writer for the 11 file formats; plugin on the headless IPC (<code>kicad-cli api-server</code>) and its own interpreter</td>
 <td>DRC parity corpus and byte round trip pass on KiCad 11.0; plugin round trip in a running or headless KiCad 11</td>
 </tr>

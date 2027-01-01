@@ -2435,7 +2435,7 @@ whole process as it happens.</p>
 <tr>
 <td>F1</td>
 <td>Read a KiCad project: <code>.kicad_pro</code>, <code>.kicad_sch</code> (hierarchical), <code>.kicad_pcb</code></td>
-<td>KiCad 10.0.x (board format 20260206), 9.0 readable; native s-expression parsers; <code>kicad-cli</code> used for netlist cross-checks</td>
+<td>KiCad 10.0.x (board format 20260206), 9.0 readable; KiCad 11.0 (20261031, tried on 11.0.0-rc1) read and written in its own format, newer files refused; native s-expression parsers; <code>kicad-cli</code> used for netlist cross-checks</td>
 </tr>
 <tr>
 <td>F2</td>
@@ -2547,17 +2547,19 @@ whole process as it happens.</p>
 <li>Topological (rubber-band) routing as the core engine. It may appear later as one portfolio strategy.</li>
 </ul>
 <h2 id="5-success-criteria-measured-by-the-benchmark-harness">5. Success criteria (measured by the benchmark harness)<a class="headerlink" href="#5-success-criteria-measured-by-the-benchmark-harness" title="Permanent link">&para;</a></h2>
+<p>Written before the first release as targets for 1.0. The release numbered 1.0.0 (see <code>docs/handoff/v1.0.0.md</code>) does not meet them all: the
+clean pass stands at 77.5 % on tier B and 56.7 % on tier C of the benchmark, and placement with routing was short of its own target. They remain the goal.</p>
 <table>
 <thead>
 <tr>
 <th>Metric</th>
-<th>Target for 1.0</th>
+<th>Target</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>KiCad-DRC clean pass (100% routed, 0 added errors) on the routing benchmark sets with fixed placement</td>
-<td>≥ Freerouting on every set, strictly higher on the aggregate. Concrete bar: Freerouting v2.5.0-RC12 reaches <strong>74.6%</strong> clean on the ~1,157-board PCBench set (its own nightly report, 2026-09-30); TraceMaker 1.0 targets <strong>≥ 85%</strong></td>
+<td>≥ Freerouting on every set, strictly higher on the aggregate. Concrete bar: Freerouting v2.5.0-RC12 reaches <strong>74.6%</strong> clean on the ~1,157-board PCBench set (its own nightly report, 2026-09-30); TraceMaker targets <strong>≥ 85%</strong></td>
 </tr>
 <tr>
 <td>Completion (connections routed)</td>

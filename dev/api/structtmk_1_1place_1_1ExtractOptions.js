@@ -1,6 +1,7 @@
 var structtmk_1_1place_1_1ExtractOptions =
 [
     [ "affinities", "structtmk_1_1place_1_1ExtractOptions.html#a973b6941de9519116781534296575c1e", null ],
+    [ "constraints", "structtmk_1_1place_1_1ExtractOptions.html#aadc08f64c6f33e164dea61ea80e07053", null ],
     [ "copper_only", "structtmk_1_1place_1_1ExtractOptions.html#a2dd74c05927d4afa6557ea2c7cce6e26", null ],
     [ "courtyard_clearance", "structtmk_1_1place_1_1ExtractOptions.html#a5cac43c0ac8617db25f235c85b5d5caa", null ],
     [ "crules_two_stage", "structtmk_1_1place_1_1ExtractOptions.html#a2591f5af061deb3f4d3548dde9a9f3b7", null ],
@@ -12,11 +13,14 @@ var structtmk_1_1place_1_1ExtractOptions =
     [ "default_clearance", "structtmk_1_1place_1_1ExtractOptions.html#a897c32fcdd31da50aeb8a4d94e9ade21", null ],
     [ "edge_pulls", "structtmk_1_1place_1_1ExtractOptions.html#aa6c1e0e8ab6cc51e826b81ebe330f161", null ],
     [ "exact_courtyards", "structtmk_1_1place_1_1ExtractOptions.html#a3157a448098eee5a491edafd2eea7ade", null ],
+    [ "exit_weight", "structtmk_1_1place_1_1ExtractOptions.html#abbd55c0b4b40600a9abd31d362ad7bbd", null ],
     [ "fix_edge_connectors", "structtmk_1_1place_1_1ExtractOptions.html#a8aca9fcaaa9150123d2cb27cff626ec6", null ],
     [ "flip", "structtmk_1_1place_1_1ExtractOptions.html#a004c427bf1081eec98d07bfa86ad125d", null ],
     [ "flip_ok", "structtmk_1_1place_1_1ExtractOptions.html#a39eefef89c937bb769de632418b18cd9", null ],
     [ "flip_why", "structtmk_1_1place_1_1ExtractOptions.html#a775c0a97d1e857c054044cf17ea0d0ef", null ],
+    [ "interlock", "structtmk_1_1place_1_1ExtractOptions.html#a6c57f6e5f54009c1223b77d051d30b15", null ],
     [ "keep_side", "structtmk_1_1place_1_1ExtractOptions.html#a94f2f983d41010057b9272eb0f36b50e", null ],
     [ "pads_only", "structtmk_1_1place_1_1ExtractOptions.html#a69b620933f0c46bd6d61c818f0cf3a4a", null ],
-    [ "scratch", "structtmk_1_1place_1_1ExtractOptions.html#aeaa166d6293c46cc26b33e5e7fd89f57", null ]
+    [ "scratch", "structtmk_1_1place_1_1ExtractOptions.html#aeaa166d6293c46cc26b33e5e7fd89f57", null ],
+    [ "soft_pct", "structtmk_1_1place_1_1ExtractOptions.html#a57c7d6a6fc47aa649272b42cfba3d944", null ]
 ];

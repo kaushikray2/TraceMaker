@@ -128,14 +128,21 @@ Public Attributes</h2></td></tr>
 <tr class="memitem:a94f2f983d41010057b9272eb0f36b50e" id="r_a94f2f983d41010057b9272eb0f36b50e"><td class="memItemLeft" align="right" valign="top">std::vector&lt; std::string &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a94f2f983d41010057b9272eb0f36b50e">keep_side</a></td></tr>
 <tr class="memitem:a69b620933f0c46bd6d61c818f0cf3a4a" id="r_a69b620933f0c46bd6d61c818f0cf3a4a"><td class="memItemLeft" align="right" valign="top">std::vector&lt; std::string &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a69b620933f0c46bd6d61c818f0cf3a4a">pads_only</a></td></tr>
 <tr class="memdesc:a69b620933f0c46bd6d61c818f0cf3a4a"><td class="mdescLeft">&#160;</td><td class="mdescRight">References whose courtyard is ignored: the part is as large as its pads (box + 0.25 mm), like a footprint drawn without a courtyard.  <br /></td></tr>
+<tr class="memitem:a6c57f6e5f54009c1223b77d051d30b15" id="r_a6c57f6e5f54009c1223b77d051d30b15"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6c57f6e5f54009c1223b77d051d30b15">interlock</a> = false</td></tr>
+<tr class="memdesc:a6c57f6e5f54009c1223b77d051d30b15"><td class="mdescLeft">&#160;</td><td class="mdescRight">Large footprints without a courtyard may reach into each other's pad box by a tenth of its smaller side (key switches interlock like this on their usual pitch); copper and holes keep their clearances (doc 04 §15).  <br /></td></tr>
 <tr class="memitem:a2dd74c05927d4afa6557ea2c7cce6e26" id="r_a2dd74c05927d4afa6557ea2c7cce6e26"><td class="memItemLeft" align="right" valign="top">std::vector&lt; std::string &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2dd74c05927d4afa6557ea2c7cce6e26">copper_only</a></td></tr>
 <tr class="memdesc:a2dd74c05927d4afa6557ea2c7cce6e26"><td class="mdescLeft">&#160;</td><td class="mdescRight">References tested by copper and holes only: neither their outline nor the other parts' courtyards count against them (copper clearance, hole spacing and the board edge still do).  <br /></td></tr>
 <tr class="memitem:aeaa166d6293c46cc26b33e5e7fd89f57" id="r_aeaa166d6293c46cc26b33e5e7fd89f57"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aeaa166d6293c46cc26b33e5e7fd89f57">scratch</a> = false</td></tr>
 <tr class="memdesc:aeaa166d6293c46cc26b33e5e7fd89f57"><td class="mdescLeft">&#160;</td><td class="mdescRight">The input positions of movable parts mean nothing (a board straight from the schematic: parts piled or beside the board).  <br /></td></tr>
+<tr class="memitem:aadc08f64c6f33e164dea61ea80e07053" id="r_aadc08f64c6f33e164dea61ea80e07053"><td class="memItemLeft" align="right" valign="top">std::shared_ptr&lt; const <a class="el" href="structtmk_1_1place_1_1Constraints.html">Constraints</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aadc08f64c6f33e164dea61ea80e07053">constraints</a></td></tr>
+<tr class="memdesc:aadc08f64c6f33e164dea61ea80e07053"><td class="mdescLeft">&#160;</td><td class="mdescRight"><a class="el" href="structtmk_1_1place_1_1Constraints.html">Constraints</a> from outside (<span class="tt">--<a class="el" href="#aadc08f64c6f33e164dea61ea80e07053" title="Constraints from outside (--constraints): ties, distances, rooms and fixed parts. soft_pct scales the...">constraints</a></span>): ties, distances, rooms and fixed parts. <span class="tt"><a class="el" href="#a57c7d6a6fc47aa649272b42cfba3d944">soft_pct</a></span> scales the soft distances.  <br /></td></tr>
+<tr class="memitem:a57c7d6a6fc47aa649272b42cfba3d944" id="r_a57c7d6a6fc47aa649272b42cfba3d944"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a57c7d6a6fc47aa649272b42cfba3d944">soft_pct</a> = 100</td></tr>
+<tr class="memitem:abbd55c0b4b40600a9abd31d362ad7bbd" id="r_abbd55c0b4b40600a9abd31d362ad7bbd"><td class="memItemLeft" align="right" valign="top">double&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#abbd55c0b4b40600a9abd31d362ad7bbd">exit_weight</a> = 0</td></tr>
+<tr class="memdesc:abbd55c0b4b40600a9abd31d362ad7bbd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Keep the ways out of chips' signal pins open (<a class="el" href="exits_8hpp.html" title="Ways out of a chip&#39;s pins (design doc 04 §16): the strip straight out from each surface-mount signal ...">exits.hpp</a>, doc 04 §16): mm of signal wire that 1 mm of blocked way costs (0 = off).  <br /></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock">
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00154">154</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00192">192</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 </div><a name="doc-variable-members" id="doc-variable-members"></a><h2 id="header-doc-variable-members" class="groupheader">Member Data Documentation</h2>
 <a id="a973b6941de9519116781534296575c1e" name="a973b6941de9519116781534296575c1e"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a973b6941de9519116781534296575c1e">&#9670;&#160;</a></span>affinities</h2>
@@ -152,7 +159,25 @@ Public Attributes</h2></td></tr>
 <p>Extra objective-only pseudo-nets from component rules (<a class="el" href="namespacetmk_1_1crules.html#a040f5da48f821f1ea88ab13a61858d2c">crules::placement_affinities</a>). </p>
 <p>Parts already tied by decap_affinity are skipped. </p>
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00178">178</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00216">216</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+
+</div>
+</div>
+<a id="aadc08f64c6f33e164dea61ea80e07053" name="aadc08f64c6f33e164dea61ea80e07053"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aadc08f64c6f33e164dea61ea80e07053">&#9670;&#160;</a></span>constraints</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::shared_ptr&lt;const <a class="el" href="structtmk_1_1place_1_1Constraints.html">Constraints</a>&gt; tmk::place::ExtractOptions::constraints</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p><a class="el" href="structtmk_1_1place_1_1Constraints.html">Constraints</a> from outside (<span class="tt">--<a class="el" href="#aadc08f64c6f33e164dea61ea80e07053" title="Constraints from outside (--constraints): ties, distances, rooms and fixed parts. soft_pct scales the...">constraints</a></span>): ties, distances, rooms and fixed parts. <span class="tt"><a class="el" href="#a57c7d6a6fc47aa649272b42cfba3d944">soft_pct</a></span> scales the soft distances. </p>
+
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00241">241</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -171,7 +196,7 @@ Public Attributes</h2></td></tr>
 <p>References tested by copper and holes only: neither their outline nor the other parts' courtyards count against them (copper clearance, hole spacing and the board edge still do). </p>
 <p>The last resort before a part is left off the board: battery holders, modules and headers that the designer placed across other courtyards. </p>
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00195">195</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00236">236</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -189,7 +214,7 @@ Public Attributes</h2></td></tr>
 
 <p>override (-1: from the rules, else default_clearance) </p>
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00156">156</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00194">194</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -207,7 +232,7 @@ Public Attributes</h2></td></tr>
 
 <p>Full mode with component rules: place with the decoupling ties only, then lock the tied capacitors and refine with the component-rule pulls (they compete for the space next to the IC otherwise; doc 15 §14.3). </p>
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00175">175</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00213">213</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -225,7 +250,7 @@ Public Attributes</h2></td></tr>
 
 <p>scale of the component-rule proximity weights (100 = as the rules say) </p>
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00172">172</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00210">210</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -243,7 +268,7 @@ Public Attributes</h2></td></tr>
 
 <p>tie each decoupling capacitor to the nearest supply pin of its IC </p>
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00162">162</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00200">200</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -261,7 +286,7 @@ Public Attributes</h2></td></tr>
 
 <p>D171 (off by default: not a clear routing win): capacitors without a real input position (scratch, or beside the board) are spread over their IC's supply pins (<a class="el" href="namespacetmk_1_1crules.html#ae03d3a6ce33a00cd6d6727675ebb2e05" title="Decision D171 (issue #55, doc 04 §2): re-tie the capacitors whose input position carries no intent (u...">crules::spread_unplaced_decaps</a>) instead of tied to the pin nearest the pile. </p>
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00167">167</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00205">205</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -279,7 +304,7 @@ Public Attributes</h2></td></tr>
 
 <p>D171: with decap_spread, an unplaced cap tied to an IC of kDecapStandoffPins pads or more is pulled to a point this far outside the IC's body (straight out from its pin) instead of onto the pin: the band next to the pin rows stays free for the escapes and fan-out vias (0 = onto the pin). </p>
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00171">171</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00209">209</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -297,7 +322,7 @@ Public Attributes</h2></td></tr>
 
 <p>weight of those ties (D25: signal weight) </p>
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00163">163</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00201">201</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -315,7 +340,7 @@ Public Attributes</h2></td></tr>
 
 <p>used when the board has no courtyard rule (KiCad's own default is 0) </p>
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00157">157</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00195">195</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -333,7 +358,7 @@ Public Attributes</h2></td></tr>
 
 <p>Edge pulls for movable parts (<a class="el" href="namespacetmk_1_1crules.html#a2b1f1c6de29f93f4377f5b570a5ea99e">crules::edge_attractions</a>); fixed parts are skipped. </p>
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00180">180</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00218">218</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -352,7 +377,25 @@ Public Attributes</h2></td></tr>
 <p>Courtyards as KiCad builds them (M24, D192): each side's courtyard graphics chained into closed outlines, one polygon per outline, so a cross-shaped QFP courtyard keeps its notched corners free. </p>
 <p>false: the convex hull of all of them (the model before M24, a superset). A side whose graphics do not close into outlines (KiCad: "malformed courtyard") keeps the hull either way. </p>
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00161">161</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00199">199</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+
+</div>
+</div>
+<a id="abbd55c0b4b40600a9abd31d362ad7bbd" name="abbd55c0b4b40600a9abd31d362ad7bbd"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#abbd55c0b4b40600a9abd31d362ad7bbd">&#9670;&#160;</a></span>exit_weight</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">double tmk::place::ExtractOptions::exit_weight = 0</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Keep the ways out of chips' signal pins open (<a class="el" href="exits_8hpp.html" title="Ways out of a chip&#39;s pins (design doc 04 §16): the strip straight out from each surface-mount signal ...">exits.hpp</a>, doc 04 §16): mm of signal wire that 1 mm of blocked way costs (0 = off). </p>
+
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00244">244</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -370,7 +413,7 @@ Public Attributes</h2></td></tr>
 
 <p>connectors (J*, P*, CN*, USB*) touching the outline stay put </p>
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00155">155</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00193">193</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -389,7 +432,7 @@ Public Attributes</h2></td></tr>
 <p>Side assignment (doc 04 §3 C/E, D48): movable surface-mount parts may move to the other side. </p>
 <p><span class="tt"><a class="el" href="#a39eefef89c937bb769de632418b18cd9">flip_ok</a></span> (one entry per footprint; empty = all) says whether the writer can mirror the footprint, <span class="tt"><a class="el" href="#a775c0a97d1e857c054044cf17ea0d0ef">flip_why</a></span> why not; <span class="tt"><a class="el" href="#a94f2f983d41010057b9272eb0f36b50e">keep_side</a></span> lists references the user pins to their side. </p>
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00184">184</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00222">222</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -405,7 +448,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00185">185</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00223">223</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -421,7 +464,25 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00186">186</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00224">224</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+
+</div>
+</div>
+<a id="a6c57f6e5f54009c1223b77d051d30b15" name="a6c57f6e5f54009c1223b77d051d30b15"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a6c57f6e5f54009c1223b77d051d30b15">&#9670;&#160;</a></span>interlock</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool tmk::place::ExtractOptions::interlock = false</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Large footprints without a courtyard may reach into each other's pad box by a tenth of its smaller side (key switches interlock like this on their usual pitch); copper and holes keep their clearances (doc 04 §15). </p>
+
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00232">232</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -437,7 +498,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00187">187</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00225">225</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -456,7 +517,7 @@ Public Attributes</h2></td></tr>
 <p>References whose courtyard is ignored: the part is as large as its pads (box + 0.25 mm), like a footprint drawn without a courtyard. </p>
 <p>Full mode's fallback for parts whose courtyard fits nowhere (designers overlap courtyards routinely: 24 of the 40 boards of set H do; doc 04 §9). </p>
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00191">191</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00229">229</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -475,7 +536,23 @@ Public Attributes</h2></td></tr>
 <p>The input positions of movable parts mean nothing (a board straight from the schematic: parts piled or beside the board). </p>
 <p>A part that overhangs the edge where the input has it is then not held there. </p>
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00198">198</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00239">239</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+
+</div>
+</div>
+<a id="a57c7d6a6fc47aa649272b42cfba3d944" name="a57c7d6a6fc47aa649272b42cfba3d944"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a57c7d6a6fc47aa649272b42cfba3d944">&#9670;&#160;</a></span>soft_pct</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">int tmk::place::ExtractOptions::soft_pct = 100</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00242">242</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>

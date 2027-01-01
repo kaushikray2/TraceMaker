@@ -1,6 +1,7 @@
 var structtmk_1_1place_1_1PlaceOptions =
 [
     [ "alpha_cross_mm", "structtmk_1_1place_1_1PlaceOptions.html#a7ca489ae6b9c783e3400b08e391a49f2", null ],
+    [ "arrange", "structtmk_1_1place_1_1PlaceOptions.html#aecbe2dd09fc22ee54d38371ab3d8abdc", null ],
     [ "beta_congestion", "structtmk_1_1place_1_1PlaceOptions.html#a051fbc6f64138ea6ae19181203b03d45", null ],
     [ "congestion", "structtmk_1_1place_1_1PlaceOptions.html#a819f21fa6f5ef81465426d284a2055a1", null ],
     [ "effort", "structtmk_1_1place_1_1PlaceOptions.html#a849c232a6e6536202bc5be40fc23f295", null ],
@@ -11,6 +12,9 @@ var structtmk_1_1place_1_1PlaceOptions =
     [ "lns_rate", "structtmk_1_1place_1_1PlaceOptions.html#ad39d952c66d35deacc2a7dba97acb70c", null ],
     [ "lns_window", "structtmk_1_1place_1_1PlaceOptions.html#a9d0573dc87f753ba7ba764c34270d4d9", null ],
     [ "mode", "structtmk_1_1place_1_1PlaceOptions.html#a6d5aa8742ae607e6563fa9b91b0f2ccd", null ],
+    [ "pack", "structtmk_1_1place_1_1PlaceOptions.html#ac4755a8e074ce47c35d04af5107e61a3", null ],
+    [ "quit_unplaced", "structtmk_1_1place_1_1PlaceOptions.html#a18675c5714de0fa8495a2bbe88c19c35", null ],
+    [ "release_arranged", "structtmk_1_1place_1_1PlaceOptions.html#ab0219d56ab13651a86a94e72bb8360cb", null ],
     [ "runs", "structtmk_1_1place_1_1PlaceOptions.html#ae03ebad4f072472bdd140acb623a77db", null ],
     [ "seed", "structtmk_1_1place_1_1PlaceOptions.html#a6df02a30ffb9b67dc253636e3dbfae25", null ],
     [ "tempering", "structtmk_1_1place_1_1PlaceOptions.html#a940e25f80dd96ff6cf058d0850f342a2", null ],

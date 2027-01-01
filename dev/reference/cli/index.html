@@ -1461,6 +1461,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#tracemaker-close" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        tracemaker close
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#tracemaker-layers" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2828,6 +2839,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#tracemaker-close" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        tracemaker close
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#tracemaker-layers" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2984,6 +3006,9 @@ SUBCOMMANDS:
                               (doc 05 §67)
   walled                      Pins no track can leave past the board's fixed copper on any
                               layer, with no room for a via (doc 20 §2.4)
+  close                       Close the last open connections of a finished board: a search on
+                              a very fine lattice near each, with other nets' tracks moved
+                              aside a little where that is all a way misses (doc 05 §88)
   layers                      Write a copy of a board with another copper layer count (inner
                               layers added, or empty ones removed; doc 05 §53)
   srj-import                  Convert a Simple Route JSON problem (tscircuit) to a KiCad board
@@ -4034,6 +4059,33 @@ OPTIONS:
                               pin, are no walls (route --soft-zones, --soft-copper-graphics)
           --via-in-pad        A via may sit in the pin's own pad (route --via-in-pad)
 </code></pre></div>
+<h3 id="tracemaker-close"><code>tracemaker close</code><a class="headerlink" href="#tracemaker-close" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code>Close the last open connections of a finished board: a search on a very fine
+lattice near each, with other nets' tracks moved aside a little where that is
+all a way misses (doc 05 §88)
+
+
+tracemaker close [OPTIONS] board
+
+
+POSITIONALS:
+  board TEXT:FILE REQUIRED    A routed board
+
+OPTIONS:
+  -h,     --help              Print this help message and exit
+  -o,     --output TEXT REQUIRED
+                              Output .kicad_pcb (the board's .kicad_pro and .kicad_dru are
+                              copied next to it)
+          --json TEXT         Write what was tried and closed as JSON
+          --pitch-um FLOAT:FLOAT in [5 - 200]
+                              Lattice pitch in micrometres (default 20)
+          --slack-um FLOAT:FLOAT in [0 - 400]
+                              How far a way may miss the rules to unlocked tracks and vias,
+                              which are then moved aside (default 100; 0 = move nothing)
+          --no-tracks-on TEXT ...
+                              Copper layers that take no new tracks (comma-separated)
+          --net TEXT ...      Only this net (repeatable)
+</code></pre></div>
 <h3 id="tracemaker-layers"><code>tracemaker layers</code><a class="headerlink" href="#tracemaker-layers" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code>Write a copy of a board with another copper layer count (inner layers added, or
 empty ones removed; doc 05 §53)
@@ -4188,6 +4240,17 @@ OPTIONS:
           --rules-override TEXT:FILE
                               User override file for --component-rules (JSON, doc 15 §6.3):
                               disable rules, assert/deny categories, set parameters
+          --constraints TEXT:FILE
+                              Placement constraints file (JSON: ties, distances, rooms, fixed
+                              parts; doc 04 §13), usually with --no-decap-affinity and
+                              --component-rules off
+          --arrange INT:NONNEGATIVE
+                              full: arrange the big parts first and place the rest round the
+                              K-th best arrangement (1, 2, ...; 0 = off; doc 04 §14)
+          --exits FLOAT:FLOAT in [0 - 100]
+                              full, refine: keep the ways out of chips' signal pins open: mm of
+                              signal HPWL that 1 mm of blocked way costs (0 = off, the default;
+                              doc 04 §16)
           --json TEXT         Write the placement report as JSON
   -v,     --verbose           Log the spreading iterations
           --route-check INT   Route the input and the new placement with this work budget (A*

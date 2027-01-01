@@ -1,16 +1,17 @@
 var problem_8hpp =
 [
     [ "tmk::place::CopperShape", "structtmk_1_1place_1_1CopperShape.html", "structtmk_1_1place_1_1CopperShape" ],
+    [ "tmk::place::Exit", "structtmk_1_1place_1_1Exit.html", "structtmk_1_1place_1_1Exit" ],
     [ "tmk::place::PartGeom", "structtmk_1_1place_1_1PartGeom.html", "structtmk_1_1place_1_1PartGeom" ],
     [ "tmk::place::Part", "structtmk_1_1place_1_1Part.html", "structtmk_1_1place_1_1Part" ],
     [ "tmk::place::Pin", "structtmk_1_1place_1_1Pin.html", "structtmk_1_1place_1_1Pin" ],
     [ "tmk::place::PNet", "structtmk_1_1place_1_1PNet.html", "structtmk_1_1place_1_1PNet" ],
     [ "tmk::place::Keepout", "structtmk_1_1place_1_1Keepout.html", "structtmk_1_1place_1_1Keepout" ],
+    [ "tmk::place::NoTracks", "structtmk_1_1place_1_1NoTracks.html", "structtmk_1_1place_1_1NoTracks" ],
     [ "tmk::place::Problem", "structtmk_1_1place_1_1Problem.html", "structtmk_1_1place_1_1Problem" ],
     [ "tmk::place::PadAffinity", "structtmk_1_1place_1_1PadAffinity.html", "structtmk_1_1place_1_1PadAffinity" ],
     [ "tmk::place::EdgePull", "structtmk_1_1place_1_1EdgePull.html", "structtmk_1_1place_1_1EdgePull" ],
     [ "tmk::place::ExtractOptions", "structtmk_1_1place_1_1ExtractOptions.html", "structtmk_1_1place_1_1ExtractOptions" ],
-    [ "tmk::place::Box", "structtmk_1_1place_1_1Box.html", "structtmk_1_1place_1_1Box" ],
     [ "tmk::place::Point", "structtmk_1_1place_1_1Point.html", "structtmk_1_1place_1_1Point" ],
     [ "tmk::place::Shape", "structtmk_1_1place_1_1Shape.html", "structtmk_1_1place_1_1Shape" ],
     [ "tmk::place::convex_hull", "namespacetmk_1_1place.html#ae48e6152f0da82ac8b731486a2e6e580", null ],

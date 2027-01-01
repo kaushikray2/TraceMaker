@@ -22,13 +22,14 @@ var searchData=
   ['ringplan_19',['RingPlan',['../structtmk_1_1route_1_1RingPlan.html',1,'tmk::route']]],
   ['rngstream_20',['RngStream',['../classtmk_1_1RngStream.html',1,'tmk']]],
   ['role_21',['Role',['../structtmk_1_1crules_1_1Role.html',1,'tmk::crules']]],
-  ['routeeval_22',['RouteEval',['../structtmk_1_1place_1_1RouteEval.html',1,'tmk::place']]],
-  ['routejob_23',['RouteJob',['../structtmk_1_1app_1_1RouteJob.html',1,'tmk::app']]],
-  ['routejobresult_24',['RouteJobResult',['../structtmk_1_1app_1_1RouteJobResult.html',1,'tmk::app']]],
-  ['router_25',['Router',['../classtmk_1_1route_1_1Router.html',1,'tmk::route']]],
-  ['routeresult_26',['RouteResult',['../structtmk_1_1route_1_1RouteResult.html',1,'tmk::route']]],
-  ['routeroptions_27',['RouterOptions',['../structtmk_1_1route_1_1RouterOptions.html',1,'tmk::route']]],
-  ['ruleengine_28',['RuleEngine',['../classtmk_1_1drc_1_1RuleEngine.html',1,'tmk::drc']]],
-  ['ruleoverride_29',['RuleOverride',['../structtmk_1_1crules_1_1RuleOverride.html',1,'tmk::crules']]],
-  ['rulespec_30',['RuleSpec',['../structtmk_1_1crules_1_1RuleSpec.html',1,'tmk::crules']]]
+  ['roomspec_22',['RoomSpec',['../structtmk_1_1place_1_1RoomSpec.html',1,'tmk::place']]],
+  ['routeeval_23',['RouteEval',['../structtmk_1_1place_1_1RouteEval.html',1,'tmk::place']]],
+  ['routejob_24',['RouteJob',['../structtmk_1_1app_1_1RouteJob.html',1,'tmk::app']]],
+  ['routejobresult_25',['RouteJobResult',['../structtmk_1_1app_1_1RouteJobResult.html',1,'tmk::app']]],
+  ['router_26',['Router',['../classtmk_1_1route_1_1Router.html',1,'tmk::route']]],
+  ['routeresult_27',['RouteResult',['../structtmk_1_1route_1_1RouteResult.html',1,'tmk::route']]],
+  ['routeroptions_28',['RouterOptions',['../structtmk_1_1route_1_1RouterOptions.html',1,'tmk::route']]],
+  ['ruleengine_29',['RuleEngine',['../classtmk_1_1drc_1_1RuleEngine.html',1,'tmk::drc']]],
+  ['ruleoverride_30',['RuleOverride',['../structtmk_1_1crules_1_1RuleOverride.html',1,'tmk::crules']]],
+  ['rulespec_31',['RuleSpec',['../structtmk_1_1crules_1_1RuleSpec.html',1,'tmk::crules']]]
 ];

@@ -13,5 +13,6 @@ var searchData=
   ['escapeoptions_10',['EscapeOptions',['../structtmk_1_1analysis_1_1EscapeOptions.html',1,'tmk::analysis::EscapeOptions'],['../structtmk_1_1route_1_1EscapeOptions.html',1,'tmk::route::EscapeOptions']]],
   ['escapestats_11',['EscapeStats',['../structtmk_1_1route_1_1EscapeStats.html',1,'tmk::route']]],
   ['evaluation_12',['Evaluation',['../structtmk_1_1crules_1_1Evaluation.html',1,'tmk::crules']]],
-  ['extractoptions_13',['ExtractOptions',['../structtmk_1_1place_1_1ExtractOptions.html',1,'tmk::place']]]
+  ['exit_13',['Exit',['../structtmk_1_1place_1_1Exit.html',1,'tmk::place']]],
+  ['extractoptions_14',['ExtractOptions',['../structtmk_1_1place_1_1ExtractOptions.html',1,'tmk::place']]]
 ];

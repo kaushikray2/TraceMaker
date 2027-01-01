@@ -97,6 +97,7 @@ $(function(){initNavTree('structtmk_1_1place_1_1Problem.html','','structtmk_1_1p
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-methods" class="groupheader"><a id="pub-methods" name="pub-methods"></a>
 Public Member Functions</h2></td></tr>
+<tr class="memitem:a2dd98a22d607fb2e2c0e615a2a823e08" id="r_a2dd98a22d607fb2e2c0e615a2a823e08"><td class="memItemLeft" align="right" valign="top"><a class="el" href="namespacetmk.html#acdd8166e81c544e7a3c2faf32e8147d6">Coord</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2dd98a22d607fb2e2c0e615a2a823e08">pair_clearance</a> (int a, int b) const</td></tr>
 <tr class="memitem:a13ef4b1e1ae94083b59cec7767d17066" id="r_a13ef4b1e1ae94083b59cec7767d17066"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a13ef4b1e1ae94083b59cec7767d17066">movable_count</a> () const</td></tr>
 <tr class="memitem:ac59d2d66cdaad505559fd1f29459b01b" id="r_ac59d2d66cdaad505559fd1f29459b01b"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac59d2d66cdaad505559fd1f29459b01b">flippable_count</a> () const</td></tr>
 </table><table class="memberdecls">
@@ -114,6 +115,7 @@ Public Attributes</h2></td></tr>
 <tr class="memitem:a9641c18134f673133646f4c478c9f547" id="r_a9641c18134f673133646f4c478c9f547"><td class="memItemLeft" align="right" valign="top">std::vector&lt; <a class="el" href="structtmk_1_1geom_1_1Shape.html">Shape</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a9641c18134f673133646f4c478c9f547">margins</a></td></tr>
 <tr class="memdesc:a9641c18134f673133646f4c478c9f547"><td class="mdescLeft">&#160;</td><td class="mdescRight">Margin layer pieces with their stroke: KiCad holds pads off them too (D192).  <br /></td></tr>
 <tr class="memitem:af57b65b0b5ec24ab4a8005d2f05aafa5" id="r_af57b65b0b5ec24ab4a8005d2f05aafa5"><td class="memItemLeft" align="right" valign="top">std::vector&lt; <a class="el" href="structtmk_1_1place_1_1Keepout.html">Keepout</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af57b65b0b5ec24ab4a8005d2f05aafa5">keepouts</a></td></tr>
+<tr class="memitem:ac354f047fd499366099a217ba02d53aa" id="r_ac354f047fd499366099a217ba02d53aa"><td class="memItemLeft" align="right" valign="top">std::vector&lt; <a class="el" href="structtmk_1_1place_1_1NoTracks.html">NoTracks</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac354f047fd499366099a217ba02d53aa">no_tracks</a></td></tr>
 <tr class="memitem:a443933d2f16640462ef84a0adb101a31" id="r_a443933d2f16640462ef84a0adb101a31"><td class="memItemLeft" align="right" valign="top">std::vector&lt; <a class="el" href="structtmk_1_1place_1_1CopperShape.html">CopperShape</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a443933d2f16640462ef84a0adb101a31">fixed_copper</a></td></tr>
 <tr class="memdesc:a443933d2f16640462ef84a0adb101a31"><td class="mdescLeft">&#160;</td><td class="mdescRight">board copper that never moves: tracks, vias, copper graphics and text  <br /></td></tr>
 <tr class="memitem:a2e1dc4e0f9944018303f456541764dce" id="r_a2e1dc4e0f9944018303f456541764dce"><td class="memItemLeft" align="right" valign="top"><a class="el" href="namespacetmk.html#acdd8166e81c544e7a3c2faf32e8147d6">Coord</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2e1dc4e0f9944018303f456541764dce">max_need</a> = 0</td></tr>
@@ -123,16 +125,23 @@ Public Attributes</h2></td></tr>
 <tr class="memdesc:a94cfc3835d5548a39b39aea4250e2c7a"><td class="mdescLeft">&#160;</td><td class="mdescRight">courtyard-to-courtyard clearance  <br /></td></tr>
 <tr class="memitem:a54ea40c60580f49f92166d9c32a5a315" id="r_a54ea40c60580f49f92166d9c32a5a315"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a54ea40c60580f49f92166d9c32a5a315">clearance_is_default</a> = true</td></tr>
 <tr class="memdesc:a54ea40c60580f49f92166d9c32a5a315"><td class="mdescLeft">&#160;</td><td class="mdescRight">not from a board rule or the command line  <br /></td></tr>
+<tr class="memitem:afef866227ba1752a73ea6f63c3647ebf" id="r_afef866227ba1752a73ea6f63c3647ebf"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#afef866227ba1752a73ea6f63c3647ebf">interlocked</a> = 0</td></tr>
+<tr class="memdesc:afef866227ba1752a73ea6f63c3647ebf"><td class="mdescLeft">&#160;</td><td class="mdescRight">parts that <a class="el" href="structtmk_1_1place_1_1ExtractOptions.html#a6c57f6e5f54009c1223b77d051d30b15" title="Large footprints without a courtyard may reach into each other&#39;s pad box by a tenth of its smaller si...">ExtractOptions::interlock</a> made smaller  <br /></td></tr>
 <tr class="memitem:ac0561684339f28509aa58783a5697a63" id="r_ac0561684339f28509aa58783a5697a63"><td class="memItemLeft" align="right" valign="top"><a class="el" href="namespacetmk.html#acdd8166e81c544e7a3c2faf32e8147d6">Coord</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac0561684339f28509aa58783a5697a63">edge_clearance</a> = 0</td></tr>
 <tr class="memdesc:ac0561684339f28509aa58783a5697a63"><td class="mdescLeft">&#160;</td><td class="mdescRight">pad copper to board edge  <br /></td></tr>
 <tr class="memitem:a0ba9ff0564b21acac0077f836a01c690" id="r_a0ba9ff0564b21acac0077f836a01c690"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structtmk_1_1geom_1_1Box.html">Box</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a0ba9ff0564b21acac0077f836a01c690">region</a></td></tr>
 <tr class="memdesc:a0ba9ff0564b21acac0077f836a01c690"><td class="mdescLeft">&#160;</td><td class="mdescRight">where parts may go (outline bbox)  <br /></td></tr>
+<tr class="memitem:a43cc7ad2e426faae2168c4a70268cfca" id="r_a43cc7ad2e426faae2168c4a70268cfca"><td class="memItemLeft" align="right" valign="top">std::vector&lt; <a class="el" href="namespacetmk.html#acdd8166e81c544e7a3c2faf32e8147d6">Coord</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a43cc7ad2e426faae2168c4a70268cfca">pair_need</a></td></tr>
+<tr class="memdesc:a43cc7ad2e426faae2168c4a70268cfca"><td class="mdescLeft">&#160;</td><td class="mdescRight"><a class="el" href="structtmk_1_1place_1_1Placement.html">Placement</a> constraints: courtyard distance each pair of parts asks for (parts x parts, 0 = nothing beyond <span class="tt"><a class="el" href="#a94cfc3835d5548a39b39aea4250e2c7a" title="courtyard-to-courtyard clearance">clearance</a></span>); empty without a distance constraint.  <br /></td></tr>
+<tr class="memitem:a986540593419cb427d3e96e823e4dd18" id="r_a986540593419cb427d3e96e823e4dd18"><td class="memItemLeft" align="right" valign="top"><a class="el" href="namespacetmk.html#acdd8166e81c544e7a3c2faf32e8147d6">Coord</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a986540593419cb427d3e96e823e4dd18">max_pair_need</a> = 0</td></tr>
+<tr class="memitem:ad9f871c127813f8a05551788eb51694d" id="r_ad9f871c127813f8a05551788eb51694d"><td class="memItemLeft" align="right" valign="top">std::int64_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad9f871c127813f8a05551788eb51694d">exit_weight</a> = 0</td></tr>
+<tr class="memdesc:ad9f871c127813f8a05551788eb51694d"><td class="mdescLeft">&#160;</td><td class="mdescRight">cost units per nm of blocked ways out (<a class="el" href="exits_8hpp.html" title="Ways out of a chip&#39;s pins (design doc 04 §16): the strip straight out from each surface-mount signal ...">exits.hpp</a>); 0 = not counted  <br /></td></tr>
 <tr class="memitem:afc4b2640ab89b53f77fad68f4b35e469" id="r_afc4b2640ab89b53f77fad68f4b35e469"><td class="memItemLeft" align="right" valign="top">std::vector&lt; std::string &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#afc4b2640ab89b53f77fad68f4b35e469">notes</a></td></tr>
 <tr class="memdesc:afc4b2640ab89b53f77fad68f4b35e469"><td class="mdescLeft">&#160;</td><td class="mdescRight">extraction decisions worth reporting  <br /></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock">
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00113">113</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00141">141</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 </div><a name="doc-func-members" id="doc-func-members"></a><h2 id="header-doc-func-members" class="groupheader">Member Function Documentation</h2>
 <a id="ac59d2d66cdaad505559fd1f29459b01b" name="ac59d2d66cdaad505559fd1f29459b01b"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#ac59d2d66cdaad505559fd1f29459b01b">&#9670;&#160;</a></span>flippable_count()</h2>
@@ -168,6 +177,37 @@ Public Attributes</h2></td></tr>
 
 </div>
 </div>
+<a id="a2dd98a22d607fb2e2c0e615a2a823e08" name="a2dd98a22d607fb2e2c0e615a2a823e08"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a2dd98a22d607fb2e2c0e615a2a823e08">&#9670;&#160;</a></span>pair_clearance()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="namespacetmk.html#acdd8166e81c544e7a3c2faf32e8147d6">Coord</a> tmk::place::Problem::pair_clearance </td>
+          <td>(</td>
+          <td class="paramtype">int</td>          <td class="paramname"><span class="paramname"><em>a</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int</td>          <td class="paramname"><span class="paramname"><em>b</em></span>&#160;) const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00163">163</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+
+</div>
+</div>
 <a name="doc-variable-members" id="doc-variable-members"></a><h2 id="header-doc-variable-members" class="groupheader">Member Data Documentation</h2>
 <a id="a94cfc3835d5548a39b39aea4250e2c7a" name="a94cfc3835d5548a39b39aea4250e2c7a"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a94cfc3835d5548a39b39aea4250e2c7a">&#9670;&#160;</a></span>clearance</h2>
@@ -183,7 +223,7 @@ Public Attributes</h2></td></tr>
 
 <p>courtyard-to-courtyard clearance </p>
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00125">125</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00154">154</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -201,7 +241,7 @@ Public Attributes</h2></td></tr>
 
 <p>not from a board rule or the command line </p>
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00126">126</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00155">155</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -217,7 +257,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00124">124</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00153">153</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -235,7 +275,7 @@ Public Attributes</h2></td></tr>
 
 <p>other closed Edge.Cuts loops </p>
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00118">118</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00146">146</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -253,7 +293,7 @@ Public Attributes</h2></td></tr>
 
 <p>pad copper to board edge </p>
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00127">127</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00157">157</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -271,7 +311,25 @@ Public Attributes</h2></td></tr>
 
 <p>every Edge.Cuts piece as segments (r = 0) </p>
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00119">119</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00147">147</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+
+</div>
+</div>
+<a id="ad9f871c127813f8a05551788eb51694d" name="ad9f871c127813f8a05551788eb51694d"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ad9f871c127813f8a05551788eb51694d">&#9670;&#160;</a></span>exit_weight</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::int64_t tmk::place::Problem::exit_weight = 0</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>cost units per nm of blocked ways out (<a class="el" href="exits_8hpp.html" title="Ways out of a chip&#39;s pins (design doc 04 §16): the strip straight out from each surface-mount signal ...">exits.hpp</a>); 0 = not counted </p>
+
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00166">166</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -289,7 +347,25 @@ Public Attributes</h2></td></tr>
 
 <p>board copper that never moves: tracks, vias, copper graphics and text </p>
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00122">122</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00151">151</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+
+</div>
+</div>
+<a id="afef866227ba1752a73ea6f63c3647ebf" name="afef866227ba1752a73ea6f63c3647ebf"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#afef866227ba1752a73ea6f63c3647ebf">&#9670;&#160;</a></span>interlocked</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">int tmk::place::Problem::interlocked = 0</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>parts that <a class="el" href="structtmk_1_1place_1_1ExtractOptions.html#a6c57f6e5f54009c1223b77d051d30b15" title="Large footprints without a courtyard may reach into each other&#39;s pad box by a tenth of its smaller si...">ExtractOptions::interlock</a> made smaller </p>
+
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00156">156</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -305,7 +381,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00121">121</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00149">149</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -323,7 +399,7 @@ Public Attributes</h2></td></tr>
 
 <p>Margin layer pieces with their stroke: KiCad holds pads off them too (D192). </p>
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00120">120</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00148">148</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -341,7 +417,23 @@ Public Attributes</h2></td></tr>
 
 <p>largest copper clearance any item asks for </p>
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00123">123</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00152">152</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+
+</div>
+</div>
+<a id="a986540593419cb427d3e96e823e4dd18" name="a986540593419cb427d3e96e823e4dd18"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a986540593419cb427d3e96e823e4dd18">&#9670;&#160;</a></span>max_pair_need</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="namespacetmk.html#acdd8166e81c544e7a3c2faf32e8147d6">Coord</a> tmk::place::Problem::max_pair_need = 0</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00162">162</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -357,7 +449,23 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00116">116</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00144">144</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+
+</div>
+</div>
+<a id="ac354f047fd499366099a217ba02d53aa" name="ac354f047fd499366099a217ba02d53aa"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ac354f047fd499366099a217ba02d53aa">&#9670;&#160;</a></span>no_tracks</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::vector&lt;<a class="el" href="structtmk_1_1place_1_1NoTracks.html">NoTracks</a>&gt; tmk::place::Problem::no_tracks</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00150">150</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -375,7 +483,7 @@ Public Attributes</h2></td></tr>
 
 <p>extraction decisions worth reporting </p>
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00129">129</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00167">167</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -393,7 +501,25 @@ Public Attributes</h2></td></tr>
 
 <p>largest Edge.Cuts loop (empty if none could be assembled) </p>
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00117">117</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00145">145</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+
+</div>
+</div>
+<a id="a43cc7ad2e426faae2168c4a70268cfca" name="a43cc7ad2e426faae2168c4a70268cfca"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a43cc7ad2e426faae2168c4a70268cfca">&#9670;&#160;</a></span>pair_need</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::vector&lt;<a class="el" href="namespacetmk.html#acdd8166e81c544e7a3c2faf32e8147d6">Coord</a>&gt; tmk::place::Problem::pair_need</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p><a class="el" href="structtmk_1_1place_1_1Placement.html">Placement</a> constraints: courtyard distance each pair of parts asks for (parts x parts, 0 = nothing beyond <span class="tt"><a class="el" href="#a94cfc3835d5548a39b39aea4250e2c7a" title="courtyard-to-courtyard clearance">clearance</a></span>); empty without a distance constraint. </p>
+
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00161">161</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -409,7 +535,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00114">114</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00142">142</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -425,7 +551,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00115">115</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00143">143</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
@@ -443,7 +569,7 @@ Public Attributes</h2></td></tr>
 
 <p>where parts may go (outline bbox) </p>
 
-<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00128">128</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="problem_8hpp_source.html#l00158">158</a> of file <a class="el" href="problem_8hpp_source.html">problem.hpp</a>.</p>
 
 </div>
 </div>
