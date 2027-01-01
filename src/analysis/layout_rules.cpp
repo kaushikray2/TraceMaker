@@ -10,6 +10,7 @@
 
 #include "analysis/return_path.hpp"
 #include "crules/names.hpp"
+#include "drc/copper.hpp"
 #include "drc/rule_engine.hpp"
 #include "geom/shape.hpp"
 #include "passes/power_integrity.hpp"
@@ -61,13 +62,6 @@ bool is_leadless_package(const model::Footprint& fp) {
   return contains_ci(fp.lib_id, "QFN") || contains_ci(fp.lib_id, "DFN") || contains_ci(fp.lib_id, "BGA");
 }
 
-bool is_exposed_thermal_pad(const model::Board& board, const model::Pad& pad, Coord min_size) {
-  if (pad.type != model::PadType::Smd || pad.footprint < 0) return false;
-  if (pad.size_x < min_size || pad.size_y < min_size) return false;
-  const auto& fp = board.footprints[static_cast<std::size_t>(pad.footprint)];
-  return fp.pads.size() >= 4;
-}
-
 bool point_in_pad_bbox(geom::Point pt, const model::Pad& pad) {
   const double rad = pad.angle * 3.14159265358979323846 / 180.0;
   const double c = std::fabs(std::cos(rad)), s = std::fabs(std::sin(rad));
@@ -96,7 +90,7 @@ LayoutAuditReport audit_layout_rules(const model::Board& board, const model::Des
   // Identify exposed thermal pads upfront (used by Rule 9 and exempted in Rule 11).
   std::vector<bool> pad_is_thermal(board.pads.size(), false);
   for (std::size_t pi = 0; pi < board.pads.size(); ++pi) {
-    pad_is_thermal[pi] = is_exposed_thermal_pad(board, board.pads[pi], opt.thermal_pad_min_size);
+    pad_is_thermal[pi] = drc::exposed_thermal_pad(board, board.pads[pi], opt.thermal_pad_min_size);
   }
 
   // ---- Rule 1 (#101): Plane Splits & Return Path ----

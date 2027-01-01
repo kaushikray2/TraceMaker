@@ -7,6 +7,7 @@
 #include <set>
 
 #include "crules/names.hpp"
+#include "drc/copper.hpp"
 #include "drc/refill.hpp"
 #include "geom/shape.hpp"
 #include "route/obstacles.hpp"
@@ -308,9 +309,7 @@ ThermalViaResult add_thermal_via_arrays(const model::Board& board, const model::
 
   for (std::size_t pi = 0; pi < board.pads.size(); ++pi) {
     const auto& pad = board.pads[pi];
-    if (pad.type != model::PadType::Smd || pad.footprint < 0) continue;
-    if (pad.size_x < opt.pad_min_size || pad.size_y < opt.pad_min_size) continue;
-    if (board.footprints[static_cast<std::size_t>(pad.footprint)].pads.size() < 4) continue;
+    if (!drc::exposed_thermal_pad(board, pad, opt.pad_min_size)) continue;
     ++res.pads_found;
 
     int existing = 0;

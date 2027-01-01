@@ -2722,6 +2722,7 @@ RouteJobResult run_route_job(RouteJob job) {
       model::Board ab = *route_board;
       ab.tracks.insert(ab.tracks.end(), res.tracks.begin(), res.tracks.end());
       ab.vias.insert(ab.vias.end(), res.vias.begin(), res.vias.end());
+      if (opt.soft_zones) ab = drc::refill_zones(ab, rules).board;  // the fills KiCad will draw, not the ones of before the route
       analysis::LayoutAuditOptions lao;
       lao.net_currents = net_current_map;
       lao.via_current_a = job.via_current_a;

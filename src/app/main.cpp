@@ -2133,12 +2133,16 @@ static int run_main(int argc, char** argv) {
   dfm_cmd->add_option("--preset", dfm_preset, "Fab preset id (default jlcpcb-2l; see --list)");
   dfm_cmd->add_flag("--list", dfm_list, "List all built-in fab-house presets and their minimum capabilities");
   dfm_cmd->add_flag("--json", dfm_json, "Print report as JSON");
+  bool dfm_refill = false;
+  dfm_cmd->add_flag("--refill-zones", dfm_refill, "Refill zones for the current copper before checking (not written): a board routed with --soft-zones has the fills of before");
 
   auto* layout_cmd = app.add_subcommand("layout-audit", "Audit a KiCad PCB against all 11 PCB layout rules (#101-#111)");
   std::string la_board;
   bool la_json = false, la_strict = false;
   layout_cmd->add_option("board", la_board, "Input .kicad_pcb file")->required();
   layout_cmd->add_flag("--json", la_json, "Print full findings as JSON");
+  bool la_refill = false;
+  layout_cmd->add_flag("--refill-zones", la_refill, "Refill zones for the current copper before the audit (not written): a board routed with --soft-zones has the fills of before");
   layout_cmd->add_flag("--strict", la_strict, "Exit with status 2 if any error-severity finding is reported");
 
   // The documented exit-code matrix (see route --help): 0 = done / every connection routed, 1 = the job
@@ -2328,8 +2332,9 @@ static int run_main(int argc, char** argv) {
         for (const auto& p : tmk::drc::all_fab_presets()) valid += (valid.empty() ? "" : ", ") + p.id;
         throw std::invalid_argument("dfm: unknown preset '" + dfm_preset + "' (valid: " + valid + ")");
       }
-      const auto lb = tmk::io::read_board_file(dfm_board);
+      auto lb = tmk::io::read_board_file(dfm_board);
       const auto rules = tmk::io::read_design_rules(dfm_board);
+      if (dfm_refill) lb.board = tmk::drc::refill_zones(lb.board, rules).board;
       const auto dfm_rep = tmk::drc::check_fab_dfm(lb.board, rules, *fp);
       if (dfm_json) {
         std::printf("%s\n", tmk::drc::fab_dfm_json(dfm_rep, *fp).dump(2).c_str());
@@ -2342,8 +2347,9 @@ static int run_main(int argc, char** argv) {
       return dfm_rep.violations == 0 ? 0 : 2;
     }
     if (*layout_cmd) {
-      const auto lb = tmk::io::read_board_file(la_board);
+      auto lb = tmk::io::read_board_file(la_board);
       const auto rules = tmk::io::read_design_rules(la_board);
+      if (la_refill) lb.board = tmk::drc::refill_zones(lb.board, rules).board;
       const auto lar = tmk::analysis::audit_layout_rules(lb.board, rules);
       if (la_json) {
         std::printf("%s\n", tmk::analysis::layout_audit_json(lar).dump(2).c_str());

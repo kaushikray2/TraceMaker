@@ -1119,3 +1119,29 @@ TEST_CASE("D202: silk tidy moves a reference off a pad, keeps a clear one, and c
   passes::tidy_references(lb2);
   CHECK(lb2.doc.write() == out);
 }
+
+TEST_CASE("silk tidy keeps references off the board outline, not only inside its box", "[passes][silk]") {
+  // An L-shaped board. R1 stands just inside the notch's corner, its reference on its own pad: above and right of it is no board.
+  const std::string text = R"((kicad_pcb (version 20240108) (generator "pcbnew")
+  (layers (0 "F.Cu" signal) (31 "B.Cu" signal) (37 "F.SilkS" user) (39 "F.Mask" user) (44 "Edge.Cuts" user) (49 "F.CrtYd" user))
+  (net 0 "") (net 1 "A") (net 2 "B")
+  (footprint "R" (layer "F.Cu") (at 18.2 11)
+    (property "Reference" "R1" (at -0.8 0 0) (layer "F.SilkS") (effects (font (size 0.5 0.5) (thickness 0.08))))
+    (fp_rect (start -1.5 -0.7) (end 1.5 0.7) (stroke (width 0.05) (type solid)) (fill none) (layer "F.CrtYd"))
+    (pad "1" smd rect (at -0.8 0) (size 0.8 0.9) (layers "F.Cu" "F.Mask") (net 1 "A"))
+    (pad "2" smd rect (at 0.8 0) (size 0.8 0.9) (layers "F.Cu" "F.Mask") (net 2 "B")))
+  (gr_poly (pts (xy 0 10) (xy 20 10) (xy 20 0) (xy 40 0) (xy 40 20) (xy 0 20)) (stroke (width 0.1) (type default)) (fill none) (layer "Edge.Cuts"))
+)
+)";
+  const fs::path dir = fs::temp_directory_path() / ("tmk_silke_" + std::to_string(tmk::platform::current_pid()));
+  fs::create_directories(dir);
+  const fs::path pcb = dir / "b.kicad_pcb";
+  std::ofstream(pcb, std::ios::binary) << text;
+  auto lb = io::read_board_file(pcb.string());
+  fs::remove_all(dir);
+  const auto r = passes::tidy_references(lb);
+  CHECK(r.moved == 1);
+  REQUIRE(r.changes.size() == 1);
+  const auto& c = r.changes.front();
+  CHECK((c.y_mm > 10.35 || (c.x_mm > 20.35 && c.y_mm > 0.35)));
+}

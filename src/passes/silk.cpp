@@ -204,6 +204,10 @@ SilkResult tidy_references(io::LoadedBoard& lb, const SilkOptions& opt) {
     }
   }
   const Box edge = b.edge_bbox();
+  // The outline itself, cut-outs and notches included: silkscreen over it is clipped (silk_edge_clearance).
+  const auto outline = drc::build_copper(b).edges;
+  bool closed = false;
+  const auto loops = drc::edge_loops(outline, 10'000, &closed);
   // Each footprint's body: its courtyard (or its pads) as a box.
   std::vector<Box> body(b.footprints.size());
   for (const auto& g : b.graphics)
@@ -221,6 +225,13 @@ SilkResult tidy_references(io::LoadedBoard& lb, const SilkOptions& opt) {
                           bx.y1 > edge.y1 - 2 * opt.margin))
       return false;
     const Shape sh = box_shape(bx);
+    for (const auto& e : outline)
+      if (e.box.inflated(2 * opt.margin + 1).intersects(bx) && geom::closer_than(sh, e, 2 * opt.margin)) return false;
+    if (closed && !loops.empty()) {  // even-odd: outside the board, or in a cut-out
+      bool in = false;
+      for (const auto& l : loops) in ^= geom::point_in_polygon(Point{(bx.x0 + bx.x1) / 2, (bx.y0 + bx.y1) / 2}, l);
+      if (!in) return false;
+    }
     const Box near = bx.inflated(opt.margin + 1);
     for (const auto& o : pads)
       if (o.box.intersects(near) && geom::closer_than(sh, o.s, opt.margin)) return false;

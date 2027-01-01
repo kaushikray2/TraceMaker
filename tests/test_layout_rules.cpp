@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "analysis/layout_rules.hpp"
+#include "drc/copper.hpp"
 #include "drc/drc.hpp"
 #include "model/board.hpp"
 #include "model/rules.hpp"
@@ -328,4 +329,25 @@ TEST_CASE("edge via fence keeps only vias that tie two ground fills together", "
   CHECK(static_cast<int>(vias.size()) == ef.vias_added - dropped);
   REQUIRE(!vias.empty());
   for (const auto& v : vias) CHECK(v.pos.x < mm_to_nm(18));
+}
+
+TEST_CASE("an exposed thermal pad stands out from the other pads; switch socket pads do not", "[drc][layout_rules]") {
+  model::Board b = make_2layer_board(40, 30);
+  const auto rules = default_rules();
+  const auto gnd = add_net(b, "GND");
+  const auto key = add_net(b, "KEY");
+  // A reversible key switch: four equal 2.5 mm pads.
+  const int sw = add_fp(b, "SW1", "Kailh_socket", 8, 8);
+  for (int i = 0; i < 4; ++i) add_smd_pad(b, sw, std::to_string(i + 1), 5 + 4 * (i % 2), 5 + 6 * (i / 2), 2.5, 2.5, i % 2 ? gnd : key, 0);
+  // A QFN and its pad.
+  const int u = add_fp(b, "U1", "QFN", 28, 15);
+  for (int i = 0; i < 4; ++i) add_smd_pad(b, u, std::to_string(i + 1), 25.5 + 5 * (i % 2), 14 + 2 * (i / 2), 0.8, 0.3, key, 0);
+  add_smd_pad(b, u, "5", 28, 15, 2.6, 2.6, gnd, 0);
+  int found = 0;
+  for (const auto& p : b.pads) found += drc::exposed_thermal_pad(b, p, mm_to_nm(1.5));
+  CHECK(found == 1);
+  CHECK(drc::exposed_thermal_pad(b, b.pads.back(), mm_to_nm(1.5)));
+  std::vector<model::Via> vias;
+  CHECK(passes::add_thermal_via_arrays(b, rules, {}, vias).pads_found == 1);
+  CHECK(analysis::audit_layout_rules(b, rules, {}).thermal_pads_found == 1);
 }
