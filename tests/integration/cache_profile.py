@@ -33,7 +33,8 @@ force per-class caches. This fixture pins the routed outcome end to end.)
 Board (4 layers): DEF (Default) and SIG (PROF) both aim at the same 0.6 mm
 slot between BLOCK rails on In1.Cu (the perlayer_widths slot). DEF has no
 legal crossing of its own (the slot is too narrow at its scalar 0.30 mm and
-In2.Cu/B.Cu are keepout-covered), so it stays open. SIG, whose profile width
+In2.Cu/B.Cu are keepout-covered), so it stays open (--no-neck-nets DEF: narrowed
+to the board's minimum it would fit, and could take the slot first). SIG, whose profile width
 on In1.Cu is 0.15 mm, fits the slot with clearance to spare - at its own
 per-layer width, judged by its own class's codes.
 
@@ -168,6 +169,7 @@ def main() -> int:
     out = work / "cacheprof-out.kicad_pcb"
     js = work / "cacheprof.json"
     r = subprocess.run([str(tm), "route", str(src), "--no-gpu", "--deterministic", "--work", "2000000", "--repair", "off",
+                        "--no-neck-nets", "DEF",
                         "-o", str(out), "--json", str(js)], capture_output=True, text=True)
     if r.returncode not in (0, 3):
         print(r.stdout[-1500:], r.stderr[-1500:])
