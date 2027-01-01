@@ -30,6 +30,16 @@ pybind11 (BSD-3-Clause), SQLite (public domain), zstd (BSD-3-Clause), NVIDIA CUD
 TypeScript and Vite (MIT; viewer build only).
 
 
+Part library
+------------
+
+src/crules/parts_library.json is made by scripts/parts_library.py from KiCad's symbol and footprint libraries
+(https://gitlab.com/kicad/libraries/kicad-symbols and kicad-footprints; the commits are in the file): part and pin names, pin
+types, descriptions, datasheet links and keep-out areas. Those libraries are licensed CC-BY-SA 4.0 with the KiCad libraries
+exception that designs using them may be licensed freely, and the library file stays under those terms. The layout limits in
+it are written for TraceMaker from the cited datasheets.
+
+
 Test data
 ---------
 

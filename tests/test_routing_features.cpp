@@ -121,6 +121,7 @@ TEST_CASE("xSignals detect series passives and ignore decoupling caps", "[xsigna
   route::RouterOptions opt;
   opt.work_budget = 500'000;
   opt.xsignal_groups.push_back(route::xsignal_group_from_option(b, "DATA=D[0-1]", mm_to_nm(2.0)));
+  CHECK(route::xsignal_group_from_option(b, "L=D0,D1", 0).members.size() == opt.xsignal_groups.back().members.size());
   REQUIRE(opt.xsignal_groups[0].members.size() == 2);
 
   route::Router router(b, rules, opt);

@@ -1577,7 +1577,7 @@ static int run_main(int argc, char** argv) {
   route->add_flag("--bus-first", ropt.bus_first, "Route the buses before everything else (default: each bus where the router's order puts its first connection)");
   route->add_option("--bus-skew-mm", r_job.bus_skew_mm, "Length-match the --bus groups: meanders until their lengths (tracks and via height, as KiCad's skew check) differ by at most this (0 = only the board's custom skew rules)");
   route->add_flag("--xsignals", r_job.xsignals, "Stitch signal paths across two-pin series passives (R/C/L/FB) for end-to-end bus skew matching and return-path audits");
-  route->add_option("--xsignal-group", r_job.xsignal_groups, "Cross-passive xSignal group as NAME=PATTERN (repeatable, e.g. 'DQ=DQ[0-7]')");
+  route->add_option("--xsignal-group", r_job.xsignal_groups, "Cross-passive xSignal group as NAME=PATTERN (repeatable, e.g. 'DQ=DQ[0-7]'; several patterns comma separated, 'SPI=SCK,MOSI')");
   route->add_option("--xsignal-skew-mm", r_job.xsignal_skew_mm, "Skew limit in mm for --xsignal-group / stitched --xsignals (0 = bus skew or report only)");
   route->add_flag("--route-guides", r_job.route_guides, "Read corridor route guides from KiCad user layers (text labels starting with 'guide:<PATTERN>')");
   route->add_option("--route-guide", r_job.route_guide_specs, "Corridor route guide as PATTERN:x1,y1;x2,y2[:width=MM][:hard][:layer=L] (repeatable)");

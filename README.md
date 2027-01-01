@@ -33,6 +33,15 @@ The first release of this fork with a version number of its own. New since the t
 
 The number does not mean that the "1.0" targets in [`docs/01-requirements.md`](docs/01-requirements.md) are met: they are not (see the scorecard, where 85 % clean on the whole set is the target).
 
+### After 1.0.0 (not released yet)
+
+Upstream's later work is merged in (to `22b9eeea`, [doc 05 §89 and §90](docs/05-routing.md)):
+
+- **About three times as fast** for the same routing, with less memory. x86-64 builds need AVX2 (a 2013 or newer CPU); build with `-DTM_X86_V3=OFF` for an older one.
+- **New options, all off by default**: see [Layout extras](#layout-extras-off-by-default).
+- **An offline library** of 8,731 parts taken from KiCad's libraries fills in missing pin names and datasheet limits.
+- **Antenna modules** with an area of their own are placed, and other parts stay out of it.
+
 ### Headline Scorecard
 
 | Metric | Upstream `v0.12.1` | SiliconBrane Fork (Phase 3) | Freerouting `2.5` |
@@ -135,6 +144,23 @@ All commands below invoke `build/cpu-only/src/app/tracemaker` unless noted other
 | Audit high-speed return-path continuity across reference planes | `return-paths board.kicad_pcb --nets 'DDR*,*CLK*'` |
 | Route byte/data buses lane-by-lane with skew length-matching | `route board.kicad_pcb -o out.kicad_pcb --bus 'DATA=/D[0-7]' --bus-skew-mm 0.5` |
 
+### Layout extras (off by default)
+
+| Goal | Command |
+| :--- | :--- |
+| Tie cut-off pieces of a ground area together with vias | `route board.kicad_pcb -o out.kicad_pcb --soft-zones --stitch-vias islands` |
+| Ground vias at decoupling capacitors, under thermal pads, along the board edge | `route board.kicad_pcb -o out.kicad_pcb --soft-zones --decap-vias --thermal-vias --edge-via-fence` |
+| Match lengths through series resistors | `route board.kicad_pcb -o out.kicad_pcb --xsignals --xsignal-group 'USB=/USB_D*' --xsignal-skew-mm 0.5` |
+| Size power tracks and vias for a current | `route board.kicad_pcb -o out.kicad_pcb --net-current '+5V=3.0' --widen-power --power-vias` |
+| Guide nets along a corridor drawn on a user layer | `route board.kicad_pcb -o out.kicad_pcb --route-guides` |
+| Repeat the routing of identical channels | `route board.kicad_pcb -o out.kicad_pcb --replicate-channels` |
+| Swap pins or flip parts, then update the schematic | `route ... --swap-pins 'U1:1,2,3,4' --auto-swap-passives --swap-report swaps.json`, then `backannotate swaps.json board.kicad_sch` |
+| Tie a capacitor to a chosen pin when placing | `tracemaker-place ... --rules-override r.json` with `{"bind": {"C1": "U2.8"}}` |
+| Check 11 layout rules, or a board maker's limits | `layout-audit board.kicad_pcb --refill-zones`, `dfm board.kicad_pcb --preset jlcpcb-4l --refill-zones` |
+| Move reference labels off pads and the board edge | `silk board.kicad_pcb -o out.kicad_pcb` |
+
+What each does to real boards, and which are worth using, is measured in [doc 05 §90](docs/05-routing.md).
+
 ### Diagnostics, Placement & Agent Control
 
 | Goal | Command |
@@ -164,7 +190,7 @@ Every `route --json` output also stamps `version` (`1.0.0+<git-sha>[-dirty]`), `
 
 ## Running Tests & Benchmarks
 
-### Test Suite (`532` Tests)
+### Test Suite (`677` Tests)
 
 ```bash
 # Optional one-time download of external board fixtures (~2.4 GB into git-ignored bench/data/)

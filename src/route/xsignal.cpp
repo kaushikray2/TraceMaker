@@ -311,7 +311,14 @@ XSignalGroup xsignal_group_from_option(const Board& b, const std::string& spec, 
 
   std::vector<NetId> matched;
   for (std::size_t n = 1; n < b.nets.size(); ++n) {
-    if (bus_pattern_match(pattern, b.nets[n].name)) matched.push_back(static_cast<NetId>(n));
+    for (std::size_t at = 0; at <= pattern.size();) {  // one pattern or several, comma separated
+      const std::size_t end = std::min(pattern.find(',', at), pattern.size());
+      if (end > at && bus_pattern_match(pattern.substr(at, end - at), b.nets[n].name)) {
+        matched.push_back(static_cast<NetId>(n));
+        break;
+      }
+      at = end + 1;
+    }
   }
   std::sort(matched.begin(), matched.end(), [&](NetId a, NetId c) {
     return natural_less(b.nets[static_cast<std::size_t>(a)].name, b.nets[static_cast<std::size_t>(c)].name);

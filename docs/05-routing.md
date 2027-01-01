@@ -3888,3 +3888,71 @@ test switch that is not in the source (the same totals as v1.0.0 at 5M and 12M, 
 - The added errors are pads with too few thermal spokes (64 to 69 at 40M, 145 to 148 in the finishing runs). There is no new clearance,
   short or hole error.
 - The 5M and 12M "with the fixes" rows are build `570a8087` itself.
+
+## 90. Upstream merged up to `22b9eeea` (2027-01-01)
+
+After the fixes of §89 the rest of upstream's work was merged: its speed-ups, its options and its part library. GPU, macOS and Windows code
+came along with the merge but is not built or looked after here. Every option below is off unless asked for.
+
+**Speed.** The same search in a third of the time: 22 unrouted boards at 5M work took 896 s before and 303 s after, with the same totals
+(123 open, 1178 errors, 1206 vias, 9 complete). 19 boards are byte for byte the same. Three (Seborah, juniper, screwbreaker) differ in the order of
+equal choices, because upstream `1e856a5a` changed a grid cell from 1.0 to 1.048576 mm. With the old cell they are the same too. Peak memory fell
+as well: ANYB0DY 4748 to 1244 MB, homerow 768 to 346 MB, mathias 585 to 374 MB. Placement takes 212 s where it took 493 s (22 boards,
+effort 3).
+
+The merged engine against the one of §89, `--deterministic --seed 1`, KiCad 10.0.9 with zones refilled, same host:
+
+| 22 unrouted development boards | Work | Connections open | Complete | DRC errors | Vias | Time |
+|---|---|---|---|---|---|---|
+| §89 | 5M | 123 | 9 | 1178 | 1206 | 896 s |
+| merged | 5M | 123 | 9 | 1178 | 1206 | **300 s** |
+| §89 | 40M | 72 | 11 | 1173 | 1310 | 3059 s |
+| merged | 40M | 72 | 11 | 1173 | 1310 | **1103 s** |
+| upstream 0.13.0 itself | 40M | 80 | 9 | 1174 | 1414 | 1202 s |
+
+**Needs a 2013 or newer CPU.** x86-64 builds now use AVX2 (`TM_X86_V3`). Build with `-DTM_X86_V3=OFF` for an older one.
+
+**Faults found in trials of each option alone** (KiCad 10.0.9), and fixed here:
+
+- Dimension lines on Edge.Cuts or copper cut KiCad's zone fills. The reader dropped them, so the refill covered a corner that KiCad leaves
+  bare and "no net got worse" was judged on copper that is not there (ThePurpleOne).
+- `--auto-swap-passives` put different nets on pads of neighbours that touch. Such flips are refused now.
+- `--edge-via-fence` kept vias that meet no ground copper. A via stays only if it lies in a fill of its net on two layers.
+- `--thermal-vias` and `layout-audit` took key switch sockets for thermal pads (138 on one keyboard board, 527 vias).
+- `silk` looked at the box of the board, not at its outline, and put references over cut-outs.
+- `dfm` and `layout-audit` read the fills of before the route on boards routed with `--soft-zones`: `--refill-zones` is new.
+- Modules whose keepout bars other parts stayed beside the board (D302).
+
+**What each option does**, alone against the base, 22 unrouted boards, `--route-open-only`, 5M work, KiCad 10.0.9. Errors are changes against
+the base. The repaired options were measured again after the fixes.
+
+| Option | Open (base 66) | Boards better / worse | Errors | Vias (base 1344) | Use |
+|---|---|---|---|---|---|
+| `--stitch-vias islands` | 61 | 2 / 0 | 0 | 1349 | **Good:** ties cut-off ground pieces, no board worse |
+| `--decap-vias` | 64 | 2 / 0 | -4 | 1398 | **Good:** ground vias at decoupling capacitors |
+| `--pour-after B.Cu` | 61 | 2 / 2 | -8 | 1402 | Two-layer boards with a ground pour |
+| `--stitch-vias planes` | 64 | 1 / 1 | 0 | 1718 | Many more vias |
+| `--auto-swap-passives` | 53 | 4 / 2 | -11 | 1501 | Changes the netlist, see below |
+| `--thermal-vias` | 65 | 1 / 0 | 0 | 1469 | **Good** where the pad needs cooling; vias in a pad may need filling |
+| `--edge-via-fence` | 66 | 0 / 0 | 0 | 1551 | Shielding only |
+| `--thermal-lanes` | 42 against 47 on 18 boards | 3 / 1 | -10 | | Two to three times the time; one board did not finish in 400 s, three were not run |
+| `--component-rules on` | 65 | 2 / 3 | -5 | 1324 | No clear gain |
+| `--fab-preset jlcpcb-2l` | 69 | 0 / 2 | -2 | 1336 | Holds the maker's limits |
+| `--gloss`, `--centerline-stubs`, `--replicate-channels`, `--max-neck-mm 3`, `--crosstalk-audit` | 66 | 0 / 0 | 0 | 1343 to 1348 | No change here |
+
+- Finishing 33 boards with gaps (`--route-open-only`, 3M) gives the same as §89 too: 171 open, 6 complete, 1465 s instead of 3424 s.
+- Most of the gain in this table sits in a few full boards, and a single run moves those by several connections either way. Only an option
+  with no board worse is called good.
+- **Length matching through series resistors** (`--xsignals`, `--xsignal-group NAME=PATTERN,...`): on juniper, USB through its two series
+  resistors went from 1.74 to 0.20 mm difference (limit 0.5), with the same open connections and errors.
+- **Current** (`--net-current`, `--widen-power`, `--power-vias`): four boards, no new error, one connection fewer open in all. On juniper the
+  widening was taken back because it cost a connection. The log names sites that stay short of vias.
+- **Part flips and the schematic.** A flip changes which net a pad has, so the schematic must follow: write `--swap-report` and run
+  `tracemaker backannotate`. Tried on KiCad's demos `pic_programmer` and `interf_u`: KiCad's parity check agrees afterwards, except that an
+  automatic net name such as `Net-(R15-Pad1)` names the other pin until "Update PCB from Schematic". Close the schematic editor first.
+- **Capacitor tied to a pin** (`--rules-override` with `{"bind": {"C1": "U2.8"}}`): 28 of 31 ties to a far pin brought the capacitor nearer,
+  most from 10 to 60 mm to under 5 mm.
+- `--decap-hold` is not recommended: the mean distance from capacitor to supply pin grew from 5.5 to 7.1 mm on 22 boards (193 capacitors).
+  `--rf-nets auto` changed nothing, as no board has an RF class.
+- `silk` on 22 boards: 69 silkscreen findings fewer, none more.
+- `--repair` is part of `--route-open-only` already and is refused together with it.

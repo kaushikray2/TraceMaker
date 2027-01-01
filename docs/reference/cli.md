@@ -412,11 +412,11 @@ OPTIONS:
                               runs with one direction state per point (as the fast-bends
                               variants), then in a window drawn in to fit; a connection whose
                               two ends alone need more is left open
-          --paged-nodes       Search state records in a sparse paged store instead of one dense
-                              vector sized to the window: a search’s memory follows the
-                              states it touches, so a large board keeps all 9 direction states
-                              and its full window. --search-mem still bounds the store: a
-                              search that touches more state than the budget holds is left open
+          --paged-nodes       Search memory counted by the states a search really writes
+                              instead of by its window’s worst case: a large board keeps all
+                              9 direction states and its full window. --search-mem still bounds
+                              it: a search that writes more state than the budget holds is left
+                              open
           --keep-islands      Keep copper that joins no pad after the run (default: a piece of
                               a route this run left standing, with no pad on it, is taken off;
                               KiCad reports such a piece as unconnected)
@@ -466,7 +466,7 @@ OPTIONS:
                               end-to-end bus skew matching and return-path audits
           --xsignal-group TEXT ...
                               Cross-passive xSignal group as NAME=PATTERN (repeatable, e.g.
-                              'DQ=DQ[0-7]')
+                              'DQ=DQ[0-7]'; several patterns comma separated, 'SPI=SCK,MOSI')
           --xsignal-skew-mm FLOAT
                               Skew limit in mm for --xsignal-group / stitched --xsignals (0 =
                               bus skew or report only)
@@ -744,6 +744,47 @@ OPTIONS:
           --optimize-copper   Post-route optimisation (Phase 4A): collapse via jogs and merge
                               collinear tracks in the new copper; kept only if no net gains
                               unconnected items
+          --gloss             After routing: eliminate redundant via pairs and THT-pad vias by
+                              layer pushing, merge collinear segments, straighten octilinear
+                              jogs, and center axis-aligned tracks in their channels (exact DRC
+                              checked)
+          --centerline-stubs  Before routing: emit DRC-clean exact centerline escape stubs out
+                              of tight fine-pitch SMD pads with zero lateral slack
+          --replicate-channels
+                              Before routing: detect repeated isomorphic sub-circuits, route
+                              the template channel first, and replicate DRC-clean copper onto
+                              replicas
+          --crosstalk-audit   After routing: run a geometric 3W parallel-run crosstalk audit
+                              and include findings in the summary/log
+          --crosstalk-max-mm FLOAT:NONNEGATIVE
+                              With --crosstalk-audit: flag accumulated parallel runs closer
+                              than 3W longer than this (mm, default 5.0)
+          --net-current TEXT ...
+                              Current-aware power sizing as PATTERN=AMPS (e.g. '+5V=3.0');
+                              computes IPC-2221 trace width from stackup copper weight
+                              (repeatable)
+          --temp-rise-c FLOAT:FLOAT in [0.5 - 100]
+                              Allowed temperature rise (deg C, default 10) used with
+                              --net-current IPC-2221 trace sizing
+          --power-vias        With --net-current: add DRC-clean parallel via arrays at
+                              high-current layer transitions exceeding --via-current-a
+          --via-current-a FLOAT:POSITIVE
+                              Rated current per via in Amps (default 1.0) for --power-vias
+                              parallel via arrays
+          --fab-preset TEXT   Apply a fab-house DFM capability floor before routing (e.g.
+                              jlcpcb-2l, jlcpcb-4l, pcbway-std, oshpark-4l; see `tracemaker dfm
+                              --list`)
+          --layout-audit      After routing: audit the board against the 11 PCB layout rules
+                              (#101-#111) and include findings in the summary/log
+          --decap-vias        After routing: place DRC-clean GND vias + stubs immediately
+                              adjacent to decoupling capacitor GND pads
+          --edge-via-fence    After routing: place a DRC-clean ground stitching via fence along
+                              Edge.Cuts (skipping antenna/keep-out areas)
+          --edge-fence-pitch-mm FLOAT:POSITIVE
+                              Spacing between perimeter GND fence vias in mm (default 5.0) with
+                              --edge-via-fence
+          --thermal-vias      After routing: populate DRC-clean thermal via arrays inside
+                              exposed QFN/DFN/regulator thermal pads
           --widen-net TEXT ...
                               With --widen-power: target width for nets as PATTERN=WIDTH_MM,
                               e.g. '+5V=0.8' or 'VBUS*=1' (repeatable)
@@ -1510,6 +1551,9 @@ OPTIONS:
           --list              List all built-in fab-house presets and their minimum
                               capabilities
           --json              Print report as JSON
+          --refill-zones      Refill zones for the current copper before checking (not
+                              written): a board routed with --soft-zones has the fills of
+                              before
 ```
 
 ### `tracemaker layout-audit`
@@ -1527,6 +1571,9 @@ POSITIONALS:
 OPTIONS:
   -h,     --help              Print this help message and exit
           --json              Print full findings as JSON
+          --refill-zones      Refill zones for the current copper before the audit (not
+                              written): a board routed with --soft-zones has the fills of
+                              before
           --strict            Exit with status 2 if any error-severity finding is reported
 ```
 

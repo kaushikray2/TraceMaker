@@ -218,6 +218,7 @@ Records D1–D131 were converted from the rows of this table on 2026-10-21; thei
 | [D201](decisions/D201.md) | Plan M28 from the SOM-C1 benchmark: placement and pour fixes before new features | accepted |
 | [D202](decisions/D202.md) | M28 module features: movable keepout owners, held decap ties, RF nets, island repair, thermal lanes, build command | accepted |
 | [D301](decisions/D301.md) | Closing the last gaps: tracemaker close | accepted |
+| [D302](decisions/D302.md) | A part's own area without other parts moves with it | accepted |
 <!-- END decision index -->
 
 ## Risks
