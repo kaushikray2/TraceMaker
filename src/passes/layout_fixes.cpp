@@ -2,10 +2,12 @@
 #include "passes/layout_fixes.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <set>
 
 #include "crules/names.hpp"
+#include "drc/refill.hpp"
 #include "geom/shape.hpp"
 #include "route/obstacles.hpp"
 
@@ -253,6 +255,33 @@ EdgeFenceResult add_edge_via_fence(const model::Board& board, const model::Desig
     }
   }
   return res;
+}
+
+int drop_untied_vias(const model::Board& board, const model::DesignRules& rules, const std::vector<model::Track>& tracks,
+                     std::vector<model::Via>& vias, std::size_t first) {
+  int dropped = 0;
+  while (vias.size() > first) {
+    model::Board w = board;
+    w.tracks.insert(w.tracks.end(), tracks.begin(), tracks.end());
+    w.vias.insert(w.vias.end(), vias.begin(), vias.end());
+    const model::Board filled = drc::refill_zones(w, rules).board;
+    auto untied = [&](const model::Via& v) {
+      model::LayerMask in = 0;
+      for (const auto& z : filled.zones) {
+        if (z.rule_area || z.net != v.net) continue;
+        for (const auto& [layer, pts] : z.fills)
+          if (layer >= v.layer_top && layer <= v.layer_bottom && !(in & model::layer_bit(layer)) && geom::point_in_polygon(v.pos, pts))
+            in |= model::layer_bit(layer);
+      }
+      return std::popcount(in) < 2;
+    };
+    const auto keep = std::stable_partition(vias.begin() + static_cast<std::ptrdiff_t>(first), vias.end(), [&](const model::Via& v) { return !untied(v); });
+    const auto n = std::distance(keep, vias.end());
+    if (n == 0) break;
+    vias.erase(keep, vias.end());
+    dropped += static_cast<int>(n);
+  }
+  return dropped;
 }
 
 ThermalViaResult add_thermal_via_arrays(const model::Board& board, const model::DesignRules& rules,

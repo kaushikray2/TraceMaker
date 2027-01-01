@@ -379,6 +379,19 @@ class Filler {
         for (const auto* list : {&cm_.edges, &cm_.margins})
           for (const auto& e : *list)
             if (e.box.intersects(zbox)) append(holes, geom::shape_rings(e, gap + kExtraMargin, kMaxError));
+      // Dimension lines on Edge.Cuts likewise, with their line width; those on this copper layer at the zone's clearance.
+      for (const auto& dl : b_.dimension_lines) {
+        Coord dgap = gap;
+        if (dl.layer != "Edge.Cuts") {
+          if (b_.copper_index(dl.layer) != layer) continue;
+          CopperItem probe;
+          probe.kind = ItemKind::Graphic;
+          probe.layers = lb;
+          dgap = re_.clearance(zit, probe, layer);
+        }
+        const auto s = geom::Shape::segment(dl.a, dl.b, dl.width / 2);
+        if (dgap >= 0 && s.box.inflated(dgap + kExtraMargin).intersects(zbox)) append(holes, geom::shape_rings(s, dgap + kExtraMargin, kMaxError));
+      }
     }
     // Keep-outs that forbid pours, at their outline; higher-priority zones of other nets, at clearance from
     // their new fill.

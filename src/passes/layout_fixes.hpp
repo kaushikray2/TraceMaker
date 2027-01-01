@@ -49,6 +49,12 @@ EdgeFenceResult add_edge_via_fence(const model::Board& board, const model::Desig
                                    const std::vector<model::Track>& tracks, std::vector<model::Via>& vias,
                                    const EdgeFenceOptions& opt = {});
 
+// Takes back the vias from index `first` on that do not land in a fill of their net on at least two copper layers once the zones
+// are filled for this copper: such a via ties nothing together, and KiCad reports it as unconnected. Taking a via away changes the
+// fills, so this repeats until none goes. Returns how many were taken.
+int drop_untied_vias(const model::Board& board, const model::DesignRules& rules, const std::vector<model::Track>& tracks,
+                     std::vector<model::Via>& vias, std::size_t first);
+
 struct ThermalViaOptions {
   Coord pad_min_size = 1'500'000;  // minimum SMD pad W and H to treat as exposed thermal pad (1.5 mm)
   Coord via_size = 600'000;        // thermal via outer diameter (0.60 mm)

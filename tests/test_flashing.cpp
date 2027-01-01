@@ -109,3 +109,34 @@ TEST_CASE("refill: a via that removes unconnected copper joins the plane of its 
   for (const auto& v : drc::run_drc(rf.board, l.rules).violations) errors += v.severity == "error";
   CHECK(errors == 0);
 }
+
+TEST_CASE("refill: fills stay clear of dimension lines on Edge.Cuts", "[refill][dimension]") {
+  // Measured on KiCad 10.0.9: the extension line of an aligned dimension on Edge.Cuts cuts the fill at half its width plus the
+  // edge clearance. Here it runs from (10.5, 10) up across the board, and with the second one parts the plane in three.
+  const std::string dim = R"((dimension (type aligned) (layer "Edge.Cuts") (uuid "d")
+    (pts (xy 10 10) (xy 20 10)) (height -15)
+    (format (prefix "") (suffix "") (units 3) (units_format 1) (precision 4))
+    (style (thickness 0.1) (arrow_length 1.27) (text_position_mode 0) (arrow_direction outward) (extension_height 0.58642)
+      (extension_offset 0.5) (keep_text_aligned yes))
+    (gr_text "10 mm" (at 15 -6 0) (layer "Edge.Cuts") (uuid "t") (effects (font (size 1 1) (thickness 0.15)))))
+)";
+  auto l = load("dim", board_text(via(5, 5, 1, "") + dim));
+  REQUIRE(l.board.dimension_lines.size() == 3);
+  CHECK(l.board.dimension_lines[0].a == model::Point{10'000'000, 9'500'000});
+  CHECK(l.board.dimension_lines[0].b == model::Point{10'000'000, -5'586'420});
+  CHECK(l.board.dimension_lines[2].a == model::Point{10'000'000, -5'000'000});
+  const auto rf = drc::refill_zones(l.board, l.rules);
+  auto in_fill = [&](double x, double y) {
+    for (const auto& [layer, pts] : rf.board.zones[0].fills)
+      if (geom::point_in_polygon({static_cast<Coord>(x * 1e6), static_cast<Coord>(y * 1e6)}, pts)) return true;
+    return false;
+  };
+  CHECK_FALSE(in_fill(10, 5));
+  CHECK_FALSE(in_fill(20, 5));
+  CHECK(in_fill(15, 5));
+  CHECK(in_fill(10, 12));
+  // Text layers do not matter: the same dimension on a user layer is not read.
+  std::string user = dim;
+  for (std::size_t at; (at = user.find("Edge.Cuts")) != std::string::npos;) user.replace(at, 9, "Dwgs.User");
+  CHECK(load("dimu", board_text(user)).board.dimension_lines.empty());
+}

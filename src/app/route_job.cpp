@@ -1118,6 +1118,12 @@ RouteJobResult run_route_job(RouteJob job) {
   if (!job.swap_pins.empty() || !job.swap_pins_file.empty() || job.auto_swap_passives) {
     passes::PinSwapOptions pso;
     pso.auto_passives = job.auto_swap_passives;
+    {
+      Coord mask = lb.board.pad_to_mask_clearance;
+      for (const auto& p : lb.board.pads) mask = std::max(mask, p.mask_margin);
+      for (const auto& f : lb.board.footprints) mask = std::max(mask, f.mask_margin);
+      pso.pad_gap = std::max(drc::RuleEngine(lb.board, rules).max_clearance(), 2 * std::max<Coord>(mask, 0) + rules.minimums.solder_mask_min_width);
+    }
     for (const auto& s : job.swap_pins) pso.groups.push_back(passes::parse_swap_group_spec(s));
     if (!job.swap_pins_file.empty()) {
       auto fg = passes::parse_swap_groups_file(job.swap_pins_file);
@@ -1135,6 +1141,9 @@ RouteJobResult run_route_job(RouteJob job) {
             pin_swap_res.groups_considered, pin_swap_res.groups_considered == 1 ? "" : "s",
             pin_swap_res.crossings_before, pin_swap_res.crossings_after,
             pin_swap_res.wirelength_before_mm, pin_swap_res.wirelength_after_mm));
+    if (pin_swap_res.refused_too_close > 0)
+      log(fmt("pin swap: %d swap%s not made: a pad would get another net than a pad it touches or nearly touches",
+              pin_swap_res.refused_too_close, pin_swap_res.refused_too_close == 1 ? "" : "s"));
     pin_swap_summary = passes::pin_swaps_json(lb.board, pin_swap_res);
     if (!job.swap_report_out.empty()) {
       std::ofstream sf(job.swap_report_out);
@@ -2696,14 +2705,17 @@ RouteJobResult run_route_job(RouteJob job) {
       efo.pitch = mm_to_nm(job.edge_fence_pitch_mm);
       efo.soft_zones = opt.soft_zones;
       auto evias = res.vias;
-      const auto efr = passes::add_edge_via_fence(*route_board, rules, res.tracks, evias, efo);
+      auto efr = passes::add_edge_via_fence(*route_board, rules, res.tracks, evias, efo);
+      const int untied = passes::drop_untied_vias(*route_board, rules, res.tracks, evias, res.vias.size());
+      efr.vias_added -= untied;
       bool kept = efr.vias_added > 0;
       if (kept) kept = no_worse(judge(res.tracks, res.vias, opt.soft_zones), judge(res.tracks, evias, opt.soft_zones));
-      log(fmt("edge via fence: %d sites tried, +%d GND vias (%d skipped DRC, %d keepout)%s",
-              efr.sites_tried, efr.vias_added, efr.skipped_drc, efr.skipped_keepout,
+      log(fmt("edge via fence: %d sites tried, +%d GND vias (%d skipped DRC, %d keepout, %d not in ground copper on two layers)%s",
+              efr.sites_tried, efr.vias_added, efr.skipped_drc, efr.skipped_keepout, untied,
               efr.vias_added > 0 && !kept ? "; discarded: a net has more unconnected items with it" : ""));
       edge_fence_summary = {{"sites_tried", efr.sites_tried}, {"vias_added", kept ? efr.vias_added : 0},
-                            {"skipped_drc", efr.skipped_drc}, {"skipped_keepout", efr.skipped_keepout}, {"kept", kept}};
+                            {"skipped_drc", efr.skipped_drc}, {"skipped_keepout", efr.skipped_keepout},
+                            {"skipped_untied", untied}, {"kept", kept}};
       if (kept) res.vias = std::move(evias);
     }
     if (job.layout_audit) {

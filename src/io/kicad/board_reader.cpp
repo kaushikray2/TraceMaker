@@ -70,6 +70,7 @@ class Reader {
       else if (h == "zone") read_zone(c, -1);
       else if (h.starts_with("gr_") && h != "gr_text" && h != "gr_text_box") read_graphic(c, -1, Point{}, 0, false);
       else if (h == "gr_text") read_text(c, -1, Point{}, 0);
+      else if (h == "dimension") read_dimension(c);
     }
     mark_tuning_patterns(root);
     return std::move(b_);
@@ -489,6 +490,54 @@ class Reader {
         out.insert(out.end(), arc.begin(), arc.end());
       }
     }
+  }
+
+  // The extension lines and the crossbar of an aligned or orthogonal dimension (PCB_DIM_ALIGNED / PCB_DIM_ORTHOGONAL
+  // updateGeometry), kept where they can cut a zone fill. The crossbar is taken whole, also where KiCad leaves a gap for the text.
+  void read_dimension(NodeId g) {
+    model::DimensionLine ln;
+    if (NodeId l = d_.find(g, "layer"); l != kNoNode) ln.layer = d_.str_at(l, 1);
+    if (ln.layer != "Edge.Cuts" && b_.copper_index(ln.layer) < 0) return;
+    const NodeId ty = d_.find(g, "type"), ps = d_.find(g, "pts");
+    if (ty == kNoNode || ps == kNoNode) return;
+    const std::string type = d_.str_at(ty, 1);
+    std::vector<Point> p;
+    read_pts(ps, p, Point{}, 0);
+    if (p.size() != 2 || (type != "aligned" && type != "orthogonal")) return;
+    const Coord height = child_nm(g, "height");
+    Coord offset = 0, beyond = 0;
+    if (NodeId st = d_.find(g, "style"); st != kNoNode) {
+      ln.width = child_nm(st, "thickness");
+      offset = child_nm(st, "extension_offset");
+      beyond = child_nm(st, "extension_height");
+    }
+    auto along = [](double x, double y, Coord len) {  // VECTOR2I::Resize
+      const double n = std::hypot(x, y);
+      if (n == 0) return Point{};
+      return Point{static_cast<Coord>(std::llround(x / n * static_cast<double>(len))), static_cast<Coord>(std::llround(y / n * static_cast<double>(len)))};
+    };
+    Point bar0, bar1;
+    double ex, ey;  // direction of the first extension line
+    if (type == "aligned") {
+      ex = -static_cast<double>(p[1].y - p[0].y), ey = static_cast<double>(p[1].x - p[0].x);
+      if (height <= 0) ex = -ex, ey = -ey;
+      bar0 = p[0] + along(ex, ey, std::llabs(height));
+      bar1 = p[1] + along(ex, ey, std::llabs(height));
+    } else {
+      const NodeId o = d_.find(g, "orientation");
+      const bool vertical = o != kNoNode && d_.number_at(o, 1).value_or(0) != 0;
+      ex = vertical ? static_cast<double>(height) : 0, ey = vertical ? 0 : static_cast<double>(height);
+      bar0 = vertical ? Point{p[0].x + height, p[0].y} : Point{p[0].x, p[0].y + height};
+      bar1 = vertical ? Point{bar0.x, p[1].y} : Point{p[1].x, bar0.y};
+    }
+    auto add = [&](Point a, Point b) {
+      ln.a = a, ln.b = b;
+      b_.dimension_lines.push_back(ln);
+    };
+    add(p[0] + along(ex, ey, offset), p[0] + along(ex, ey, std::llabs(height) + beyond));
+    const double fx = type == "aligned" ? ex : static_cast<double>(bar1.x - p[1].x), fy = type == "aligned" ? ey : static_cast<double>(bar1.y - p[1].y);
+    add(p[1] + along(fx, fy, offset), p[1] + along(fx, fy, std::llround(std::hypot(static_cast<double>(bar1.x - p[1].x), static_cast<double>(bar1.y - p[1].y))) + beyond));
+    add(bar0, bar1);
   }
 
   void read_graphic(NodeId g, int fi, Point origin, double angle, bool local) {

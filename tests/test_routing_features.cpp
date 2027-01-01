@@ -461,6 +461,38 @@ TEST_CASE("Pin swap protects pre-routed pads, respects polarized caps, parses CS
   CHECK(reread.board.pads[5].net == reread.board.net_by_name("R_BOT"));
 }
 
+TEST_CASE("Flipping a passive never parts pads of one net that touch", "[pin-swap]") {
+  // R1 and R2 stand edge to edge with their pads on net A 0.05 mm apart. Flipping R1 would uncross the nets, but would put B there.
+  auto text = [](double x2) {
+    return std::string(R"((kicad_pcb (version 20240108) (generator "test")
+  (layers (0 "F.Cu" signal) (31 "B.Cu" signal) (44 "Edge.Cuts" user))
+  (net 0 "") (net 1 "A") (net 2 "B") (net 3 "C")
+  (gr_rect (start 0 0) (end 40 40) (stroke (width 0.1) (type solid)) (fill none) (layer "Edge.Cuts"))
+  (footprint "R" (layer "F.Cu") (at 20 20) (property "Reference" "R1")
+    (pad "1" smd rect (at -1 0) (size 1 1) (layers "F.Cu") (net 2 "B"))
+    (pad "2" smd rect (at 1 0) (size 1 1) (layers "F.Cu") (net 1 "A")))
+  (footprint "R" (layer "F.Cu") (at )") +
+           std::to_string(x2) + R"( 20) (property "Reference" "R2")
+    (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 1 "A")))
+  (footprint "J" (layer "F.Cu") (at 20 20) (property "Reference" "J1")
+    (pad "1" smd rect (at -12 8) (size 1 1) (layers "F.Cu") (net 1 "A"))
+    (pad "2" smd rect (at 12 8) (size 1 1) (layers "F.Cu") (net 2 "B")))
+))";
+  };
+  passes::PinSwapOptions pso;
+  pso.auto_passives = true;
+  pso.pad_gap = 200'000;
+  auto close = read_board_str("ps_close", text(22.05));
+  const auto r1 = passes::optimize_pin_swaps(close.board, pso);
+  CHECK(r1.swaps.empty());
+  CHECK(r1.refused_too_close == 1);
+  CHECK(r1.pad_updates.empty());
+  auto apart = read_board_str("ps_apart", text(23.0));
+  const auto r2 = passes::optimize_pin_swaps(apart.board, pso);
+  CHECK(r2.swaps.size() == 1);
+  CHECK(r2.refused_too_close == 0);
+}
+
 TEST_CASE("Soft route guide falls back when blocked and supports @class/@bus selectors", "[route-guides]") {
   const std::string pcb = R"((kicad_pcb (version 20240108) (generator "test")
   (layers (0 "F.Cu" signal) (31 "B.Cu" signal) (44 "Edge.Cuts" user))

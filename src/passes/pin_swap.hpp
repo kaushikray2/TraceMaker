@@ -23,6 +23,9 @@ struct SwapGroup {
 struct PinSwapOptions {
   std::vector<SwapGroup> groups;
   bool auto_passives = false;            // automatically allow 2-pin non-polarized R/C/L/FB pin flips
+  // Two pads of one net may overlap or nearly touch (parts placed edge to edge). A swap that would put different nets on pads
+  // closer than this is not made: clearance and solder-mask errors would follow that no routing can mend.
+  Coord pad_gap = 0;
   int max_passes = 8;                    // maximum 2-opt sweeps over all groups
 };
 
@@ -42,6 +45,7 @@ struct PinSwapResult {
   long crossings_before = 0, crossings_after = 0;
   double wirelength_before_mm = 0, wirelength_after_mm = 0;
   int groups_considered = 0;
+  int refused_too_close = 0;             // swaps not made because of PinSwapOptions::pad_gap
   std::vector<std::string> warnings;
 };
 

@@ -299,3 +299,33 @@ TEST_CASE("layout_rules Rule 5 checks diff-pair via symmetry and GND return vias
   auto rep3 = analysis::audit_layout_rules(b, rules, lao);
   CHECK(rep3.counts_by_rule.count(5) == 0);
 }
+
+TEST_CASE("edge via fence keeps only vias that tie two ground fills together", "[passes][layout_fixes]") {
+  model::Board b = make_2layer_board(30, 25);
+  const auto rules = default_rules();
+  const auto gnd = add_net(b, "GND");
+  const int j1 = add_fp(b, "J1", "Conn:PAD", 15, 12);
+  add_smd_pad(b, j1, "1", 14, 12, 1.0, 1.0, gnd, 0);
+  add_smd_pad(b, j1, "2", 16, 12, 1.0, 1.0, gnd, 1);
+  // Ground on both layers, the bottom one over the left half only.
+  for (const int layer : {0, 1}) {
+    model::Zone z;
+    z.net = gnd;
+    z.copper = model::layer_bit(layer);
+    z.min_thickness = 250'000;
+    const auto right = mm_to_nm(layer == 0 ? 30 : 18);
+    z.outline = {{{0, 0}, {right, 0}, {right, mm_to_nm(25)}, {0, mm_to_nm(25)}}};
+    b.zones.push_back(z);
+  }
+  std::vector<model::Track> tracks;
+  std::vector<model::Via> vias;
+  passes::EdgeFenceOptions efo;
+  efo.soft_zones = true;
+  const auto ef = passes::add_edge_via_fence(b, rules, tracks, vias, efo);
+  REQUIRE(ef.vias_added > 8);
+  const int dropped = passes::drop_untied_vias(b, rules, tracks, vias, 0);
+  CHECK(dropped > 0);
+  CHECK(static_cast<int>(vias.size()) == ef.vias_added - dropped);
+  REQUIRE(!vias.empty());
+  for (const auto& v : vias) CHECK(v.pos.x < mm_to_nm(18));
+}

@@ -10,6 +10,7 @@
 #include <stdexcept>
 #include <unordered_map>
 
+#include "drc/copper.hpp"
 #include "geom/shape.hpp"
 
 namespace tmk::passes {
@@ -349,6 +350,34 @@ PinSwapResult optimize_pin_swaps(Board& board, const PinSwapOptions& opt) {
     }
   };
 
+  // Pads near each swappable pad, for the pad_gap test.
+  std::unordered_map<int, std::vector<int>> near;
+  for (const auto& rg : resolved)
+    for (const int pa : rg.pads) {
+      const auto& a = board.pads[static_cast<std::size_t>(pa)];
+      const auto as = drc::pad_shapes(a);
+      auto& list = near[pa];
+      if (!list.empty()) continue;
+      for (std::size_t q = 0; q < board.pads.size(); ++q) {
+        const auto& b = board.pads[q];
+        if (static_cast<int>(q) == pa || b.net <= 0 || !(a.copper & b.copper)) continue;
+        const Coord reach = 2 * (std::max(a.size_x, a.size_y) + std::max(b.size_x, b.size_y)) + opt.pad_gap;
+        if (std::llabs(a.pos.x - b.pos.x) > reach || std::llabs(a.pos.y - b.pos.y) > reach) continue;
+        bool close = false;
+        for (const auto& bs : drc::pad_shapes(b))
+          for (const auto& s : as) close = close || geom::closer_than(s, bs, opt.pad_gap);
+        if (close) list.push_back(static_cast<int>(q));
+      }
+    }
+  // True if giving `pad` the net `to` parts it from a pad it touches or nearly touches. `other` is the pad it swaps with.
+  auto parts_neighbours = [&](int pad, int other, NetId to) {
+    const NetId from = board.pads[static_cast<std::size_t>(pad)].net;
+    for (const int q : near.at(pad))
+      if (const NetId n = board.pads[static_cast<std::size_t>(q)].net; q != other && n == from && n != to) return true;
+    return false;
+  };
+
+  std::set<std::pair<int, int>> refused;
   for (int pass = 0; pass < std::max(1, opt.max_passes); ++pass) {
     bool improved = false;
     for (const auto& rg : resolved) {
@@ -358,6 +387,7 @@ PinSwapResult optimize_pin_swaps(Board& board, const PinSwapOptions& opt) {
           const NetId na = board.pads[static_cast<std::size_t>(pa)].net;
           const NetId nb = board.pads[static_cast<std::size_t>(pb)].net;
           if (na == nb) continue;
+          const bool too_close = parts_neighbours(pa, pb, nb) || parts_neighbours(pb, pa, na);
 
           // Try swapping pa <-> pb.
           board.pads[static_cast<std::size_t>(pa)].net = nb;
@@ -368,7 +398,8 @@ PinSwapResult optimize_pin_swaps(Board& board, const PinSwapOptions& opt) {
           const RatsnestMetrics cand = evaluate_ratsnest(board, pads_by_net);
           const bool better = (cand.crossings < cur.crossings) ||
                               (cand.crossings == cur.crossings && cand.wirelength_nm + 1'000.0 < cur.wirelength_nm);
-          if (better) {
+          if (better && too_close) refused.insert({pa, pb});
+          if (better && !too_close) {
             cur = cand;
             improved = true;
             PinSwap sw;
@@ -396,6 +427,7 @@ PinSwapResult optimize_pin_swaps(Board& board, const PinSwapOptions& opt) {
     if (!improved) break;
   }
 
+  res.refused_too_close = static_cast<int>(refused.size());
   res.crossings_after = cur.crossings;
   res.wirelength_after_mm = cur.wirelength_nm / 1e6;
   for (std::size_t pi = 0; pi < board.pads.size(); ++pi) {
@@ -407,6 +439,7 @@ PinSwapResult optimize_pin_swaps(Board& board, const PinSwapOptions& opt) {
 nlohmann::json pin_swaps_json(const Board& board, const PinSwapResult& res) {
   nlohmann::json j;
   j["groups_considered"] = res.groups_considered;
+  j["refused_too_close"] = res.refused_too_close;
   j["swaps_applied"] = res.swaps.size();
   j["pads_changed"] = res.pad_updates.size();
   j["crossings_before"] = res.crossings_before;
