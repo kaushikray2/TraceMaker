@@ -3848,3 +3848,43 @@ out of time on the fullest boards. Most of what stays open has no way within 0.1
 
 **Not closed on purpose.** zl2brg's last pin sits in a solder-mask window its connector draws over several pins. KiCad allows the track by
 clearance but counts seven more solder-mask bridges, so the router's rule to keep out of such windows stands.
+
+## 89. Router fixes taken over from upstream (2027-01-01)
+
+Upstream TraceMaker (DingoOz/TraceMaker) went on after our fork point `d34cbd0`. These are the bugs it fixed that our router still had,
+ported one by one. Merging the whole of it conflicts in 25 files.
+
+- **Tracks that may not be lifted block the search** (upstream `19f7246c`). The pass that may go through other nets' tracks used to go
+  through fixed, locked and matched ones too, and the attempt was then thrown away.
+- **Remembered failures do not share a key.** The layer number and the option bits overlapped in the key, so one failed attempt could make
+  the router skip a different one. In `cache_profile` this had hidden a legal way through the slot for the narrowed net. Attempts cut short
+  by the work limit or the cap are no longer remembered as impossible.
+- **Exact fit as a last resort.** From the third pass on, and for pin escapes, a place that meets the rule with no margin to spare can be
+  used.
+- **The retry with smaller vias** runs only where a smaller via can help.
+- **Stall check and blocked steps** (upstream `9793ff6f`): the run ends on a pass without progress also when earlier passes lifted tracks,
+  and only the failing step of a segment is blocked afterwards. Neither changed a board below.
+- **Copper joined to a pad is a start and an end** (upstream `77007d23`, its issue 97), not only the pad itself.
+- **Fills saved by KiCad do not block like tracks** (its issue 98). They are refilled at the end. `--no-fill-planes` keeps them fixed. A run
+  that asks for `--soft-zones` itself, as the AI Router's always does, is unchanged.
+
+**Measured**, `--deterministic --seed 1`, KiCad 10.0.9 with zones refilled, same host; off = this build with the fixes switched off by a
+test switch that is not in the source (the same totals as v1.0.0 at 5M and 12M, a few boards differ by one):
+
+| Development boards | Work | Connections open | Complete | DRC errors | Vias | Time |
+|---|---|---|---|---|---|---|
+| 22 unrouted, off | 5M | 121 | 8 | 1176 | 1212 | 816 s |
+| 22 unrouted, with the fixes | 5M | 123 | 9 | 1178 | 1206 | 896 s |
+| 22 unrouted, off | 12M | 88 | 8 | 1171 | 1301 | 1180 s |
+| 22 unrouted, with the fixes | 12M | 95 | 10 | 1175 | 1267 | 1371 s |
+| 22 unrouted, off | 40M | 75 | 9 | 1168 | 1375 | 2722 s |
+| 22 unrouted, with the fixes | 40M | **72** | **11** | 1173 | 1310 | 3059 s |
+| 33 finished with gaps, `--route-open-only`, off | 3M | 187 | 2 | 1835 | 3139 | 3524 s |
+| 33 finished with gaps, `--route-open-only`, with the fixes | 3M | **171** | **6** | 1830 | 3127 | 3423 s |
+
+- At 12M the loss is one very full board, RWeick (26 to 37 open), and comes from the key: the router now makes attempts it used to skip
+  and runs out of work sooner. At 40M RWeick has 20 against 19.
+- At 40M jamesturton is worse (9 to 12 open). It is the only board that loses more than one connection there.
+- The added errors are pads with too few thermal spokes (64 to 69 at 40M, 145 to 148 in the finishing runs). There is no new clearance,
+  short or hole error.
+- The 5M and 12M "with the fixes" rows are build `570a8087` itself.

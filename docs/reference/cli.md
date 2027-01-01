@@ -474,9 +474,9 @@ OPTIONS:
           --fit-edge-floor FLOAT:FLOAT in [0 - 10]
                               With a rule fit: the copper-to-edge clearance is not fitted below
                               this, mm (default 0)
-          --no-fill-planes    Leave zones that have no fill unfilled while routing (default:
-                              fill them in memory and route with --soft-zones, so plane nets
-                              drop vias into their planes)
+          --no-fill-planes    Keep saved zone fills as fixed copper and leave unfilled zones
+                              unfilled (default: fill unfilled zones in memory, route all pour
+                              zones with --soft-zones, and refill saved fills afterwards)
           --pour TEXT ...     Add a copper pour before routing: auto (the ground net on the
                               first inner layer, else the back layer, when the board has no
                               zone) or NET@LAYER; repeatable. Turns on --soft-zones; the pour

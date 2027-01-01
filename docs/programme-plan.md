@@ -166,6 +166,7 @@ Status (2026-11-29): DONE - inventory written to docs/pivot-inventory.md (paths 
 ## Upstream
 - Keep `upstream-fork-base` and PR DingoOz/TraceMaker#96.
 - Offer upstream any generic fixes (determinism, correctness). Programme-specific features stay in the fork.
+- **Port upstream's bug fixes (owner, 2027-01-01).** Status (2027-01-01): IN PROGRESS - the router fixes upstream made after our fork point that our code also needed are on branch `upstream-fixes` (doc 05 §89), not merged, not in the v1.0.0 draft. Upstream's tip is about 2.5 times as fast as v1.0.0 on the same 22 boards (474 s against 1,207 s at 12M work, KiCad 10.0.9) with 100 connections open against 88; its speed work is not ported. GPU, macOS and Windows work is not taken over.
 
 ## Tracking
 - This file is `docs/programme-plan.md`. The root `plan.md` was removed at phase-4-end: it collided with upstream's `PLAN.md` on case-insensitive filesystems (a pointer file collides exactly as much as a full one); readers are pointed here from `README.md`.
