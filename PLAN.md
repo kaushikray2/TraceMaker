@@ -24,7 +24,7 @@
 6. **The viewer** is a browser app (WebGL2, WebGPU where the browser has it) fed by a FlatBuffers WebSocket stream, with search frontiers,
    failure ghosts, heatmaps, footprint motion, a learning panel and a replay timeline.
 7. **The benchmark** is Freerouting's own PCBench fixture set (~1,157 boards) judged by `kicad-cli pcb drc`.
-   Freerouting v2.5.0-RC12 scores 74.6% clean pass there; TraceMaker 1.0 targets ≥ 85%.
+   Freerouting v2.5.0-RC12 scores 74.6% clean pass there; TraceMaker targets ≥ 85% (not reached in 1.0.0).
 
 ## Reading order
 

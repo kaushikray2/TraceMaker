@@ -56,9 +56,12 @@ whole process as it happens.
 
 ## 5. Success criteria (measured by the benchmark harness)
 
-| Metric | Target for 1.0 |
+Written before the first release as targets for 1.0. The release numbered 1.0.0 (see `docs/handoff/v1.0.0.md`) does not meet them all: the
+clean pass stands at 77.5 % on tier B and 56.7 % on tier C of the benchmark, and placement with routing was short of its own target. They remain the goal.
+
+| Metric | Target |
 |---|---|
-| KiCad-DRC clean pass (100% routed, 0 added errors) on the routing benchmark sets with fixed placement | ≥ Freerouting on every set, strictly higher on the aggregate. Concrete bar: Freerouting v2.5.0-RC12 reaches **74.6%** clean on the ~1,157-board PCBench set (its own nightly report, 2026-09-30); TraceMaker 1.0 targets **≥ 85%** |
+| KiCad-DRC clean pass (100% routed, 0 added errors) on the routing benchmark sets with fixed placement | ≥ Freerouting on every set, strictly higher on the aggregate. Concrete bar: Freerouting v2.5.0-RC12 reaches **74.6%** clean on the ~1,157-board PCBench set (its own nightly report, 2026-09-30); TraceMaker targets **≥ 85%** |
 | Completion (connections routed) | ≥ Freerouting on ≥ 95% of boards; never worse by more than 1 connection |
 | Wall time at equal or better quality | ≤ Freerouting on ≥ 80% of boards |
 | Placement + routing from scratch (schematic-only inputs) | Clean pass on ≥ 90% of the "place-and-route" set within 10 min each |

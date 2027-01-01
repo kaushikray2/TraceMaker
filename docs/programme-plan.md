@@ -142,13 +142,13 @@ Status (2026-11-29): DONE - inventory written to docs/pivot-inventory.md (paths 
 | # | Item | Consumed by | Premise / exit / kill |
 |---|---|---|---|
 | T3.1 | **Contract v1**: versioned JSON schemas for route/place/audit outputs; `--intent FILE` reader (subset; unknown sections warn); a placement report JSON (findings, cluster distances, RUDY/escape grid) | AI Router Ph. 2–3 | Exit: AI Router adapter tests pass against the schemas |
-| T3.2 | **Placer constraints from intent**: clusters (radius), separations (HV/quiet/hot-loop), anchors, rooms, decap Hungarian assignment, test-point placement | AI Router Ph. 3 | Exit: intent-aware ≥ intent-blind on the doc 14 re-placement sets. Kill: no gain on completion or constraint satisfaction |
+| T3.2 | **Placer constraints from intent**: clusters (radius), separations (HV/quiet/hot-loop), anchors, rooms, decap Hungarian assignment, test-point placement | AI Router Ph. 3 | Exit: intent-aware ≥ intent-blind on the doc 14 re-placement sets. Kill: no gain on completion or constraint satisfaction Status (2026-12-31): IN PROGRESS - constraints file, arrangements, packing and pin exits built (doc 04 §13 to §16), in v1.0.0; the AI Router's placement target was missed by one board of 20, so it ships there as experimental. |
 | T3.3 | **Negotiation under work budgets (5.0)**: strict cap from pass 0, soft shared-cost search on strict failure, bounded passes, best-so-far across passes, multiplicative present cost | AI Router Ph. 4 | Premise: p4b §5, M22. Exit: ≥ 5 more gate boards fully routed at equal work. Kill: < 2 |
 | T3.4 | **Pin-access-first (5.1)**: per-pad exit probe; 0–1-exit pins first with soft obstacles or a reserved corridor; escape options chosen per board | AI Router Ph. 4 | Premise: the T2 tally boxed_in share. Exit: boxed-in residuals −25% on tier D / srj20 |
 | T3.5 | **Windowed negotiated reroute** behind `--reroute-window` (5.0 in a window) — only if the AI Router Ph. 4 A/B chooses engine finishing | AI Router Ph. 4 | Exit: closes ≥ 2 named residuals the AI Router finisher cannot |
 | T3.6 | **Session server hardening**: route-selected-nets, place-unlocked, transactions, replay under the AI Router's concurrency | AI Router Ph. 3–4 | Exit: the AI Router finisher runs one session per job |
 | T3.7 | **Finishing primitives on request**: RF via fences, thermal via arrays, xNet-aware length/delay targets, teardrop preservation / regeneration | AI Router Ph. 5 | Built only when the AI Router Ph. 5 A/B selects the engine for that capability |
-| T3.8 | **Release binaries per AI Router release**: Linux x86_64 (backend); Windows / macOS for desktop if the AI Router ships native desktop routing | AI Router releases | Exit: sha-pinned artifacts attached to each tag |
+| T3.8 | **Release binaries per AI Router release**: Linux x86_64 (backend); Windows / macOS for desktop if the AI Router ships native desktop routing | AI Router releases | Exit: sha-pinned artifacts attached to each tag Status (2026-12-31): IN PROGRESS - v1.0.0 prepared on branch release-1.0.0 (docs/handoff/v1.0.0.md); merge, tag and publication wait for the owner. |
 
 ---
 

@@ -1,6 +1,6 @@
 # TraceMaker
 
-**A deterministic, DRC-verified PCB autorouter and component placer for KiCad 9 & 10.**
+**A deterministic, DRC-verified PCB autorouter and component placer for KiCad 9 & 10.** It also reads and writes the files of KiCad 11 (tried with 11.0.0-rc1).
 
 Give TraceMaker an unrouted or partially routed `.kicad_pcb` and it routes tracks, differential pairs, vias, and buses under your board's design rules — writing back **only** the copper it created while leaving every existing component, zone, lock, and property byte-for-byte untouched.
 
@@ -25,7 +25,13 @@ Since forking from upstream `v0.12.1` (`d34cbd0`), this repository has landed **
   - Tiled `16x16` `NodeStore` pages and paged legality caches cut peak memory in half (**`10.66 GB -> 5.29 GB`** on `mini_mass` 2-variant; 8-variant runs that previously OOM'd above `23 GB` now complete cleanly at **`17.0 GB`**).
   - A 2-word radix open list (`~2x` faster heap operations), flat open-addressing PathFinder history/block tables, spatial keepout/mask grids, sibling early-stop (**`-41.5%` wall time** on `usb-hub`), and single-pool `route-batch` (**`~2.0x` batch throughput**) accelerate CPU routing without altering search trajectories.
 - **Bit-Exact Determinism & Safe Plugin Controls:**
-  - `--deterministic` guarantees **byte-identical `.kicad_pcb` output across `--threads 1`, `4`, or `8`**, backed by hard RAII OS thread caps, build-commit provenance (`0.12.1+<sha>`), `--heartbeat` live telemetry, structured exit codes (`0/1/2/3`) + `exit_reason`, incremental `--route-open-only`, and bystander-safe `--reroute-window` / `--reroute-net`.
+  - `--deterministic` guarantees **byte-identical `.kicad_pcb` output across `--threads 1`, `4`, or `8`**, backed by hard RAII OS thread caps, build-commit provenance (`1.0.0+<sha>`), `--heartbeat` live telemetry, structured exit codes (`0/1/2/3`) + `exit_reason`, incremental `--route-open-only`, and bystander-safe `--reroute-window` / `--reroute-net`.
+
+### Version 1.0.0
+
+The first release of this fork with a version number of its own. New since the tag `phase-4-end`: placement with constraints, `tracemaker close` for the last open connections, and KiCad 11 files. Routing is otherwise unchanged. What is new, how it measured and what it does not do yet: [`docs/handoff/v1.0.0.md`](docs/handoff/v1.0.0.md).
+
+The number does not mean that the "1.0" targets in [`docs/01-requirements.md`](docs/01-requirements.md) are met: they are not (see the scorecard, where 85 % clean on the whole set is the target).
 
 ### Headline Scorecard
 
@@ -152,7 +158,7 @@ Downstream tools (such as `kicad-ai-router` and CI pipelines) can rely on determ
 | `2` | CLI usage, configuration, or manifest validation error | — |
 | `3` | Routing completed cleanly, **but open connections remain** | `"open_connections"` or `"unconnected_after_refill"` |
 
-Every `route --json` output also stamps `version` (`0.12.1+<git-sha>[-dirty]`), `work_accounting_version` (`2`), `deterministic`, `kb_used`, `stopped_by`, `threads_effective`, per-stage timings (`stages`), and `peak_rss_mb`.
+Every `route --json` output also stamps `version` (`1.0.0+<git-sha>[-dirty]`), `work_accounting_version` (`2`), `deterministic`, `kb_used`, `stopped_by`, `threads_effective`, per-stage timings (`stages`), and `peak_rss_mb`.
 
 ---
 
