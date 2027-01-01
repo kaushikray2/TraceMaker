@@ -86,6 +86,11 @@ Annealer::Annealer(const Problem& p, const std::vector<std::vector<int>>& pn, co
       vias_ += p.nets[n].weight * std::min(side_cnt_[n][0], side_cnt_[n][1]);
     }
   }
+  if (p.exit_weight > 0) {
+    for (std::size_t i = 0; i < p.parts.size(); ++i)
+      if (!p.parts[i].geom[0].exits.empty()) chips_.push_back(static_cast<int>(i));
+    exits_ = exits_blocked(p, pl_);
+  }
   const Coord w = p.region.x1 - p.region.x0, h = p.region.y1 - p.region.y0;
   r0_ = o.refine ? 5'000'000 : std::min<Coord>(std::max(w, h) / 4, 20'000'000);
   r0_ = std::max<Coord>(r0_, 500'000);
@@ -452,7 +457,29 @@ std::int64_t Annealer::evaluate(const Move& m) {
       dvia_ += p_.nets[z(n)].weight * (std::min(c[0], c[1]) - std::min(old[0], old[1]));
     }
   }
-  return d + alpha_ * dcross_ + beta_ * dovf_ + via_ * dvia_;
+  dexits_ = 0;
+  if (!chips_.empty()) {
+    for (int k = 0; k < m.n; ++k) {
+      const int a = m.part[z(k)];
+      auto against = [&](int b) {
+        Point pos = pl_.pos[z(b)];
+        std::uint8_t rot = pl_.rot[z(b)];
+        for (int j = 0; j < m.n; ++j)
+          if (m.part[z(j)] == b) {
+            if (j <= k) return;  // itself, or a pair already counted
+            pos = m.old_pos[z(j)];
+            rot = m.old_rot[z(j)];
+          }
+        dexits_ += exits_blocked(p_, a, m.pos[z(k)], m.rot[z(k)], b, pl_.pos[z(b)], pl_.rot[z(b)]) -
+                   exits_blocked(p_, a, m.old_pos[z(k)], m.old_rot[z(k)], b, pos, rot);
+      };
+      if (p_.parts[z(a)].geom[0].exits.empty())
+        for (int b : chips_) against(b);
+      else
+        for (std::size_t b = 0; b < p_.parts.size(); ++b) against(static_cast<int>(b));
+    }
+  }
+  return d + alpha_ * dcross_ + beta_ * dovf_ + via_ * dvia_ + p_.exit_weight * dexits_;
 }
 
 bool Annealer::legal(const Move& m) const {
@@ -498,6 +525,7 @@ void Annealer::commit(const Move& m) {
   }
   touched_.clear();
   vias_ += dvia_;
+  exits_ += dexits_;
   side_saved_.clear();
 }
 
@@ -599,6 +627,7 @@ std::int64_t anneal_cost(const Problem& p, const Placement& pl, double alpha_cro
   std::int64_t c = weighted_hpwl(p, pl) + (a > 0 ? a * count_crossings(p, pl) : 0);
   if (b > 0) c += b * rudy_overflow(p, pl, m ? *m : make_congestion_map(p));
   if (via_mm > 0) c += detail::via_units(via_mm) * side_vias(p, pl, true);
+  if (p.exit_weight > 0) c += p.exit_weight * exits_blocked(p, pl);
   return c;
 }
 

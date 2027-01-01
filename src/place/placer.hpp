@@ -38,6 +38,12 @@ struct PlaceOptions {
   bool flip = false;
   double via_mm = 2.0;
   double flip_rate = 0.1;
+  // Full mode: place everything else round the K-th best arrangement of the big parts (arrange.hpp, doc 04 §14); 0 = off.
+  int arrange = 0;
+  bool release_arranged = true;  // then let the big parts go and refine all parts together, kept when the cost falls
+  // Full mode: when the legaliser finds no place for some parts, pack all of them together (pack.hpp, doc 04 §15).
+  bool pack = false;
+  bool quit_unplaced = false;  // full mode: stop after the legalisation when parts found no place (the caller tries something else)
   // Recording (video): receives intermediate placements with a stage name. Never affects the result.
   // `t` is when the state existed (trace_now()); annealing snapshots are delivered after the run.
   std::function<void(const std::string& stage, const Placement& pl, double t)> trace;
@@ -48,6 +54,7 @@ struct Metrics {
   std::int64_t hpwl = 0;         // Σ HPWL over all nets, nm
   std::int64_t crossings = 0;    // MST airwire crossings between different signal nets
   int flipped = 0;               // parts on the other side than in the input
+  std::int64_t exits_blocked = 0;  // blocked ways out of chips' pins, nm (exits.hpp; only when the problem counts them)
   std::int64_t side_vias = 0;    // via estimate of the side assignment (unweighted side_vias)
   int overlaps = 0, outside = 0; // violations involving movable parts
   int fixed_overlaps = 0, fixed_outside = 0;
@@ -69,11 +76,17 @@ struct PlaceReport {
   std::array<double, 2> utilisation{0, 0};  // movable demand / free area per side
   int spread_iterations = 0, rotation_changes = 0;
   int legalise_failed = 0, legalise_placed = 0;
+  bool packed = false;  // the start of the annealing comes from pack() (PlaceOptions::pack)
   std::vector<std::string> legalise_failures;  // references of the parts that found no position
   double legalise_mean_disp_mm = 0, legalise_max_disp_mm = 0;
   std::int64_t legal_start_whpwl = 0;  // weighted HPWL entering the annealer
   AnnealResult anneal;
   std::uint64_t lns_tried = 0, lns_improved = 0;  // polish stage
+  // PlaceOptions::arrange: which arrangement was used (0 = none), of how many, and its parts and wires.
+  int arrange_index = 0, arrange_count = 0;
+  std::vector<std::string> arrange_parts;
+  std::int64_t arrange_hpwl = 0, arrange_crossings = 0;
+  bool arrange_released = false;  // the result is the refinement with the big parts free
   double seconds_total = 0;
   std::vector<std::pair<std::string, double>> stage_seconds;
   std::vector<std::string> notes, log;

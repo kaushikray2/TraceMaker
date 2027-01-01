@@ -4,7 +4,8 @@
 // neighbourhood search and exact windows (anneal.cpp, tempering.cpp, lns.cpp). Not part of the public API.
 //
 // The state is always legal for the movable parts (every committed move passed the exact test). Its cost is an
-// exact integer, kept incrementally: Σ w·HPWL + α·crossings + β·RUDY overflow.
+// exact integer, kept incrementally: Σ w·HPWL + α·crossings + β·RUDY overflow
+// (+ what stands in the ways out of chips' pins, when the problem counts them).
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -14,6 +15,7 @@
 #include "core/rng.hpp"
 #include "place/anneal.hpp"
 #include "place/congestion.hpp"
+#include "place/exits.hpp"
 #include "place/wirelength.hpp"
 
 namespace tmk::place::detail {
@@ -61,7 +63,7 @@ class Annealer {
  public:
   Annealer(const Problem& p, const std::vector<std::vector<int>>& pn, const Placement& start, const AnnealOptions& o, int stream);
 
-  std::int64_t cost() const { return whp_ + alpha_ * cross_ + beta_ * ovf_ + via_ * vias_; }
+  std::int64_t cost() const { return whp_ + alpha_ * cross_ + beta_ * ovf_ + via_ * vias_ + p_.exit_weight * exits_; }
   std::int64_t crossings() const { return cross_; }
   std::int64_t overflow() const { return ovf_; }
   const Placement& current() const { return pl_; }
@@ -176,6 +178,9 @@ class Annealer {
   std::int64_t via_ = 0, vias_ = 0, dvia_ = 0;
   std::vector<std::array<int, 2>> side_cnt_;
   std::vector<std::pair<int, std::array<int, 2>>> side_saved_;
+  // Ways out of chips' pins: the parts that have any, what is blocked, and the move's change.
+  std::vector<int> chips_;
+  std::int64_t exits_ = 0, dexits_ = 0;
   // Scratch.
   std::vector<int> nets_, cnets_, near_;
   std::vector<Coord> new_hp_;

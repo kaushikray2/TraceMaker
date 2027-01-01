@@ -22,6 +22,7 @@
 #include "place/place_advice.hpp"
 #include "place/placer.hpp"
 #include "place/closure.hpp"
+#include "place/constraints.hpp"
 #include "place/routable.hpp"
 #include "place/wirelength.hpp"
 #include "route/router.hpp"
@@ -128,15 +129,26 @@ Placed place_with_fallbacks(const io::LoadedBoard& lb, const model::DesignRules&
 }
 
 Placed place_with_fallbacks_one(const io::LoadedBoard& lb, const model::DesignRules& rules, const std::string& in, place::ExtractOptions eo,
-                                const place::PlaceOptions& o, bool no_fallback) {
+                                const place::PlaceOptions& given, bool no_fallback) {
   Placed x;
+  place::PlaceOptions o = given;
   // Refine keeps the human's spacing rule (KiCad's default courtyard clearance is 0); full mode aims for
   // 0.25 mm and falls back to 0 when the board is too dense for it.
   if (o.mode == "refine") eo.default_clearance = 0;
   x.p = place::extract(lb.board, rules, in, eo);
   x.pl = place::Placement::initial(x.p);
+  o.quit_unplaced = eo.scratch && !no_fallback;  // from scratch only the last attempt can be kept with parts left over
   x.r = place::place(x.p, x.pl, o);
   std::vector<std::string> fallbacks;
+  // Soft distances give way before anything else does.
+  for (const int pct : {50, 0}) {
+    if (o.mode != "full" || !eo.constraints || !eo.constraints->has_soft() || eo.soft_pct <= pct || (x.r.legal && x.r.legalise_failed == 0)) continue;
+    fallbacks.push_back("the soft distances of the constraints left " + std::to_string(x.r.legalise_failed) + " part(s) unplaced: retried with " + std::to_string(pct) + " % of them");
+    eo.soft_pct = pct;
+    x.p = place::extract(lb.board, rules, in, eo);
+    x.pl = place::Placement::initial(x.p);
+    x.r = place::place(x.p, x.pl, o);
+  }
   if (o.mode == "full" && !no_fallback && (!x.r.legal || x.r.legalise_failed > 0) && x.p.clearance_is_default && x.p.clearance > 0) {
     fallbacks.push_back("full mode with 0.25 mm courtyard clearance left " + std::to_string(x.r.legalise_failed) +
                         " parts unplaced: retried with KiCad's default courtyard clearance (0)");
@@ -144,6 +156,25 @@ Placed place_with_fallbacks_one(const io::LoadedBoard& lb, const model::DesignRu
     x.p = place::extract(lb.board, rules, in, eo);
     x.pl = place::Placement::initial(x.p);
     x.r = place::place(x.p, x.pl, o);
+  }
+  // One after another they do not fit: all together, before any part gives up its courtyard (doc 04 §15).
+  if (o.mode == "full" && !no_fallback && x.r.legalise_failed > 0) {
+    fallbacks.push_back(std::to_string(x.r.legalise_failed) + " part(s) found no position one after another: packed all parts together");
+    o.pack = true;
+    x.pl = place::Placement::initial(x.p);
+    x.r = place::place(x.p, x.pl, o);
+  }
+  // Still failing: large parts without a courtyard may interlock (doc 04 §15).
+  if (o.mode == "full" && !no_fallback && x.r.legalise_failed > 0) {
+    place::ExtractOptions tight = eo;
+    tight.interlock = true;
+    if (place::Problem p = place::extract(lb.board, rules, in, tight); p.interlocked > 0) {
+      fallbacks.push_back("let " + std::to_string(p.interlocked) + " large part(s) without courtyard reach into each other's pad box by up to a tenth of its smaller side, and packed again");
+      eo = tight;
+      x.p = std::move(p);
+      x.pl = place::Placement::initial(x.p);
+      x.r = place::place(x.p, x.pl, o);
+    }
   }
   // Still failing: a part whose courtyard fits nowhere is placed by its pads instead (box + 0.25 mm), up to three
   // rounds. KiCad then reports a courtyard overlap for it, as it does for the designer's own placement of such
@@ -176,6 +207,11 @@ Placed place_with_fallbacks_one(const io::LoadedBoard& lb, const model::DesignRu
     if (added == 0) break;
     fallbacks.push_back(std::to_string(added) + " part(s) still found no position: placed by their copper and holes only (they may lie across other courtyards)");
     x.p = place::extract(lb.board, rules, in, eo);
+    x.pl = place::Placement::initial(x.p);
+    x.r = place::place(x.p, x.pl, o);
+  }
+  if (o.quit_unplaced && o.mode == "full" && x.r.legalise_failed > 0) {
+    o.quit_unplaced = false;
     x.pl = place::Placement::initial(x.p);
     x.r = place::place(x.p, x.pl, o);
   }
@@ -373,6 +409,7 @@ struct LoopCli {
   bool repair_input = false;            // --repair-input (D75): compare against the input's minimal repair
   std::string component_rules = "soft";  // --component-rules (doc 15; soft by default, D52)
   std::string rules_override;           // --rules-override (doc 15 §6.3)
+  std::string constraints;              // --constraints: ties, distances, rooms, fixed parts
   bool edge_attraction = false;         // --edge-attraction (doc 15 CONN-01)
   int decap_weight = place::kSignalWeight;
   double decap_standoff_mm = 2.0;
@@ -474,10 +511,12 @@ int run_loop_mode(const LoopCli& c) {
   setup_flip(lb, c.o.flip, c.keep_side, eo);
   if (c.clearance_mm >= 0) eo.courtyard_clearance = mm_to_nm(c.clearance_mm);
   eo.exact_courtyards = !c.hull_courtyards;
+  if (!c.constraints.empty()) eo.constraints = std::make_shared<const place::Constraints>(place::read_constraints(c.constraints));
   // The loop works on the refine problem (the board's courtyard rule, else KiCad's 0): every full-mode result,
   // placed with 0.25 mm or 0, is legal in it.
   place::ExtractOptions eo_refine = eo;
   eo_refine.default_clearance = 0;
+  eo_refine.soft_pct = 0;  // a seed may have given its soft distances up; they shape full mode, they do not judge it
   const place::Problem P = place::extract(lb.board, rules, c.in, eo_refine);
   const place::Placement input = place::Placement::initial(P);
   const place::Metrics input_m = place::measure(P, input);
@@ -871,9 +910,21 @@ int main(int argc, char** argv) {
   app.add_flag("--edge-attraction", edge_attraction,
                "With --component-rules soft/on: pull movable connectors (CONN-01, USB2-11, DISP-02) toward the nearest board edge "
                "(objective only; pin headers are not pulled)");
+  std::string constraints;
+  double exits = 0;
   app.add_option("--rules-override", rules_override,
                  "User override file for --component-rules (JSON, doc 15 §6.3): disable rules, assert/deny categories, set parameters")
       ->check(CLI::ExistingFile);
+  app.add_option("--constraints", constraints,
+                 "Placement constraints file (JSON: ties, distances, rooms, fixed parts; doc 04 §13), usually with --no-decap-affinity "
+                 "and --component-rules off")
+      ->check(CLI::ExistingFile);
+  app.add_option("--arrange", o.arrange,
+                 "full: arrange the big parts first and place the rest round the K-th best arrangement (1, 2, ...; 0 = off; doc 04 §14)")
+      ->check(CLI::NonNegativeNumber);
+  app.add_option("--exits", exits,
+                 "full, refine: keep the ways out of chips' signal pins open: mm of signal HPWL that 1 mm of blocked way costs (0 = off, the default; doc 04 §16)")
+      ->check(CLI::Range(0.0, 100.0));
   app.add_option("--json", json_path, "Write the placement report as JSON");
   app.add_flag("-v,--verbose", o.verbose, "Log the spreading iterations");
   std::string debug_part;
@@ -950,6 +1001,14 @@ int main(int argc, char** argv) {
       return 1;
     }
   }
+  if (exits > 0 && o.mode != "full" && o.mode != "refine") {
+    std::fprintf(stderr, "error: --exits needs --mode full or refine\n");
+    return 1;
+  }
+  if (o.arrange > 0 && o.mode != "full") {
+    std::fprintf(stderr, "error: --arrange needs --mode full\n");
+    return 1;
+  }
   if (edge_attraction && component_rules != "soft" && component_rules != "on") {
     std::fprintf(stderr, "error: --edge-attraction needs --component-rules soft or on\n");
     return 1;
@@ -972,6 +1031,7 @@ int main(int argc, char** argv) {
     lc.decap_standoff_mm = decap_standoff_mm;
     lc.component_rules = component_rules;
     lc.rules_override = rules_override;
+    lc.constraints = constraints;
     lc.edge_attraction = edge_attraction;
     lc.decap_weight = decap_weight;
     lc.crules_weight_pct = crules_weight_pct;
@@ -1006,7 +1066,7 @@ int main(int argc, char** argv) {
                         std::to_string(route_check) + " --route-threads " + std::to_string(route_threads) + " --json '" + c.json + "'" +
                         (move_connectors ? " --move-connectors" : "") + (scratch ? " --scratch" : "") +
                         (no_decap_affinity ? " --no-decap-affinity" : "") + (decap_spread ? " --decap-spread" : "") + " --decap-standoff-mm " + std::to_string(decap_standoff_mm) + " --component-rules " + component_rules + " --decap-weight " + std::to_string(decap_weight) +
-                        " --crules-weight " + std::to_string(crules_weight_pct) + (crules_two_stage ? "" : " --no-crules-two-stage") + (rules_override.empty() ? "" : " --rules-override '" + rules_override + "'") + (edge_attraction ? " --edge-attraction" : "") +
+                        " --crules-weight " + std::to_string(crules_weight_pct) + (crules_two_stage ? "" : " --no-crules-two-stage") + (rules_override.empty() ? "" : " --rules-override '" + rules_override + "'") + (constraints.empty() ? "" : " --constraints '" + constraints + "'") + (edge_attraction ? " --edge-attraction" : "") +
                         (o.flip ? " --flip --flip-via-mm " + std::to_string(o.via_mm) + " --flip-rate " + std::to_string(o.flip_rate) + (keep_side.empty() ? "" : " --keep-side '" + keep_side + "'") : "") +
                         " > /dev/null 2>&1";
       const int rc = std::system(cmd.c_str());
@@ -1054,12 +1114,14 @@ int main(int argc, char** argv) {
     eo.decap_spread = decap_spread;
     eo.decap_standoff = static_cast<Coord>(std::llround(decap_standoff_mm * 1e6));
     eo.decap_weight = decap_weight;
+    eo.exit_weight = exits;
     eo.crules_weight_pct = crules_weight_pct;
     eo.crules_two_stage = crules_two_stage;
     const int crules_ties = apply_component_rules(lb.board, component_rules, rules_override, edge_attraction, eo);
     setup_flip(lb, o.flip, keep_side, eo);
     if (clearance_mm >= 0) eo.courtyard_clearance = mm_to_nm(clearance_mm);
     eo.exact_courtyards = !hull_courtyards;
+    if (!constraints.empty()) eo.constraints = std::make_shared<const place::Constraints>(place::read_constraints(constraints));
     // Refine keeps the human's spacing rule (KiCad's default courtyard clearance is 0); full mode aims for
     // 0.25 mm and falls back to 0 when the board is too dense for it.
     if (o.mode == "refine") eo.default_clearance = 0;
@@ -1198,6 +1260,7 @@ int main(int argc, char** argv) {
     std::printf("  conflicts       before %10d      after %10d   new %d (outside board: %d -> %d, new %d; fixed-only pairs %d)\n",
                 r.before.overlaps, r.after.overlaps, r.after.new_overlaps, r.before.outside, r.after.outside, r.after.new_outside,
                 r.after.fixed_overlaps);
+    if (p.exit_weight > 0) std::printf("  ways out        before %10.1f mm   after %10.1f mm blocked\n", mm(r.before.exits_blocked), mm(r.after.exits_blocked));
     if (o.flip)
       std::printf("  side assignment: %d part(s) may flip, %d flipped; via estimate before %lld after %lld\n", p.flippable_count(), r.after.flipped,
                   static_cast<long long>(r.before.side_vias), static_cast<long long>(r.after.side_vias));

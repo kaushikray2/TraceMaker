@@ -29,7 +29,9 @@ Extracted from the KiCad project (doc 08):
 - **Footprint geometry**: courtyard polygons (`F.CrtYd`/`B.CrtYd`; fallback: pad + fab bounding box with
   margin), pads per layer, through-hole flag (blocks both sides), 3D height if present (for keepouts).
 - **Fixed objects**: locked footprints, user-fixed groups, mounting holes, edge connectors (default),
-  board outline, cutouts, keepout rule areas with `footprints` disallowed.
+  board outline, cutouts, keepout rule areas with `footprints` disallowed,
+  and rule areas with `tracks` disallowed (an antenna's): no pad that has to be connected may lie in one,
+  unless a copper area of its net may reach it there.
 - **Allowed states** per footprint: sides (SMD both, THT top only by default), rotations (0/90/180/270
   default; 45° steps opt-in; free angle opt-in), placement region (rule-area membership).
 - **Courtyard clearance** from the board's `courtyard_clearance` rule and custom rules.
@@ -241,7 +243,7 @@ src/place/eval_place.py --route --truth --jobs 12 <PCBench board names>   # the 
 
 | Stage | File | As built |
 |---|---|---|
-| Problem | `problem.cpp` | Parts with courtyards per side (convex hull of the `F/B.CrtYd` graphics; no courtyard → pad box + 0.25 mm, or one box per pad for sparse footprints), through obstacles (PTH pad copper and holes, both sides), copper shapes with layers, net and required clearance (net class, local overrides, board minimum, 2 × solder-mask expansion so masks cannot bridge; with custom clearance rules their largest minimum, conservatively), pins per rotation, net weights (power-like names or > 30 pins: 0.1, else 1), outline = largest Edge.Cuts loop containing ≥ 80 % of the pads within the Edge.Cuts extents (gap tolerance up to 0.5 mm, else the Edge.Cuts bounding box), cut-outs, footprint keepouts, fixed board copper (tracks, vias, copper graphics and text). |
+| Problem | `problem.cpp` | Parts with courtyards per side (convex hull of the `F/B.CrtYd` graphics; no courtyard → pad box + 0.25 mm, or one box per pad for sparse footprints that are locked, are named `REF**` or span a quarter of the board: any other sparse part, such as a module on two rows of pins, has a body between its pads), through obstacles (PTH pad copper and holes, both sides), copper shapes with layers, net and required clearance (net class, local overrides, board minimum, 2 × solder-mask expansion so masks cannot bridge; with custom clearance rules their largest minimum, conservatively), pins per rotation, net weights (power-like names or > 30 pins: 0.1, else 1), outline = largest Edge.Cuts loop containing ≥ 80 % of the pads within the Edge.Cuts extents (of several boards in one file: the one with the connected parts; gap tolerance up to 0.5 mm, else the Edge.Cuts bounding box), cut-outs, footprint keepouts, fixed board copper (tracks, vias, copper graphics and text). |
 | Fixed parts | `problem.cpp` | locked, `board_only`, no pads, `REF**`, single-pad footprints (vias, test points, fiducials), mounting holes (`H*`/`MH*` without nets, `MountingHole` libs), footprints owning Edge.Cuts or keepouts, footprints touching routed copper, connectors (`J*`, `P<n>`, `CN*`, `USB*`) within 2 mm of the edge (`--move-connectors` frees them), and parts that already overhang the outline in the input. Parts entirely clear of the outline's bounding box stay movable: KiCad drops new footprints beside the board. Pads outside the Edge.Cuts extents do not count toward outline selection (D74). |
 | (A) | `global.cpp` | B2B quadratic placement, Eigen CG with Jacobi preconditioner, 10 re-linearisations from the board centre, weak (1e-4) pull to the centre for strict convexity. |
 | (B) | `global.cpp` | SimPL: lower-bound solve ↔ rough legalisation, anchor pseudo-nets of weight 0.1·k × the part's own net weight, until the bin overflow of the lower-bound placement is ≤ 10 % (≤ 40 iterations). Rough legalisation is recursive bisection over a capacity grid (free area per bin after the outline, keepouts and fixed parts), cutting parts at their area median and the region where its capacity is in the same proportion. **Why SimPL, not electrostatics:** boards have tens to a few hundred parts, so the per-iteration cost is negligible either way; SimPL needs no step-size control or γ annealing, reuses the B2B solver of (A), is deterministic, and its rough legaliser handles irregular outlines and fixed blockages through the capacity grid. The electrostatic method remains the plan for the GPU multi-start version. |
@@ -572,7 +574,7 @@ which is right for a human placement and wrong for a pile:
 - a part with no legal position is tried by its pad outline instead of its courtyard (`pads_only`), then by copper
   and holes alone (`copper_only`: it may lie across other courtyards), and failing that is set down beside the
   board and reported. It is never left on top of the others.
-- Solder-mask openings drawn as graphics (logos) keep pads away: kitspace_postcard had LEDs under one.
+- Solder-mask openings drawn as graphics (logos) or as board text keep pads away: kitspace_postcard had LEDs under one.
 
 24 of the 40 human placements have courtyard conflicts by the placer's own rules; designers overlap courtyards.
 Three boards have a part that fits nowhere without breaking copper, hole or mask rules that the human placement
@@ -729,3 +731,95 @@ judge. serial_gw becomes clean (IC1 1 mm); phone_amp goes from 5 to 4 open; mems
 lost to trial order (a newly legal move came first and the 1,800 s loop limit came before §11's completing move). No board gains a KiCad
 error when footprint errors are matched by footprint; phone_amp fails the position gate only because its moved C3 carries a malformed
 library courtyard. Gate not met, so the keep rule stays an option.
+
+## 13. Constraints from outside (`--constraints FILE`, T3.1/T3.2, 2026-12-27)
+
+The KiCad AI Router knows things about a board that the netlist does not say (the design intent) and works out others itself. It hands
+them over in one JSON file; `src/place/constraints.hpp` gives the format. Four kinds:
+
+| Kind | Effect | Where |
+|---|---|---|
+| `ties` | pad to pad pull with a weight (a signal net weighs 10) | objective only, the pseudo-net of D25 |
+| `distances` | courtyards at least `mm` apart (the drilled pins of a part on the other side too), between two lists or from a list to all others (`"b": "*"`, `except`) | legality (`Problem::pair_clearance`), so every mode and move respects it |
+| `rooms` | the whole body stays inside a rectangle | legality (`inside_ok`) |
+| `fixed` | the part does not move | movability |
+
+A distance with `"soft": true` gives way on a full board: full mode retries with half of all soft distances, then with none, and says so
+in the notes. `routable` and `eco` judge their candidates without the soft distances. Unknown keys, references and pads are errors.
+
+The file adds to the placer's own decoupling ties and component rules; a caller that brings its own ties switches those off
+(`--no-decap-affinity --component-rules off`). Without the file nothing changes: the output is byte-identical.
+
+## 14. Arrangements of the big parts (`--arrange K`, 2026-12-28)
+
+Every annealing run of full mode starts from the same global placement (§3 A to D), and no move of the annealer carries a big chip across a
+board full of small parts. So all seeds and runs of a board end in the same arrangement of its big chips, and trying more seeds does not try
+another one. `--arrange K` does: `src/place/arrange.hpp` first arranges only the big movable parts (courtyard box at least 1.2 % of the
+board, at most eight; where fewer than two are that big, the four largest of at least 0.4 %), then fixes them, and the ordinary pipeline places the rest round them.
+
+- 480 random starts, 6,000 annealing moves each (shift, turn, exchange), on the wirelength of the signal nets between big and fixed
+  parts (nets on at most eight of them), with 20 mm of wire for each mm of overlap.
+- Free space counts as part of the box: 2 mm between big parts (more where the constraints ask for it) and 8 mm in front of a fixed part
+  with 16 pins or more, at most 15 % of the board's short side.
+- The search tests boxes only. Each arrangement that is kept is then set down with the exact legality test, moved at most 6 mm.
+- Ranked by wirelength plus 2 mm per crossing; two arrangements differ when a part is turned or lies 8 mm away. At most 64 are kept.
+- The list does not depend on `--seed` or on the thread count, so `K` names an arrangement. Where there is no K-th one the board is placed as
+  without the option, and the notes say so. `arrange` in the JSON report gives the index, the number of arrangements and the parts.
+- Once the rest is placed, the big parts are let go and all parts are refined together (the annealer of refine mode: small moves, a cool
+  start). The arrangement was made from the wires between big parts only, so it is a rough guess. The refinement is kept when it is legal
+  and its cost is lower; `released` in the report says so.
+
+The rank does not say which arrangement routes best (rank correlation of crossings with open connections 0.68, of wirelength 0.33, over 40
+placements of one board): a caller should place several and route them. The search takes 1 to 3 s on the five boards it was tried on.
+Without the option the output is byte-identical.
+
+## 15. Packing on full boards (2026-12-28)
+
+The legaliser (§3 D) puts the parts down one after another and evicts a little. On a full board the last ones find no place although all of
+them would fit together, and full mode then gave way: parts lost their courtyard, then lay across others, then were set down beside the
+board. `src/place/pack.hpp` runs before any of that, when the legaliser still fails at KiCad's own courtyard clearance (0) and without the soft distances:
+
+- Every place of every part on a lattice (0.1 mm or board area / 20,000 points) that is legal among the fixed parts is listed once. A part without any is named in the notes.
+- All movable parts are on the board from the start and may overlap. A part in conflict moves to the best of 32 places drawn at random, half of
+  them near by; where no place is better, the conflicts it is in weigh more from then on (min-conflicts with breakout weights).
+- 16 searches of 30,000 moves; the first by number that leaves no conflict is taken, so the thread count does not change the result. If none
+  succeeds, the one with the fewest parts to leave out is taken, and the fallbacks above go on from there.
+- Annealing then starts from the packed board. `legalise.packed` is true in the JSON report: the board is so full that it hardly leaves room for tracks.
+
+Three boards that gave way before, seed 1, constraints of the AI Router flow, faults as counted by KiCad 10.0.9:
+
+| Board | movable | without courtyard / by copper only / beside the board, before | placement faults before | with packing |
+|---|---|---|---|---|
+| jamesturton bose-qc35 | 28 | 13 / 8 / 3 | 10 | 0, all parts placed |
+| dbeinder han-mosquito | 33 | 8 / 4 / 2 | 28 | 0, all parts placed |
+| mathias swept-crkbd | 73 | 8 / 10 / 3 | 27 | 0, all parts placed (with two modules on each other, see below) |
+
+Legalisation with packing took 3, 12 and 27 s on four threads. A board whose parts the legaliser places is byte-identical to before (five boards compared).
+
+A part without a courtyard, or whose courtyard is ignored, is as large as the box over its pads + 0.25 mm. For a part turned by an odd angle this box
+is now drawn in the part's own frame; along the board's axes a 0402 at 35 degrees took twice its room. Parts at multiples of 90 degrees are unchanged.
+
+A module on two rows of pins is mostly empty, and was one box per pad (§3): two such modules, or a module and small parts, could lie on each other, and
+KiCad reports nothing without a courtyard. A part that is to be moved now keeps its whole box, unless that spans a quarter of the board.
+A part whose box covers more than half of the board is taken pad by pad until its pads fill half of it (2026-12-31; before, a fifth): on mikoto a locked
+frame of 26 pins, 23 % full, was one block over 90 % of the board, so no other part had a legal place and 49 of 50 gave up their courtyard (63 faults, now 0).
+Where packing with these boxes fails, parts without a courtyard of more than 100 mm² and with more than two pads give up a twentieth of their smaller side
+on every side (`ExtractOptions::interlock`): key switches interlock like this in designers' layouts (1.1 mm on swept-crkbd). Copper and holes keep their clearances.
+
+From scratch, an attempt that leaves parts over is no longer annealed unless it is the last one. The result is the same.
+
+## 16. Ways out of chips' pins (`--exits W`, 2026-12-29)
+
+A decoupling capacitor belongs beside its supply pin, and wirelength is content to put it across the signal pins next to that one. On volumer
+(RP2040, 0.4 mm pitch) every placement had a row of capacitors in front of pins 45 to 48, and the router left USB D- at pin 46 open each time; the
+designer's layout keeps that side free. Over the 22 development boards 274 of 887 signal pins had other copper within 3.5 mm straight in front
+of them in our placements, 189 in the designers'.
+
+`--exits W` counts it (`src/place/exits.hpp`). From each surface-mount signal pin on the rim of a part with 12 or more such pads a strip 3.5 mm long and
+0.2 mm wider than the pad goes straight out. Another part's copper in it costs `W` mm of signal wire for every mm of the strip that lies
+behind the copper, times the part of the width it covers, so the nearest copper costs most and moving aside pays gradually. For each strip and
+part the worst piece of copper counts. A part that has the pin's own net is exempt (the series resistor of a USB pair belongs there). A
+corner pad looks out along its longer side. Parts turned by an odd angle have no strips, and copper on another layer does not count.
+
+The term is part of the annealer's integer cost (full and refine mode), not of the global placement or of the choice of arrangements (§14).
+`after.exits_blocked_mm` in the JSON report is the sum. Off by default: without the option the output is byte-identical.

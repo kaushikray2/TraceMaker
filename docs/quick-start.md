@@ -26,15 +26,15 @@ and gives the same results ([Use the GPUs](how-to/gpu.md)).
     build from source there).
 
     ```bash
-    curl -LO https://github.com/DingoOz/TraceMaker/releases/download/v0.12.1/tracemaker-0.12.1-linux-x86_64.tar.gz
-    tar xzf tracemaker-0.12.1-linux-x86_64.tar.gz
-    cd tracemaker-0.12.1-linux-x86_64
+    curl -LO https://github.com/kaushikray2/TraceMaker/releases/download/v1.0.0/tracemaker-1.0.0-linux-x86_64.tar.gz
+    tar xzf tracemaker-1.0.0-linux-x86_64.tar.gz
+    cd tracemaker-1.0.0-linux-x86_64
     export PATH="$PWD/bin:$PATH"
     EX=share/tracemaker/examples/plane_smd
     tracemaker version
     ```
 
-    The [releases page](https://github.com/DingoOz/TraceMaker/releases) has newer versions when there are any; the
+    The [releases page](https://github.com/kaushikray2/TraceMaker/releases) has newer versions when there are any; the
     commands are the same with the new number. The archive carries the programs, the live viewer, the example board
     and the agent skills, and needs nothing else installed.
 

@@ -174,8 +174,8 @@ WindowStats Annealer::solve_window(std::vector<int> window, bool prune, long max
   revert(id);
   std::int64_t hp_old = 0;
   for (int n : affected) hp_old += p_.nets[z(n)].weight * hp_[z(n)];
-  // The crossing and overflow terms can fall by at most their current values.
-  const std::int64_t slack = alpha_ * old_c + beta_ * ovf_;
+  // The crossing, overflow and way-out terms can fall by at most their current values.
+  const std::int64_t slack = alpha_ * old_c + beta_ * ovf_ + p_.exit_weight * exits_;
 
   for (int a : window) L_.remove(a);
   std::vector<std::vector<std::pair<Point, std::uint8_t>>> cands(k);

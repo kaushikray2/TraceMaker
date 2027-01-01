@@ -3,8 +3,10 @@
 // Placement problem extracted from a board (design doc 04 §2): parts with courtyards, holes and pins per
 // rotation, weighted nets, the board outline, keepouts and spacing rules. Everything is in integer nm; a part's
 // geometry is stored as offsets from its footprint origin for each of the four 90° rotations.
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -17,6 +19,8 @@ namespace tmk::place {
 using geom::Box;
 using geom::Point;
 using geom::Shape;
+
+struct Constraints;  // place/constraints.hpp
 
 inline std::size_t z(int i) { return static_cast<std::size_t>(i); }
 
@@ -33,6 +37,16 @@ struct CopperShape {
   model::LayerMask layers = 0;
   model::NetId net = 0;         // board net id (0 = no net)
   Coord need = 0;
+  bool joins = false;           // a pad that has to be reached: its net has another pad
+  bool poured = false;          // ... and copper areas of the net are on the board, which may reach it without a track
+};
+
+// The way out of a pin (exits.hpp): offsets from the footprint origin.
+struct Exit {
+  Box box;
+  Point out;                    // unit vector along the board's axes, away from the part
+  model::LayerMask layers = 0;
+  model::NetId net = 0;         // board net id of the pin
 };
 
 struct PartGeom {               // one rotation of a part, offsets from the footprint origin
@@ -46,6 +60,8 @@ struct PartGeom {               // one rotation of a part, offsets from the foot
   // copper against the edge (copper_edge_clearance); a courtyard may reach a little past it.
   std::array<std::vector<Shape>, 2> cy_in;
   Box edge_box;                 // bounding box of the inset courtyards and pads inflated by the edge clearance
+  std::vector<Exit> exits;      // only with ExtractOptions::exit_weight
+  Box exit_box;                 // bounding box of `exits`
 };
 
 // Orientation state of a part (Placement::rot): bits 0–1 = quarter turns r, bit 2 = flipped to the other side.
@@ -77,9 +93,13 @@ struct Part {
   double angle0 = 0;            // original absolute orientation (degrees); see kStates for state angles
   std::array<PartGeom, kStates> geom;  // per state (states 4–7 only filled for flippable parts)
   bool may_flip() const { return movable && flippable; }  // movability can be revoked after extraction
+  // A room from the placement constraints: the whole body stays inside this box.
+  bool has_room = false;
+  Box room;
   int side_in(int state) const { return side ^ (flipped(state) ? 1 : 0); }
   double angle_of(int state) const { return flipped(state) ? -angle0 + 90.0 * (state & 3) : angle0 + 90.0 * (state & 3); }
   std::vector<int> pins;        // indices into Problem::pins
+  std::vector<model::NetId> board_nets;  // of its pads, sorted; only with ExtractOptions::exit_weight
   Coord area = 0;               // courtyard box area incl. clearance (nm², saturating), for spreading
   std::uint64_t shape_key = 0;  // equal keys = interchangeable footprints (swap moves)
 };
@@ -110,6 +130,14 @@ struct Keepout {
   bool side[2] = {false, false};
 };
 
+// An area where no track may run on `layers`: a pad that has to be reached cannot lie in it.
+struct NoTracks {
+  Shape poly;
+  model::LayerMask layers = 0;
+  bool pour = false;            // copper areas may enter it
+  bool shuts(const CopperShape& c) const { return c.joins && !(c.layers & ~layers) && !(pour && c.poured); }
+};
+
 struct Problem {
   std::vector<Part> parts;
   std::vector<Pin> pins;
@@ -119,13 +147,23 @@ struct Problem {
   std::vector<Shape> edges;                  // every Edge.Cuts piece as segments (r = 0)
   std::vector<Shape> margins;                // Margin layer pieces with their stroke: KiCad holds pads off them too (D192)
   std::vector<Keepout> keepouts;
+  std::vector<NoTracks> no_tracks;
   std::vector<CopperShape> fixed_copper;     // board copper that never moves: tracks, vias, copper graphics and text
   Coord max_need = 0;                        // largest copper clearance any item asks for
   int copper_layers = 2;
   Coord clearance = 250'000;                 // courtyard-to-courtyard clearance
   bool clearance_is_default = true;          // not from a board rule or the command line
+  int interlocked = 0;                       // parts that ExtractOptions::interlock made smaller
   Coord edge_clearance = 0;                  // pad copper to board edge
   Box region;                                // where parts may go (outline bbox)
+  // Placement constraints: courtyard distance each pair of parts asks for (parts x parts, 0 = nothing beyond `clearance`);
+  // empty without a distance constraint.
+  std::vector<Coord> pair_need;
+  Coord max_pair_need = 0;
+  Coord pair_clearance(int a, int b) const {
+    return pair_need.empty() ? clearance : std::max(clearance, pair_need[z(a) * parts.size() + z(b)]);
+  }
+  std::int64_t exit_weight = 0;              // cost units per nm of blocked ways out (exits.hpp); 0 = not counted
   std::vector<std::string> notes;            // extraction decisions worth reporting
 
   int movable_count() const;
@@ -189,6 +227,9 @@ struct ExtractOptions {
   // drawn without a courtyard. Full mode's fallback for parts whose courtyard fits nowhere (designers overlap
   // courtyards routinely: 24 of the 40 boards of set H do; doc 04 §9).
   std::vector<std::string> pads_only;
+  // Large footprints without a courtyard may reach into each other's pad box by a tenth of its smaller side (key
+  // switches interlock like this on their usual pitch); copper and holes keep their clearances (doc 04 §15).
+  bool interlock = false;
   // References tested by copper and holes only: neither their outline nor the other parts' courtyards count
   // against them (copper clearance, hole spacing and the board edge still do). The last resort before a part is
   // left off the board: battery holders, modules and headers that the designer placed across other courtyards.
@@ -196,6 +237,11 @@ struct ExtractOptions {
   // The input positions of movable parts mean nothing (a board straight from the schematic: parts piled or beside
   // the board). A part that overhangs the edge where the input has it is then not held there.
   bool scratch = false;
+  // Constraints from outside (`--constraints`): ties, distances, rooms and fixed parts. `soft_pct` scales the soft distances.
+  std::shared_ptr<const Constraints> constraints;
+  int soft_pct = 100;
+  // Keep the ways out of chips' signal pins open (exits.hpp, doc 04 §16): mm of signal wire that 1 mm of blocked way costs (0 = off).
+  double exit_weight = 0;
 };
 
 // Builds the problem. `rules` and `board_path` give the courtyard clearance (custom rules or .kicad_pro).

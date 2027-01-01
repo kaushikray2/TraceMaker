@@ -61,7 +61,7 @@ Legality::Legality(const Problem& p) : p_(p) {
   edge_segs_ = segs_.size();
   for (const auto& e : p.margins)
     for (std::size_t k = 0; k + 1 < e.pts.size(); ++k) segs_.push_back(Shape::segment(e.pts[k], e.pts[k + 1], e.r));
-  reach_ = std::max({p.clearance, kThroughMargin, kThroughThrough, p.max_need});
+  reach_ = std::max({p.clearance, kThroughMargin, kThroughThrough, p.max_need, p.max_pair_need});
   fixed_cells_.assign(z(nx_ * ny_), {});
   for (std::size_t i = 0; i < p.fixed_copper.size(); ++i) {
     int x0, y0, x1, y1;
@@ -69,6 +69,17 @@ Legality::Legality(const Problem& p) : p_(p) {
     for (int y = y0; y <= y1; ++y)
       for (int x = x0; x <= x1; ++x) fixed_cells_[z(y * nx_ + x)].push_back(static_cast<int>(i));
   }
+  in_cells_.assign(z(nx_ * ny_), 0);
+  auto edges_of = [&](const std::vector<Point>& poly) {
+    for (std::size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++) {
+      int x0, y0, x1, y1;
+      cells_of(Shape::segment(poly[j], poly[i], 0).box, x0, y0, x1, y1);
+      for (int y = y0; y <= y1; ++y)
+        for (int x = x0; x <= x1; ++x) in_cells_[z(y * nx_ + x)] = 3;
+    }
+  };
+  edges_of(p.outline);
+  for (const auto& c : p.cutouts) edges_of(c);
   seg_cells_.assign(z(nx_ * ny_), {});
   for (std::size_t i = 0; i < segs_.size(); ++i) {
     int x0, y0, x1, y1;
@@ -87,9 +98,30 @@ void Legality::cells_of(const Box& b, int& cx0, int& cy0, int& cx1, int& cy1) co
   cy1 = cy(b.y1);
 }
 
+// A cell that no outline edge touches lies wholly on or wholly off the board: one test answers for all its points.
+bool Legality::in_board(Point q) const {
+  if (p_.outline.empty()) return true;
+  auto exact = [&] {
+    if (!geom::point_in_polygon(q, p_.outline)) return false;
+    for (const auto& c : p_.cutouts)
+      if (geom::point_in_polygon(q, c)) return false;
+    return true;
+  };
+  if (q.x < ox_ || q.y < oy_ || q.x >= ox_ + cell_ * nx_ || q.y >= oy_ + cell_ * ny_) return exact();
+  std::uint8_t& c = in_cells_[z(static_cast<int>((q.y - oy_) / cell_) * nx_ + static_cast<int>((q.x - ox_) / cell_))];
+  if (c == 3) return exact();
+  if (c == 0) c = exact() ? 1 : 2;
+  return c == 1;
+}
+
 bool Legality::inside_ok(int part, Point pos, int rot, bool lenient) const {
   const PartGeom& g = p_.parts[z(part)].geom[z(rot)];
   const Box eb = shift(lenient ? g.edge_box.inflated(-p_.edge_clearance) : g.edge_box, pos);
+  if (p_.parts[z(part)].has_room) {
+    const Box at = shift(g.body, pos);
+    const Box& m = p_.parts[z(part)].room;
+    if (at.x0 < m.x0 || at.y0 < m.y0 || at.x1 > m.x1 || at.y1 > m.y1) return false;
+  }
   const Box& rg = p_.region;
   if (eb.x0 < rg.x0 || eb.y0 < rg.y0 || eb.x1 > rg.x1 || eb.y1 > rg.y1) return false;
   // Margin pieces (after edge_segs_) count for pad copper only, as in KiCad's copper-to-edge check (D192).
@@ -101,13 +133,6 @@ bool Legality::inside_ok(int part, Point pos, int rot, bool lenient) const {
         for (int si : seg_cells_[z(y * nx_ + x)])
           if ((margins || z(si) < edge_segs_) && closer(segs_[z(si)], Point{}, s, pos, c)) return true;
     return false;
-  };
-  auto in_board = [&](Point q) {
-    if (p_.outline.empty()) return true;
-    if (!geom::point_in_polygon(q, p_.outline)) return false;
-    for (const auto& c : p_.cutouts)
-      if (geom::point_in_polygon(q, c)) return false;
-    return true;
   };
   for (int s = 0; s < 2; ++s) {
     for (const Shape& cy : g.cy_in[z(s)]) {
@@ -123,6 +148,10 @@ bool Legality::inside_ok(int part, Point pos, int rot, bool lenient) const {
     if (near_edge(pd, ec, !lenient)) return false;
     if (!in_board(pd.pts[0] + pos)) return false;
   }
+  if (!lenient)
+    for (const auto& k : p_.no_tracks)
+      for (const auto& cs : g.copper)
+        if (k.shuts(cs) && closer(k.poly, Point{}, cs.s, pos, 1)) return false;
   // Fixed board copper (tracks, vias, copper graphics and text).
   if (!lenient)
     for (const auto& cs : g.copper) {
@@ -159,7 +188,7 @@ bool Legality::pair_test(int a, Point pa, int ra, int b, Point pb, int rb, Test 
   const PartGeom& gb = p_.parts[z(b)].geom[z(rb)];
   const Coord reach = reach_;
   if (!shift(ga.body, pa).inflated(reach).intersects(shift(gb.body, pb))) return false;
-  const Coord c = test == Test::Courtyards ? 1 : std::max<Coord>(p_.clearance, 1);
+  const Coord c = test == Test::Courtyards ? 1 : std::max<Coord>(p_.pair_clearance(a, b), 1);
   // A copper-only part (ExtractOptions::copper_only) is tested by its holes and copper alone.
   const bool outlines = !p_.parts[z(a)].copper_only && !p_.parts[z(b)].copper_only;
   if (outlines && test != Test::Hard)
@@ -168,11 +197,14 @@ bool Legality::pair_test(int a, Point pa, int ra, int b, Point pb, int rb, Test 
         for (const Shape& v : gb.cy[z(s)])
           if (closer(u, pa, v, pb, c)) return true;
   if (test == Test::Courtyards) return false;
+  // A distance from the constraints holds across the board too: drilled pins stand in the way on both sides.
+  const Coord far = test == Test::All && !p_.pair_need.empty() ? p_.pair_need[z(a) * p_.parts.size() + z(b)] : 0;
+  const Coord margin = std::max(kThroughMargin, far);
   for (const auto& t : ga.through) {
     if (outlines)
       for (int s = 0; s < 2; ++s)
         for (const Shape& v : gb.cy[z(s)])
-          if (closer(t, pa, v, pb, kThroughMargin)) return true;
+          if (closer(t, pa, v, pb, margin)) return true;
     for (const auto& u : gb.through)
       if (closer(t, pa, u, pb, kThroughThrough)) return true;
   }
@@ -180,7 +212,7 @@ bool Legality::pair_test(int a, Point pa, int ra, int b, Point pb, int rb, Test 
     for (const auto& t : gb.through)
       for (int s = 0; s < 2; ++s)
         for (const Shape& v : ga.cy[z(s)])
-          if (closer(t, pb, v, pa, kThroughMargin)) return true;
+          if (closer(t, pb, v, pa, margin)) return true;
   // Copper of different parts (pads outside courtyards, large net-class clearances).
   if (!ga.copper.empty() && !gb.copper.empty() && shift(ga.copper_box, pa).inflated(p_.max_need).intersects(shift(gb.copper_box, pb)))
     for (const auto& u : ga.copper) {
@@ -349,19 +381,32 @@ Raster::Raster(const Problem& p, Coord cell) : p_(p), h_(cell) {
     keep_[s].assign(n, 0);
   }
   // Keepouts: cells whose centre is inside, or that an edge of the keepout crosses.
-  for (const auto& k : p.keepouts) {
+  auto cells_under = [&](const Shape& poly) {
     std::vector<std::uint8_t> m(n, 0);
-    const Box kb = k.poly.box;
+    const Box kb = poly.box;
     for (int y = 0; y < ny_; ++y)
       for (int x = 0; x < nx_; ++x) {
         const Point c{ox_ + x * h_ + h_ / 2, oy_ + y * h_ + h_ / 2};
         if (c.x < kb.x0 || c.x > kb.x1 || c.y < kb.y0 || c.y > kb.y1) continue;
-        if (geom::point_in_polygon(c, k.poly.pts)) m[z(y * nx_ + x)] = 1;
+        if (geom::point_in_polygon(c, poly.pts)) m[z(y * nx_ + x)] = 1;
       }
-    mark_path(k.poly.pts, true, m, 1);
+    mark_path(poly.pts, true, m, 1);
+    return m;
+  };
+  for (const auto& k : p.keepouts) {
+    const auto m = cells_under(k.poly);
     for (int s = 0; s < 2; ++s)
       if (k.side[s])
         for (std::size_t i = 0; i < n; ++i) keep_[s][i] = static_cast<std::uint16_t>(keep_[s][i] | m[i]);
+  }
+  if (!p.no_tracks.empty())
+    for (int s = 0; s < 2; ++s) no_tracks_[s].assign(n, 0);
+  for (const auto& k : p.no_tracks) {
+    const auto m = cells_under(k.poly);
+    const int sides = copper_sides(p, k.layers);
+    for (int s = 0; s < 2; ++s)
+      if (sides & (1 << s))
+        for (std::size_t i = 0; i < n; ++i) no_tracks_[s][i] = static_cast<std::uint16_t>(no_tracks_[s][i] | m[i]);
   }
   for (int s = 0; s < 2; ++s) fixed_[s].assign(n, 0);
   for (const auto& cs : p.fixed_copper) {
@@ -373,6 +418,7 @@ Raster::Raster(const Problem& p, Coord cell) : p_(p), h_(cell) {
     build_sat(blocked_[s], sat_blocked_[s]);
     build_sat(keep_[s], sat_keep_[s]);
     build_sat(fixed_[s], sat_fixed_[s]);
+    if (!no_tracks_[s].empty()) build_sat(no_tracks_[s], sat_no_tracks_[s]);
   }
 }
 
@@ -451,6 +497,7 @@ bool Raster::free(int part, Point pos, int rot) const {
 
 bool Raster::free_reference(int part, Point pos, int rot) const { return free_impl(part, pos, rot, false); }
 
+// Rooms and distance constraints are not in the raster: with them "free" is a filter, and the exact test decides as always.
 bool Raster::free_impl(int part, Point pos, int rot, bool sat) const {
   const PartGeom& g = p_.parts[z(part)].geom[z(rot)];
   const Coord infl = std::max(p_.clearance, kThroughMargin) + 1;
@@ -471,6 +518,9 @@ bool Raster::free_impl(int part, Point pos, int rot, bool sat) const {
   const Coord cinfl = std::max({p_.max_need, p_.clearance, kThroughMargin, kThroughThrough}) + 1;
   for (const auto& cs : g.copper) {
     const int sides = copper_sides(p_, cs.layers);
+    if (cs.joins)
+      for (int s = 0; s < 2; ++s)
+        if ((sides & (1 << s)) && !no_tracks_[s].empty() && hit(no_tracks_[s], sat_no_tracks_[s], shift(cs.s.box, pos))) return false;
     for (int s = 0; s < 2; ++s)
       if ((sides & (1 << s)) && (hit(occ_[s], sat_occ_[s], shift(cs.s.box, pos).inflated(cinfl)) ||
                                  hit(fixed_[s], sat_fixed_[s], shift(cs.s.box, pos).inflated(cinfl))))
@@ -492,7 +542,7 @@ Violations check_all(const Problem& p, const Placement& pl) {
   Legality L(p);
   L.reset(pl);
   std::vector<int> nb;
-  const Coord reach = std::max({p.clearance, kThroughMargin, kThroughThrough, p.max_need});
+  const Coord reach = std::max({p.clearance, kThroughMargin, kThroughThrough, p.max_need, p.max_pair_need});
   for (std::size_t a = 0; a < p.parts.size(); ++a) {
     const int ia = static_cast<int>(a);
     if (!L.inside_ok(ia, pl.pos[a], pl.rot[a])) {

@@ -21,6 +21,9 @@ using sexpr::Document;
 using sexpr::kNoNode;
 using sexpr::NodeId;
 
+constexpr std::int64_t kKiCad10BoardFile = 20260206;
+constexpr std::int64_t kNewestBoardFile = 20261031;  // KiCad 11.0
+
 class Reader {
  public:
   explicit Reader(const Document& d) : d_(d) {}
@@ -29,6 +32,10 @@ class Reader {
     const NodeId root = d_.root();
     if (d_.head(root) != "kicad_pcb") throw std::runtime_error("not a kicad_pcb file");
     if (NodeId v = d_.find(root, "version"); v != kNoNode) b_.version = static_cast<std::int64_t>(d_.number_at(v, 1).value_or(0));
+    // A format we do not know can move things without a word: KiCad 11's part positions did.
+    if (b_.version > kNewestBoardFile)
+      throw std::runtime_error("the board was saved by a newer KiCad than this version of TraceMaker reads (file version " + std::to_string(b_.version) +
+                               ", newest known " + std::to_string(kNewestBoardFile) + ")");
     if (NodeId g = d_.find(root, "generator"); g != kNoNode) b_.generator = d_.str_at(g, 1);
     if (NodeId g = d_.find(root, "general"); g != kNoNode)
       if (NodeId t = d_.find(g, "thickness"); t != kNoNode) b_.thickness = d_.nm_at(t, 1).value_or(b_.thickness);
@@ -257,6 +264,26 @@ class Reader {
     if (b_.copper.size() > 64) throw std::runtime_error("more than 64 copper layers");
   }
 
+  // Where a part stands: (at x y a), or from KiCad 11 on (transform (translate x y) (rotate a) (scale 1 1)).
+  void read_place(NodeId f, model::Footprint& fp) {
+    const NodeId t = d_.find(f, "transform");
+    if (t == kNoNode) {
+      if (NodeId a = d_.find(f, "at"); a != kNoNode) {
+        fp.pos = xy(a);
+        fp.angle = d_.number_at(a, 3).value_or(0.0);
+      } else if (b_.version > kKiCad10BoardFile) {
+        throw std::runtime_error("footprint " + fp.lib_id + " has no position");
+      }
+      return;
+    }
+    const NodeId m = d_.find(t, "translate");
+    if (m == kNoNode || !d_.nm_at(m, 1) || !d_.nm_at(m, 2)) throw std::runtime_error("footprint " + fp.lib_id + " has no position");
+    fp.pos = xy(m);
+    if (NodeId r = d_.find(t, "rotate"); r != kNoNode) fp.angle = d_.number_at(r, 1).value_or(0.0);
+    if (NodeId s = d_.find(t, "scale"); s != kNoNode && (d_.number_at(s, 1).value_or(1.0) != 1.0 || d_.number_at(s, 2).value_or(1.0) != 1.0))
+      throw std::runtime_error("footprint " + fp.lib_id + " is scaled, which is not supported");
+  }
+
   void read_footprint(NodeId f) {
     model::Footprint fp;
     fp.node = f;
@@ -267,10 +294,7 @@ class Reader {
       const std::string ln = d_.str_at(l, 1);
       fp.back = ln == "B.Cu" || (b_.copper_count() > 1 && b_.copper_index(ln) == b_.copper_count() - 1);
     }
-    if (NodeId a = d_.find(f, "at"); a != kNoNode) {
-      fp.pos = xy(a);
-      fp.angle = d_.number_at(a, 3).value_or(0.0);
-    }
+    read_place(f, fp);
     if (NodeId u = d_.find(f, "uuid"); u != kNoNode) fp.uuid = d_.str_at(u, 1);
     if (NodeId c = d_.find(f, "clearance"); c != kNoNode) fp.clearance = d_.nm_at(c, 1).value_or(-1);
     if (NodeId zc = d_.find(f, "zone_connect"); zc != kNoNode) fp.zone_connect = zone_connect(zc);

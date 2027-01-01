@@ -8,7 +8,7 @@ find_package(Threads REQUIRED)
 add_library(tm_core STATIC version.cpp live.cpp)
 add_library(tm::core ALIAS tm_core)
 target_include_directories(tm_core PUBLIC ${PROJECT_SOURCE_DIR}/src)
-# Issues 40/56: the version string carries the commit identity (0.12.1+<short sha>, with
+# Issues 40/56: the version string carries the commit identity (1.0.0+<short sha>, with
 # -dirty on an unclean tree) so a binary - and every route JSON it writes - names the
 # exact code that ran. The stamp is recomputed at BUILD time into a generated header
 # (cmake/GitVersion.cmake): a configure-time capture went stale on any commit that

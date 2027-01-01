@@ -152,7 +152,7 @@ LegaliseStats legalise(const Problem& p, Placement& pl, bool only_illegal, Coord
         if (R.free(i, q, r)) {
           ++st.exact_checks;
           ok = L.legal(i, q, r);  // always confirmed exactly (CLAUDE.md rule 1)
-          if (!ok) ++st.raster_disagree;
+          if (!ok && p.pair_need.empty() && !p.parts[z(i)].has_room) ++st.raster_disagree;  // the raster does not know the constraints
         } else if (budget > 0) {
           --budget;
           ++st.exact_checks;

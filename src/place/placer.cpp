@@ -3,12 +3,16 @@
 
 #include <algorithm>
 #include <chrono>
+#include <optional>
 #include <thread>
 
 #include <nlohmann/json.hpp>
 
+#include "place/arrange.hpp"
+#include "place/exits.hpp"
 #include "place/global.hpp"
 #include "place/legalize.hpp"
+#include "place/pack.hpp"
 #include "place/lower_bound.hpp"
 #include "place/wirelength.hpp"
 
@@ -26,6 +30,7 @@ Metrics measure(const Problem& p, const Placement& pl, const Placement* referenc
   m.hpwl = total_hpwl(p, pl);
   m.crossings = count_crossings(p, pl);
   m.side_vias = side_vias(p, pl, false);
+  if (p.exit_weight > 0) m.exits_blocked = exits_blocked(p, pl);
   for (std::size_t i = 0; i < p.parts.size(); ++i) m.flipped += flipped(pl.rot[i]) ? 1 : 0;
   const Violations v = check_all(p, pl);
   m.overlaps = v.overlaps;
@@ -65,7 +70,65 @@ std::optional<Placement> repaired(const Problem& p, const Placement& pl, int* mo
   return out;
 }
 
+namespace {
+// Full mode round one arrangement of the big parts: they are fixed where it has them, and the ordinary pipeline places the rest.
+std::optional<PlaceReport> place_round_arrangement(const Problem& p, Placement& pl, const PlaceOptions& o) {
+  const auto t = Clock::now();
+  ArrangeOptions ao;
+  ao.threads = o.threads > 0 ? o.threads : static_cast<int>(std::min(16u, std::max(1u, std::thread::hardware_concurrency())));
+  const auto all = chip_arrangements(p, ao);  // the same list for every seed: K names an arrangement
+  if (static_cast<std::size_t>(o.arrange) > all.size()) return std::nullopt;
+  const Arrangement& a = all[z(o.arrange - 1)];
+  const double seconds = since(t);
+  Problem q = p;
+  Placement start = pl;
+  for (std::size_t i = 0; i < a.parts.size(); ++i) {
+    q.parts[z(a.parts[i])].movable = false;
+    q.parts[z(a.parts[i])].fixed_reason = "arranged first";
+    start.pos[z(a.parts[i])] = a.pos[i];
+    start.rot[z(a.parts[i])] = a.rot[i];
+  }
+  PlaceOptions rest = o;
+  rest.arrange = 0;
+  PlaceReport r = place(q, start, rest);
+  if (o.release_arranged && r.legal && r.legalise_failed == 0) {
+    // The arrangement knew the wires between the big parts only. With the small parts in place they may move a little too.
+    PlaceOptions free = rest;
+    free.mode = "refine";
+    Placement loose = start;
+    const PlaceReport f = place(p, loose, free);
+    auto cost = [&](const Placement& x) { return anneal_cost(p, x, o.alpha_cross_mm, o.beta_congestion, o.congestion, o.flip ? o.via_mm : 0); };
+    if (f.legal && cost(loose) < cost(start)) {
+      start = loose;
+      r.after = measure(p, start, &pl);
+      r.anneal = f.anneal;
+      r.arrange_released = true;
+    }
+    r.stage_seconds.emplace_back("big parts released", f.seconds_total);
+    r.seconds_total += f.seconds_total;
+  }
+  r.movable = p.movable_count();
+  pl = start;
+  r.arrange_index = o.arrange;
+  r.arrange_count = static_cast<int>(all.size());
+  for (int b : a.parts) r.arrange_parts.push_back(p.parts[z(b)].ref);
+  r.arrange_hpwl = a.hpwl;
+  r.arrange_crossings = a.crossings;
+  r.stage_seconds.emplace(r.stage_seconds.begin(), "arrangements", seconds);
+  r.seconds_total += seconds;
+  return r;
+}
+}  // namespace
+
 PlaceReport place(const Problem& p, Placement& pl, const PlaceOptions& o) {
+  if (o.arrange > 0 && o.mode == "full") {
+    if (auto r = place_round_arrangement(p, pl, o)) return *r;
+    PlaceOptions plain = o;
+    plain.arrange = 0;
+    PlaceReport r = place(p, pl, plain);
+    r.notes.push_back("no arrangement " + std::to_string(o.arrange) + " of the big parts: placed as without --arrange");
+    return r;
+  }
   PlaceReport r;
   const auto t_start = Clock::now();
   r.mode = o.mode;
@@ -139,6 +202,23 @@ PlaceReport place(const Problem& p, Placement& pl, const PlaceOptions& o) {
       pl = retry;
     }
   }
+  if (full && o.pack && ls.failed > 0) {
+    PackOptions po;
+    po.seed = o.seed;
+    po.threads = o.threads > 0 ? o.threads : static_cast<int>(std::min(16u, std::max(1u, std::thread::hardware_concurrency())));
+    const PackResult k = pack(p, before_legal, po);
+    r.notes.push_back("packing all parts together: " + std::to_string(k.failed.size()) + " left out (one after another: " + std::to_string(ls.failed) + ")");
+    if (static_cast<int>(k.failed.size()) < ls.failed) {
+      pl = k.pl;
+      r.packed = true;
+      ls.placed += ls.failed - static_cast<int>(k.failed.size());
+      ls.failed = static_cast<int>(k.failed.size());
+      ls.failed_parts = k.failed;
+      ls.failures.clear();
+      for (int i : k.failed) ls.failures.push_back(p.parts[z(i)].ref);
+    }
+    for (int i : k.nowhere) r.notes.push_back(p.parts[z(i)].ref + " has no legal position even with all other movable parts away");
+  }
   r.legalise_failed = ls.failed;
   r.legalise_failures = ls.failures;
   r.legalise_placed = ls.placed;
@@ -147,6 +227,7 @@ PlaceReport place(const Problem& p, Placement& pl, const PlaceOptions& o) {
   for (const auto& f : ls.failures) r.notes.push_back("legaliser found no position for " + f);
   if (ls.raster_disagree) r.notes.push_back("raster/exact disagreement x" + std::to_string(ls.raster_disagree));
   stage("D legalisation", t);
+  if (full && o.quit_unplaced && ls.failed > 0) return r;
   emit("legalised", pl);
   r.legal_start_whpwl = weighted_hpwl(p, pl);
 
@@ -216,6 +297,7 @@ nlohmann::json report_json(const Problem& p, const PlaceReport& r) {
   j["pins"] = r.pins;
   j["before"] = metrics(r.before);
   j["after"] = metrics(r.after);
+  if (p.exit_weight > 0) j["before"]["exits_blocked_mm"] = mm(r.before.exits_blocked), j["after"]["exits_blocked_mm"] = mm(r.after.exits_blocked);
   j["legal"] = r.legal;
   // Weighted HPWL is reported in "signal-mm" (divided by the signal weight 10, so power nets count 0.1).
   j["bounds"] = {{"lb_fixed_rotation_mm", mm(r.lb_fixed_rot) / kSignalWeight},
@@ -227,6 +309,10 @@ nlohmann::json report_json(const Problem& p, const PlaceReport& r) {
                  {"spread_iterations", r.spread_iterations},   {"rotation_changes", r.rotation_changes}};
   j["legalise"] = {{"placed", r.legalise_placed}, {"failed", r.legalise_failed}, {"mean_disp_mm", r.legalise_mean_disp_mm},
                    {"max_disp_mm", r.legalise_max_disp_mm}, {"weighted_hpwl_mm", mm(r.legal_start_whpwl) / kSignalWeight}};
+  if (r.packed) j["legalise"]["packed"] = true;
+  if (r.arrange_index > 0)
+    j["arrange"] = {{"index", r.arrange_index}, {"count", r.arrange_count}, {"parts", r.arrange_parts},
+                    {"hpwl_mm", mm(r.arrange_hpwl)}, {"crossings", r.arrange_crossings}, {"released", r.arrange_released}};
   j["anneal"] = {{"best_run", r.anneal.best_run}, {"moves", r.anneal.moves}, {"accepted", r.anneal.accepted},
                  {"rejected_illegal", r.anneal.illegal}, {"time_limited", r.anneal.time_limited}, {"run_costs", r.anneal.run_costs},
                  {"exchanges_tried", r.anneal.exchanges_tried}, {"exchanges_accepted", r.anneal.exchanges_accepted},

@@ -19,7 +19,7 @@ whole process as it happens.
 
 | ID | Requirement | Notes |
 |---|---|---|
-| F1 | Read a KiCad project: `.kicad_pro`, `.kicad_sch` (hierarchical), `.kicad_pcb` | KiCad 10.0.x (board format 20260206), 9.0 readable; native s-expression parsers; `kicad-cli` used for netlist cross-checks |
+| F1 | Read a KiCad project: `.kicad_pro`, `.kicad_sch` (hierarchical), `.kicad_pcb` | KiCad 10.0.x (board format 20260206), 9.0 readable; KiCad 11.0 (20261031, tried on 11.0.0-rc1) read and written in its own format, newer files refused; native s-expression parsers; `kicad-cli` used for netlist cross-checks |
 | F2 | Read every design rule KiCad applies: net classes, custom rules (`.kicad_dru`), stackup, board constraints, keepouts/rule areas, mask rules | "Never route on rules that could not be read" — warn and fall back to conservative values |
 | F3 | Start from (a) a board with footprints already placed, (b) a board with footprints piled outside the outline (KiCad "Update PCB from schematic"), or (c) a schematic only plus footprint libraries | (c) builds footprints from library `.kicad_mod` files |
 | F4 | **Place** movable components: position, rotation (90° steps by default, arbitrary optional), side (top/bottom where allowed) | Locked footprints, connectors marked fixed, mounting holes never move |
@@ -56,9 +56,12 @@ whole process as it happens.
 
 ## 5. Success criteria (measured by the benchmark harness)
 
-| Metric | Target for 1.0 |
+Written before the first release as targets for 1.0. The release numbered 1.0.0 (see `docs/handoff/v1.0.0.md`) does not meet them all: the
+clean pass stands at 77.5 % on tier B and 56.7 % on tier C of the benchmark, and placement with routing was short of its own target. They remain the goal.
+
+| Metric | Target |
 |---|---|
-| KiCad-DRC clean pass (100% routed, 0 added errors) on the routing benchmark sets with fixed placement | ≥ Freerouting on every set, strictly higher on the aggregate. Concrete bar: Freerouting v2.5.0-RC12 reaches **74.6%** clean on the ~1,157-board PCBench set (its own nightly report, 2026-09-30); TraceMaker 1.0 targets **≥ 85%** |
+| KiCad-DRC clean pass (100% routed, 0 added errors) on the routing benchmark sets with fixed placement | ≥ Freerouting on every set, strictly higher on the aggregate. Concrete bar: Freerouting v2.5.0-RC12 reaches **74.6%** clean on the ~1,157-board PCBench set (its own nightly report, 2026-09-30); TraceMaker targets **≥ 85%** |
 | Completion (connections routed) | ≥ Freerouting on ≥ 95% of boards; never worse by more than 1 connection |
 | Wall time at equal or better quality | ≤ Freerouting on ≥ 80% of boards |
 | Placement + routing from scratch (schematic-only inputs) | Clean pass on ≥ 90% of the "place-and-route" set within 10 min each |

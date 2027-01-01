@@ -102,15 +102,23 @@ void BoardEditor::remove_track(std::size_t index) { lb_.doc.remove(lb_.board.tra
 void BoardEditor::remove_via(std::size_t index) { lb_.doc.remove(lb_.board.vias.at(index).node); }
 void BoardEditor::remove_arc(std::size_t index) { lb_.doc.remove(lb_.board.arcs.at(index).node); }
 
+// Writes where a part stands in the form its file uses (see Reader::read_place).
+static void put_place(sexpr::Document& doc, sexpr::NodeId fp, model::Point pos, double angle) {
+  const std::string a = format_angle(angle), xy = format_mm(pos.x) + " " + format_mm(pos.y);
+  if (const sexpr::NodeId t = doc.find(fp, "transform"); t != kNoNode) {
+    doc.replace(t, "(transform (translate " + xy + ") (rotate " + a + ") (scale 1 1))");
+    return;
+  }
+  const std::string text = "(at " + xy + (a == "0" ? "" : " " + a) + ")";
+  if (const sexpr::NodeId at = doc.find(fp, "at"); at != kNoNode) doc.replace(at, text);
+  else doc.append_child(fp, text);
+}
+
 void BoardEditor::move_footprint(std::size_t index, model::Point pos, double angle) {
   auto& doc = lb_.doc;
   const auto& fp = lb_.board.footprints.at(index);
   const double delta = angle - fp.angle;
-  const std::string a = format_angle(angle);
-  const sexpr::NodeId at = doc.find(fp.node, "at");
-  std::string at_text = "(at " + format_mm(pos.x) + " " + format_mm(pos.y) + (a == "0" ? "" : " " + a) + ")";
-  if (at != kNoNode) doc.replace(at, at_text);
-  else doc.append_child(fp.node, at_text);
+  put_place(doc, fp.node, pos, angle);
   if (geom::norm_deg(delta) == 0.0) return;
 
   // KiCad stores pad and text orientations as absolute angles: rotate them with the footprint.
@@ -284,7 +292,7 @@ bool flip_supported(const LoadedBoard& lb, std::size_t index, std::string* why) 
   for (NodeId c : doc.children(fp.node)) {
     if (!doc.is_list(c)) continue;
     const std::string_view h = doc.head(c);
-    if (h == "layer" || h == "at" || inert_child(h)) continue;
+    if (h == "layer" || h == "at" || h == "transform" || inert_child(h)) continue;
     if (h == "pad") {
       if (doc.find(c, "padstack") != kNoNode) return no("pad with a padstack");
       if (doc.find(c, "zone_layer_connections") != kNoNode) return no("pad with zone layer connections");
@@ -309,11 +317,7 @@ void BoardEditor::flip_footprint(std::size_t index, model::Point pos, double ang
   const auto& fp = lb_.board.footprints.at(index);
   const double delta = angle + fp.angle;  // the flip alone gives −angle0; then rotate by delta
   Flipper fl{lb_.board, doc};
-  const std::string a = format_angle(angle);
-  const NodeId at = doc.find(fp.node, "at");
-  std::string at_text = "(at " + format_mm(pos.x) + " " + format_mm(pos.y) + (a == "0" ? "" : " " + a) + ")";
-  if (at != kNoNode) doc.replace(at, at_text);
-  else doc.append_child(fp.node, at_text);
+  put_place(doc, fp.node, pos, angle);
   for (NodeId c : doc.children(fp.node)) {
     if (!doc.is_list(c)) continue;
     const std::string_view h = doc.head(c);

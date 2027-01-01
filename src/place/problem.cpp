@@ -8,6 +8,8 @@
 #include <cmath>
 #include <fstream>
 #include <functional>
+#include <map>
+#include <stdexcept>
 
 #include <nlohmann/json.hpp>
 
@@ -15,6 +17,8 @@
 #include "crules/topology.hpp"
 #include "drc/copper.hpp"
 #include "io/kicad/project_reader.hpp"
+#include "place/constraints.hpp"
+#include "place/exits.hpp"
 #include "place/legality.hpp"
 
 namespace tmk::place {
@@ -108,6 +112,25 @@ void assemble_outline(Problem& p, const model::Board& b) {
     for (std::size_t i = 0; i < loops.size(); ++i)
       if (i != best) p.cutouts.push_back(loops[i]);
     if (tol > 2'000) p.notes.push_back("board outline closed with " + std::to_string(nm_to_mm(tol)) + " mm gap tolerance");
+    return;
+  }
+  // Several boards in one file (case plates, a panel): the one with the connected parts, by the pads that have a net.
+  for (const Coord tol : {Coord{2'000}, Coord{50'000}, Coord{200'000}, Coord{500'000}}) {
+    auto loops = edge_loops(p.edges, tol);
+    std::size_t best = loops.size(), most = 0, counted = 0;
+    std::vector<std::size_t> inside(loops.size(), 0);
+    for (const auto& pd : b.pads) {
+      if (pd.net == 0 || !extents.intersects(Box{pd.pos.x, pd.pos.y, pd.pos.x, pd.pos.y})) continue;
+      ++counted;
+      for (std::size_t i = 0; i < loops.size(); ++i) inside[i] += geom::point_in_polygon(pd.pos, loops[i]) ? 1u : 0u;
+    }
+    for (std::size_t i = 0; i < loops.size(); ++i)
+      if (inside[i] > most || (inside[i] == most && best < loops.size() && loop_area(loops[i]) < loop_area(loops[best]))) best = i, most = inside[i];
+    if (best == loops.size() || most * 10 < counted * 8) continue;
+    p.outline = loops[best];
+    for (std::size_t i = 0; i < loops.size(); ++i)
+      if (i != best && geom::point_in_polygon(loops[i].front(), p.outline)) p.cutouts.push_back(loops[i]);
+    p.notes.push_back("several outlines in the file: parts are placed on the one that holds the connected parts");
     return;
   }
 }
@@ -284,7 +307,7 @@ namespace {
 
 // Conservative rectangle around copper text: any justification, stroke-font advance <= 1 glyph height,
 // line pitch 1.62 heights, plus the stroke thickness.
-Shape text_box(const model::Text& t) {
+Shape text_box(const model::Text& t, bool centred = false) {
   std::size_t lines = 1, longest = 0, cur = 0;
   for (char ch : t.text) {
     if (ch == '\n') {
@@ -298,9 +321,88 @@ Shape text_box(const model::Text& t) {
   const Coord hgt = std::max<Coord>({t.height, t.width, 300'000});
   const Coord th = std::max<Coord>(t.thickness, 150'000);
   const Coord W = static_cast<Coord>(longest) * hgt + th, H = static_cast<Coord>(static_cast<double>(lines) * 1.62 * static_cast<double>(hgt)) + th;
-  std::vector<Point> pts = {{-W, -H}, {W, -H}, {W, H}, {-W, H}};
+  // Centred text reaches half its size to each side of its position; other text one full size to either.
+  const Coord X = centred && t.justify_h == 0 ? W / 2 : W, Y = centred && t.justify_v == 0 ? H / 2 : H;
+  std::vector<Point> pts = {{-X, -Y}, {X, -Y}, {X, Y}, {-X, Y}};
   for (auto& q : pts) q = t.pos + geom::rotate(q, t.angle);
   return Shape::polygon(std::move(pts), 0);
+}
+
+}  // namespace
+
+namespace {
+
+// Resolves the constraint file against the board. Names that do not resolve are errors: a constraint that is silently dropped
+// looks like one that was met.
+template <class AddTie>
+void apply_constraints(Problem& p, const model::Board& b, const std::vector<int>& part_of_fp, const Constraints& c, int soft_pct, AddTie&& add_tie) {
+  auto fail = [&](const std::string& where, const std::string& what) { throw std::runtime_error(c.source + ": " + where + ": " + what); };
+  std::map<std::string, int> fp_of;  // -1: more than one footprint has this reference
+  for (std::size_t i = 0; i < b.footprints.size(); ++i) {
+    const auto [it, fresh] = fp_of.emplace(b.footprints[i].reference, static_cast<int>(i));
+    if (!fresh) it->second = -1;
+  }
+  auto footprint = [&](const std::string& ref, const std::string& where) {
+    const auto it = fp_of.find(ref);
+    if (it == fp_of.end()) fail(where, "no footprint \"" + ref + "\" on the board");
+    if (it->second < 0) fail(where, "the reference \"" + ref + "\" names more than one footprint");
+    return it->second;
+  };
+  // A part of the board that is no part of the problem (no pads, no courtyard) is not placed: -1.
+  auto parts = [&](const std::vector<std::string>& refs, const std::string& where) {
+    std::vector<int> out;
+    for (const auto& r : refs)
+      if (const int k = part_of_fp[z(footprint(r, where))]; k >= 0) out.push_back(k);
+    return out;
+  };
+  // The pad of a name; of several (a tab with two pads, a thermal pad in pieces) the first.
+  auto pad = [&](const std::string& ref, const std::string& num, const std::string& where) {
+    for (const int pi : b.footprints[z(footprint(ref, where))].pads)
+      if (b.pads[z(pi)].number == num) return pi;
+    fail(where, "part " + ref + " has no pad \"" + num + "\"");
+    return -1;
+  };
+  for (const auto& r : c.fixed) footprint(r, "fixed");
+  int ties = 0;
+  for (const auto& t : c.ties) {
+    const int a = pad(t.part, t.pad, t.where), q = pad(t.to, t.to_pad, t.where);
+    if (part_of_fp[z(b.pads[z(a)].footprint)] < 0 || part_of_fp[z(b.pads[z(q)].footprint)] < 0) continue;
+    add_tie(a, q, t.weight, "~tie " + t.part + "-" + t.to);
+    ++ties;
+  }
+  const std::size_t n = p.parts.size();
+  int pairs = 0;
+  for (const auto& d : c.distances) {
+    const Coord need = d.soft ? d.need * soft_pct / 100 : d.need;
+    const auto a = parts(d.a, d.where + ".a");
+    auto to = parts(d.b, d.where + ".b");
+    const auto skip = parts(d.except, d.where + ".except");
+    if (need <= p.clearance) continue;
+    if (d.all)
+      for (std::size_t i = 0; i < n; ++i) to.push_back(static_cast<int>(i));
+    if (p.pair_need.empty()) p.pair_need.assign(n * n, 0);
+    for (const int i : a)
+      for (const int k : to) {
+        // "all others" leaves out the group itself; two named lists may share a part, which keeps no distance from itself
+        if (i == k || (d.all && (std::find(a.begin(), a.end(), k) != a.end() || std::find(skip.begin(), skip.end(), k) != skip.end()))) continue;
+        for (Coord* v : {&p.pair_need[z(i) * n + z(k)], &p.pair_need[z(k) * n + z(i)]}) *v = std::max(*v, need);
+        ++pairs;
+      }
+    p.max_pair_need = std::max(p.max_pair_need, need);
+  }
+  int roomed = 0;
+  for (const auto& m : c.rooms)
+    for (const int i : parts(m.refs, m.where + ".refs")) {
+      Part& pt = p.parts[z(i)];
+      if (!pt.movable) continue;  // a fixed part stays where it is
+      if (pt.has_room) fail(m.where, pt.ref + " is already in another room");
+      pt.has_room = true;
+      pt.room = m.rect;
+      ++roomed;
+    }
+  p.notes.push_back("constraints: " + std::to_string(ties) + " tie(s), " + std::to_string(pairs) + " pair distance(s)" +
+                    (c.has_soft() && soft_pct != 100 ? " (soft ones at " + std::to_string(soft_pct) + " %)" : std::string()) + ", " + std::to_string(roomed) + " part(s) in rooms, " +
+                    std::to_string(c.fixed.size()) + " fixed");
 }
 
 }  // namespace
@@ -346,6 +448,12 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
   const model::LayerMask all_layers = p.copper_layers >= 64 ? ~model::LayerMask{0} : (model::LayerMask{1} << p.copper_layers) - 1;
   const Coord hole_need = std::max({rules.minimums.hole_clearance, rules.default_class().clearance, custom_max});
   std::vector<std::vector<CopperShape>> fp_copper(b.footprints.size());
+  std::vector<int> net_pads(b.nets.size() + 1, 0);
+  std::vector<std::uint8_t> poured(b.nets.size() + 1, 0);
+  for (const auto& pd : b.pads)
+    if (pd.net > 0) ++net_pads[z(pd.net)];
+  for (const auto& zn : b.zones)
+    if (!zn.rule_area && !zn.teardrop && zn.net > 0) poured[z(zn.net)] = 1;
   for (const auto& it : cm.items) {
     if (it.kind == drc::ItemKind::Zone) continue;  // zone fills are regenerated around the new placement
     Coord need = net_need(it.net);
@@ -366,6 +474,7 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
     }
     for (const auto& s : it.shapes) {
       CopperShape cs{s, it.layers, it.net, need};
+      if (it.kind == drc::ItemKind::Pad && it.net > 0) cs.joins = net_pads[z(it.net)] > 1, cs.poured = poured[z(it.net)] != 0;
       if (it.footprint >= 0) fp_copper[z(it.footprint)].push_back(std::move(cs));
       else p.fixed_copper.push_back(std::move(cs));
     }
@@ -417,6 +526,13 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
     if (g.footprint >= 0) fp_copper[z(g.footprint)].push_back(std::move(cs));
     else p.fixed_copper.push_back(std::move(cs));
   }
+  // Board text on a mask layer opens the mask as those graphics do.
+  for (const auto& t : b.texts) {
+    const int side = t.layer == "F.Mask" ? 0 : t.layer == "B.Mask" ? 1 : -1;
+    if (side < 0 || p.copper_layers < 1 || t.footprint >= 0 || t.hidden || t.text.empty()) continue;
+    const Coord need = std::max<Coord>(b.pad_to_mask_clearance, 0) + std::max({rules.minimums.solder_mask_min_width, Coord{0}}) + 1'000;
+    p.fixed_copper.push_back(CopperShape{text_box(t, true), model::layer_bit(side == 0 ? 0 : p.copper_layers - 1), 0, need});
+  }
   for (const auto& v : fp_copper)
     for (const auto& cs : v) p.max_need = std::max(p.max_need, cs.need);
   for (const auto& cs : p.fixed_copper) p.max_need = std::max(p.max_need, cs.need);
@@ -454,6 +570,11 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
     }
     if (k.side[0] || k.side[1]) p.keepouts.push_back(std::move(k));
   }
+
+  // Areas without tracks (an antenna's, mostly): KiCad accepts a pad there, but nothing can connect it.
+  for (const auto& zn : b.zones)
+    if (zn.rule_area && zn.keepout_tracks && zn.footprint < 0 && zn.copper && !zn.outline.empty() && zn.outline.front().size() >= 3)
+      p.no_tracks.push_back(NoTracks{Shape::polygon(zn.outline.front(), 0), zn.copper, !zn.keepout_pour});
 
   // Pads with routed copper on them pin their footprint (moving would break the routing).
   std::vector<Point> track_ends;
@@ -511,18 +632,28 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
     std::vector<Shape> pads, through;
     std::vector<Box> pad_boxes;
     Box pad_box;
+    // The boxes of a part turned by an odd angle are taken in its own frame: along the board they would be up to twice
+    // its size (a 0402 at 35 degrees), and a full board then has no room for parts that do fit.
+    const bool odd = std::fmod(fp.angle, 90.0) != 0.0;
+    auto own = [&](const Shape& sh) {
+      if (!odd) return sh.box;
+      Shape t = translated(sh, Point{} - fp.pos);
+      for (auto& q : t.pts) q = geom::rotate(q, -fp.angle);
+      t.update_box();
+      return translated(t, fp.pos).box;
+    };
     for (int pi : fp.pads) {
       const auto& pd = b.pads[z(pi)];
       Box one;
       for (auto s : drc::pad_shapes(pd)) {
-        one.add(s.box);
+        one.add(own(s));
         if (pd.copper != 0) pads.push_back(translated(s, Point{} - fp.pos));
         if (pd.drill_x > 0 && pd.type == model::PadType::ThruHole) through.push_back(translated(s, Point{} - fp.pos));
       }
       if (pd.drill_x > 0) {
         const Coord r = std::max(pd.drill_x, pd.drill_y) / 2;
         through.push_back(Shape::point(pd.pos - fp.pos, r));
-        one.add(Box{pd.pos.x - r, pd.pos.y - r, pd.pos.x + r, pd.pos.y + r});
+        one.add(own(Shape::point(pd.pos, r)));
       }
       if (!one.empty()) pad_boxes.push_back(one);
       pad_box.add(one);
@@ -554,9 +685,12 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
       // No courtyard: the pad bounding box inflated by 0.25 mm, or for large sparse footprints (shield headers,
       // board outlines drawn as footprints: pads cover < 20% of the box) one such box per pad, so the empty
       // middle stays usable.
-      auto rect = [&](const Box& bx) {
-        const Box f = bx.inflated(kFallbackMargin);
-        return Shape::polygon({Point{f.x0, f.y0} - fp.pos, Point{f.x1, f.y0} - fp.pos, Point{f.x1, f.y1} - fp.pos, Point{f.x0, f.y1} - fp.pos}, 0);
+      auto rect = [&](const Box& bx, Coord margin) {
+        const Box f = bx.inflated(margin);
+        std::vector<Point> q = {Point{f.x0, f.y0} - fp.pos, Point{f.x1, f.y0} - fp.pos, Point{f.x1, f.y1} - fp.pos, Point{f.x0, f.y1} - fp.pos};
+        if (odd)
+          for (auto& c : q) c = geom::rotate(c, fp.angle);
+        return Shape::polygon(std::move(q), 0);
       };
       const Box fb = pad_box.inflated(kFallbackMargin);
       const long double bb_area = static_cast<long double>(fb.x1 - fb.x0) * static_cast<long double>(fb.y1 - fb.y0);
@@ -565,9 +699,21 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
         const Box f = bx.inflated(kFallbackMargin);
         pads_area += static_cast<long double>(f.x1 - f.x0) * static_cast<long double>(f.y1 - f.y0);
       }
-      if (bb_area <= 100e12L || pads_area >= 0.2L * bb_area) cy0[z(pt.side)].push_back(rect(pad_box));
+      // A module on two pin rows is as sparse, but it has a body between them: a part that will be moved keeps the whole
+      // box unless that is a quarter of the board (KiCad reports nothing when two such modules lie on each other).
+      const long double board = static_cast<long double>(p.region.x1 - p.region.x0) * static_cast<long double>(p.region.y1 - p.region.y0);
+      const bool body = !fp.locked && !fp.reference.starts_with("REF**") && bb_area < 0.25L * board;
+      // A frame over more than half of the board (the board's own pin rows round everything else) is no block until its pads fill
+      // half of it: as one, it left no legal place to any other part (mikoto, 26 pads in 23% of a box over 90% of the board).
+      // Not less than half: a radio module on a small board covers a third of it, and nothing may go under that.
+      const long double full = bb_area < 0.5L * board ? 0.2L : 0.5L;
+      if (bb_area <= 100e12L || pads_area >= full * bb_area || body) {
+        const bool give = opt.interlock && bb_area > 100e12L && pad_boxes.size() > 2;
+        cy0[z(pt.side)].push_back(rect(pad_box, give ? -std::min(pad_box.x1 - pad_box.x0, pad_box.y1 - pad_box.y0) / 20 : kFallbackMargin));
+        p.interlocked += give;
+      }
       else
-        for (const auto& bx : pad_boxes) cy0[z(pt.side)].push_back(rect(bx));
+        for (const auto& bx : pad_boxes) cy0[z(pt.side)].push_back(rect(bx, kFallbackMargin));
       no_courtyard.push_back(fp.reference);
     }
     if (cy0[0].empty() && cy0[1].empty()) {
@@ -615,7 +761,7 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
       }
       for (const auto& cs : fp_copper[fi]) {
         g.copper.push_back(CopperShape{rot_shape(pre(translated(cs.s, Point{} - fp.pos))), fl ? flip_layers(cs.layers, p.copper_layers) : cs.layers,
-                                       cs.net, cs.need});
+                                       cs.net, cs.need, cs.joins, cs.poured});
         g.copper_box.add(g.copper.back().s.box);
       }
       g.body.add(g.copper_box);
@@ -628,6 +774,8 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
 
     // Movability.
     if (fp.locked) pt.fixed_reason = "locked";
+    else if (opt.constraints && std::find(opt.constraints->fixed.begin(), opt.constraints->fixed.end(), fp.reference) != opt.constraints->fixed.end())
+      pt.fixed_reason = "fixed by the constraints";
     else if (fp.board_only) pt.fixed_reason = "board only";
     else if (fp.pads.empty()) pt.fixed_reason = "no pads";
     else if (fp.reference.starts_with("REF**")) pt.fixed_reason = "unannotated (REF**)";
@@ -799,6 +947,7 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
     p.notes.push_back("component rules: " + std::to_string(added) + " proximity pseudo-net(s)" +
                       (skipped ? ", " + std::to_string(skipped) + " skipped (part already tied as a decoupling capacitor)" : std::string()));
   }
+  if (opt.constraints) apply_constraints(p, b, part_of_fp, *opt.constraints, opt.soft_pct, add_affinity);
   // Parts that already overhang the board edge (pads outside, or the courtyard well past it) or sit in a
   // keepout are placed that way on purpose (connectors, sensors, battery holders): keep them where they are.
   // Pads merely closer to the edge than the copper-to-edge clearance do not count (common in old boards).
@@ -869,6 +1018,7 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
   // Flipped states: pin offsets mirrored in y, then turned (see kStates).
   for (auto& q : p.pins)
     for (int r = 0; r < 4; ++r) q.off[z(4 + r)] = rot90(mirror_y(q.off[0]), r);
+  if (opt.exit_weight > 0) add_exits(p, b, part_of_fp, opt.exit_weight);
   // Side assignment: only parts that may move at all, never parts the user pinned to their side (rule 6).
   if (opt.flip) {
     int n = 0;

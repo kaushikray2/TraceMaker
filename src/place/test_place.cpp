@@ -4,6 +4,7 @@
 
 #include <unistd.h>
 
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <set>
@@ -14,10 +15,14 @@
 #include "io/kicad/board_reader.hpp"
 #include "io/kicad/project_reader.hpp"
 #include "place/anneal.hpp"
+#include "place/arrange.hpp"
 #include "place/closure.hpp"
+#include "place/constraints.hpp"
+#include "place/exits.hpp"
 #include "place/global.hpp"
 #include "place/legalize.hpp"
 #include "place/lower_bound.hpp"
+#include "place/pack.hpp"
 #include "place/place_advice.hpp"
 #include "place/placer.hpp"
 #include "place/routable.hpp"
@@ -1368,4 +1373,674 @@ TEST_CASE("placement advice: an advised seed or ECO move is kept only when it ro
   const auto clash = parse_place_advice(R"({"version": 1, "eco": [{"ref": ")" + ra + R"(", "at": [21, 15]}]})", p);
   eo.advised = &clash.eco;
   CHECK(eco_place(p, start, e0, eo, route).routes == 0);
+}
+
+TEST_CASE("constraints: strict parsing", "[place][constraints]") {
+  const auto c = parse_constraints(R"({"version": 1, "note": "n", "ties": [{"part": "C1", "pad": "1", "to": "U1", "to_pad": "4", "weight": 12}],
+    "distances": [{"a": ["R1"], "b": ["L1", "L2"], "mm": 4}, {"a": ["U1"], "b": "*", "except": ["C1"], "mm": 1.5, "soft": true}],
+    "rooms": [{"refs": ["U2"], "rect": [-1, 2, 30.5, 40]}], "fixed": ["J1"]})");
+  REQUIRE(c.ties.size() == 1);
+  CHECK(c.ties[0].weight == 12);
+  REQUIRE(c.distances.size() == 2);
+  CHECK((c.distances[0].need == 4 * MM && !c.distances[0].soft && !c.distances[0].all));
+  CHECK((c.distances[1].all && c.distances[1].soft && c.distances[1].except.size() == 1));
+  CHECK(c.rooms[0].rect.x0 == -MM);
+  CHECK(c.rooms[0].rect.x1 == 30'500'000);
+  CHECK(c.fixed == std::vector<std::string>{"J1"});
+  CHECK(c.has_soft());
+  auto refused = [](const std::string& text, const std::string& needle) {
+    try {
+      parse_constraints(text, "f.json");
+    } catch (const std::runtime_error& e) {
+      INFO(e.what());
+      CHECK(std::string(e.what()).find(needle) != std::string::npos);
+      return true;
+    }
+    return false;
+  };
+  CHECK(refused("{", "not valid JSON"));
+  CHECK(refused(R"({"version": 2})", "version"));
+  CHECK(refused(R"({"version": 1, "tie": []})", "unknown key \"tie\""));
+  CHECK(refused(R"({"version": 1, "ties": [{"part": "C1", "pad": "1", "to": "C1", "to_pad": "2"}]})", "ties[0]"));
+  CHECK(refused(R"({"version": 1, "ties": [{"part": "C1", "to": "U1", "to_pad": "2"}]})", "ties[0].pad"));
+  CHECK(refused(R"({"version": 1, "distances": [{"a": ["A"], "b": ["B"], "mm": -1}]})", "distances[0].mm"));
+  CHECK(refused(R"({"version": 1, "distances": [{"a": ["A"], "b": "all", "mm": 1}]})", "distances[0].b"));
+  CHECK(refused(R"({"version": 1, "distances": [{"a": [], "b": ["B"], "mm": 1}]})", "distances[0].a"));
+  CHECK(refused(R"({"version": 1, "rooms": [{"refs": ["A"], "rect": [5, 0, 5, 9]}]})", "is empty"));
+}
+
+TEST_CASE("constraints: distances and rooms hold through every stage of the placer", "[place][constraints]") {
+  for (std::uint64_t s = 1; s <= 3; ++s) {
+    Problem p = random_problem(30, s, 60 * MM);
+    const std::size_t n = p.parts.size();
+    std::vector<int> mv;
+    for (std::size_t i = 0; i < n; ++i)
+      if (p.parts[i].movable) mv.push_back(static_cast<int>(i));
+    REQUIRE(mv.size() > 12);
+    // 3 mm between two groups that the nets do not keep apart, and a room for a third
+    p.pair_need.assign(n * n, 0);
+    p.max_pair_need = 3 * MM;
+    auto far = [&](int a, int b) { p.pair_need[z(a) * n + z(b)] = p.pair_need[z(b) * n + z(a)] = 3 * MM; };
+    for (int i = 0; i < 4; ++i)
+      for (int k = 4; k < 8; ++k) far(mv[z(i)], mv[z(k)]);
+    const Box room{30 * MM, 30 * MM, 58 * MM, 58 * MM};
+    for (int i = 8; i < 12; ++i) {
+      p.parts[z(mv[z(i)])].has_room = true;
+      p.parts[z(mv[z(i)])].room = room;
+    }
+    PlaceOptions o;
+    o.mode = "full";
+    o.seed = s;
+    o.runs = 2;
+    o.threads = 2;
+    o.effort = 0.3;
+    o.lns_rate = 0.02;
+    Placement pl = Placement::initial(p);
+    const PlaceReport r = place::place(p, pl, o);
+    CHECK(r.legalise_failed == 0);
+    CHECK(r.legal);
+    auto gap2 = [&](int a, int b) {  // squared distance of the two courtyard boxes (rectangles, quarter turns: exact)
+      const Box u = p.parts[z(a)].geom[pl.rot[z(a)]].cy[z(p.parts[z(a)].side)][0].box, v = p.parts[z(b)].geom[pl.rot[z(b)]].cy[z(p.parts[z(b)].side)][0].box;
+      const Point d = pl.pos[z(b)] - pl.pos[z(a)];
+      const double dx = static_cast<double>(std::max<Coord>({v.x0 + d.x - u.x1, u.x0 - v.x1 - d.x, 0})), dy = static_cast<double>(std::max<Coord>({v.y0 + d.y - u.y1, u.y0 - v.y1 - d.y, 0}));
+      return dx * dx + dy * dy;
+    };
+    for (int i = 0; i < 4; ++i)
+      for (int k = 4; k < 8; ++k)
+        if (p.parts[z(mv[z(i)])].side == p.parts[z(mv[z(k)])].side) CHECK(gap2(mv[z(i)], mv[z(k)]) >= 9e12);
+    for (int i = 8; i < 12; ++i) {
+      const int a = mv[z(i)];
+      const Box& b = p.parts[z(a)].geom[pl.rot[z(a)]].body;
+      CHECK((b.x0 + pl.pos[z(a)].x >= room.x0 && b.y0 + pl.pos[z(a)].y >= room.y0 && b.x1 + pl.pos[z(a)].x <= room.x1 && b.y1 + pl.pos[z(a)].y <= room.y1));
+    }
+    // a placement that breaks a distance is counted as a conflict
+    Placement bad = pl;
+    const int a = mv[0], b = mv[4];
+    if (p.parts[z(a)].side == p.parts[z(b)].side) {
+      const Box& u = p.parts[z(a)].geom[bad.rot[z(a)]].body;
+      const Box& v = p.parts[z(b)].geom[bad.rot[z(b)]].body;
+      bad.pos[z(b)] = Point{bad.pos[z(a)].x + u.x1 - v.x0 + MM, bad.pos[z(a)].y};
+      Legality L(p);
+      CHECK(L.pair_conflict(a, bad.pos[z(a)], bad.rot[z(a)], b, bad.pos[z(b)], bad.rot[z(b)]));
+    }
+  }
+}
+
+TEST_CASE("constraints: resolved against a board, and nothing without them", "[place][constraints]") {
+  const auto dir = std::filesystem::temp_directory_path() / ("tm_constraints_" + std::to_string(::getpid()));
+  std::filesystem::create_directories(dir);
+  const std::string path = (dir / "b.kicad_pcb").string();
+  auto part = [](const std::string& ref, double x, const char* n1, const char* n2) {
+    return "(footprint \"L:P\" (layer \"F.Cu\") (at " + std::to_string(x) + " 20) (property \"Reference\" \"" + ref + "\" (at 0 0) (layer \"F.SilkS\"))"
+           "(fp_rect (start -1.5 -1) (end 1.5 1) (stroke (width 0.05) (type solid)) (fill no) (layer \"F.CrtYd\"))"
+           "(pad \"1\" smd rect (at -1 0) (size 0.8 0.8) (layers \"F.Cu\") (net " + n1 + "))(pad \"2\" smd rect (at 1 0) (size 0.8 0.8) (layers \"F.Cu\") (net " + n2 + ")))\n";
+  };
+  std::ofstream(path) << "(kicad_pcb (version 20241229) (generator \"t\") (general (thickness 1.6)) (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user) (31 \"F.CrtYd\" user))\n"
+                         "(net 0 \"\")(net 1 \"A\")(net 2 \"B\")\n(gr_rect (start 0 0) (end 60 40) (stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\"))\n"
+                      << part("U1", 10, "1 \"A\"", "2 \"B\"") << part("C1", 20, "1 \"A\"", "2 \"B\"") << part("R1", 30, "1 \"A\"", "2 \"B\"") << part("L1", 40, "1 \"A\"", "2 \"B\"")
+                      << part("X9", 50, "1 \"A\"", "2 \"B\"") << part("X9", 55, "1 \"A\"", "2 \"B\"") << ")\n";
+  const auto lb = io::read_board_file(path);
+  const auto rules = io::read_design_rules(path);
+  ExtractOptions eo;
+  eo.decap_affinity = false;
+  const Problem plain = extract(lb.board, rules, path, eo);
+  REQUIRE(plain.parts.size() == 6);
+  CHECK(plain.pair_need.empty());
+  auto with = [&](const std::string& text, int pct = 100) {
+    ExtractOptions e = eo;
+    e.constraints = std::make_shared<const Constraints>(parse_constraints(text));
+    e.soft_pct = pct;
+    return extract(lb.board, rules, path, e);
+  };
+  // an empty file changes nothing but the note
+  const Problem none = with(R"({"version": 1})");
+  CHECK((none.nets.size() == plain.nets.size() && none.pair_need.empty() && none.movable_count() == plain.movable_count()));
+  const std::string text = R"({"version": 1, "ties": [{"part": "C1", "pad": "2", "to": "U1", "to_pad": "1", "weight": 15}],
+    "distances": [{"a": ["R1"], "b": ["L1"], "mm": 4}, {"a": ["U1"], "b": "*", "except": ["C1"], "mm": 2, "soft": true}],
+    "rooms": [{"refs": ["L1"], "rect": [20, 5, 58, 38]}], "fixed": ["R1"]})";
+  const Problem p = with(text);
+  auto at = [&](const std::string& ref) {
+    for (std::size_t i = 0; i < p.parts.size(); ++i)
+      if (p.parts[i].ref == ref) return static_cast<int>(i);
+    return -1;
+  };
+  REQUIRE(p.nets.size() == plain.nets.size() + 1);
+  const PNet& t = p.nets.back();
+  CHECK((t.affinity && !t.signal && t.weight == 15 && t.pins.size() == 2));
+  CHECK(p.pins[z(t.pins[0])].part == at("C1"));
+  CHECK(p.pins[z(t.pins[1])].part == at("U1"));
+  CHECK(p.pair_clearance(at("R1"), at("L1")) == 4 * MM);
+  CHECK(p.pair_clearance(at("L1"), at("R1")) == 4 * MM);
+  CHECK(p.pair_clearance(at("U1"), at("C1")) == p.clearance);
+  CHECK(p.pair_clearance(at("U1"), at("L1")) == 2 * MM);
+  CHECK(with(text, 50).pair_clearance(at("U1"), at("L1")) == MM);
+  CHECK(with(text, 0).pair_clearance(at("U1"), at("L1")) == p.clearance);
+  CHECK(with(text, 0).pair_clearance(at("R1"), at("L1")) == 4 * MM);  // a hard distance stays
+  CHECK(!p.parts[z(at("R1"))].movable);
+  CHECK(p.parts[z(at("L1"))].has_room);
+  auto refused = [&](const std::string& body, const std::string& needle) {
+    try {
+      with("{\"version\": 1, " + body + "}");
+    } catch (const std::runtime_error& e) {
+      INFO(e.what());
+      CHECK(std::string(e.what()).find(needle) != std::string::npos);
+      return true;
+    }
+    return false;
+  };
+  CHECK(refused(R"("fixed": ["U77"])", "no footprint \"U77\""));
+  CHECK(refused(R"("fixed": ["X9"])", "more than one footprint"));
+  CHECK(refused(R"("ties": [{"part": "C1", "pad": "9", "to": "U1", "to_pad": "1"}])", "has no pad \"9\""));
+  CHECK(refused(R"("rooms": [{"refs": ["L1"], "rect": [0, 0, 9, 9]}, {"refs": ["L1"], "rect": [0, 0, 8, 8]}])", "already in another room"));
+  std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("outline: of several boards in one file, the one with the connected parts", "[place][constraints]") {
+  // A large plate with parts that have no net, and beside it the board; the new parts still lie below both.
+  std::string text = "(kicad_pcb (version 20240108) (generator \"pcbnew\")\n"
+                     "  (layers (0 \"F.Cu\" signal) (31 \"B.Cu\" signal) (37 \"F.SilkS\" user) (44 \"Edge.Cuts\" user))\n"
+                     "  (net 0 \"\") (net 1 \"A\") (net 2 \"B\")\n";
+  auto rect = [&](int x0, int y0, int x1, int y1) {
+    text += "  (gr_rect (start " + std::to_string(x0) + " " + std::to_string(y0) + ") (end " + std::to_string(x1) + " " + std::to_string(y1) + ") (layer \"Edge.Cuts\") (stroke (width 0.1) (type solid)))\n";
+  };
+  auto fp = [&](const std::string& ref, int x, int y, const std::string& net, bool locked) {
+    text += "  (footprint \"R\"" + std::string(locked ? " (locked yes)" : "") + " (layer \"F.Cu\") (at " + std::to_string(x) + " " + std::to_string(y) + ")\n    (property \"Reference\" \"" + ref + "\" (at 0 0) (layer \"F.SilkS\"))\n";
+    for (const char* pad : {"\"1\" smd rect (at -1 0)", "\"2\" smd rect (at 1 0)"}) text += std::string("    (pad ") + pad + " (size 1 1) (layers \"F.Cu\")" + net + ")\n";
+    text += "  )\n";
+  };
+  rect(0, 0, 100, 80);
+  rect(120, 0, 160, 40);
+  rect(135, 15, 140, 20);  // a cutout of the board
+  for (int i = 0; i < 6; ++i) fp("X" + std::to_string(i), 10 + 14 * i, 40, "", true);
+  for (int i = 0; i < 3; ++i) fp("J" + std::to_string(i), 125 + 12 * i, 5, " (net 1 \"A\")", true);
+  for (int i = 0; i < 5; ++i) fp("R" + std::to_string(i), 60, 200, i % 2 ? " (net 1 \"A\")" : " (net 2 \"B\")", false);
+  text += ")\n";
+  const auto path = std::filesystem::temp_directory_path() / ("tmk_place_several_" + std::to_string(::getpid()) + ".kicad_pcb");
+  {
+    std::ofstream(path) << text;
+  }
+  const auto lb = io::read_board_file(path.string());
+  const Problem p = extract(lb.board, io::read_design_rules(path.string()), path.string());
+  std::filesystem::remove(path);
+  REQUIRE(!p.outline.empty());
+  CHECK(p.region.x0 == 120 * MM);
+  CHECK(p.region.x1 == 160 * MM);
+  CHECK(p.cutouts.size() == 1);
+}
+
+TEST_CASE("constraints: a distance also keeps drilled pins of a part on the other side away", "[place][constraints]") {
+  Problem p = board(40 * MM, 40 * MM);
+  const int chip = add_part(p, {20 * MM, 20 * MM}, 3 * MM, 3 * MM, {{0, 0}}, true, 1);
+  const int pins = add_part(p, {26 * MM, 20 * MM}, 1 * MM, 1 * MM, {}, true, 0), flat = add_part(p, {26 * MM, 20 * MM}, 1 * MM, 1 * MM, {}, true, 0);
+  for (int r = 0; r < 4; ++r) p.parts[z(pins)].geom[z(r)].through.push_back(Shape::point({0, 0}, 500'000));
+  const Point c{20 * MM, 20 * MM}, near{24 * MM, 20 * MM}, away{27 * MM, 20 * MM};
+  CHECK(!Legality(p).pair_conflict(chip, c, 0, pins, near, 0));
+  const std::size_t n = p.parts.size();
+  p.pair_need.assign(n * n, 0);
+  p.max_pair_need = 2 * MM;
+  for (int k : {pins, flat}) p.pair_need[z(chip) * n + z(k)] = p.pair_need[z(k) * n + z(chip)] = 2 * MM;
+  const Legality L(p);
+  CHECK(L.pair_conflict(chip, c, 0, pins, near, 0));
+  CHECK(L.pair_conflict(pins, near, 0, chip, c, 0));
+  CHECK(!L.pair_conflict(chip, c, 0, pins, away, 0));
+  CHECK(!L.hard_conflict(chip, c, 0, pins, near, 0));  // a distance is not an overlap
+  CHECK(!L.pair_conflict(chip, c, 0, flat, near, 0));  // nothing of it reaches the chip's side
+}
+
+TEST_CASE("a pin that has to be connected stays out of an area without tracks", "[place]") {
+  const auto dir = std::filesystem::temp_directory_path() / ("tm_no_tracks_" + std::to_string(::getpid()));
+  std::filesystem::create_directories(dir);
+  const std::string path = (dir / "b.kicad_pcb").string();
+  auto part = [](const std::string& ref, double x, const char* n1, const char* n2) {
+    return "(footprint \"L:P\" (layer \"F.Cu\") (at " + std::to_string(x) + " 30) (property \"Reference\" \"" + ref + "\" (at 0 0) (layer \"F.SilkS\"))"
+           "(fp_rect (start -1.5 -1) (end 1.5 1) (stroke (width 0.05) (type solid)) (fill no) (layer \"F.CrtYd\"))"
+           "(pad \"1\" smd rect (at -1 0) (size 0.8 0.8) (layers \"F.Cu\") (net " + n1 + "))(pad \"2\" smd rect (at 1 0) (size 0.8 0.8) (layers \"F.Cu\") (net " + n2 + ")))\n";
+  };
+  // the upper 10 mm of the board without tracks; net G has a copper area, net X a single pad
+  auto extract_with = [&](const char* layers, const char* pour) {
+    std::ofstream(path) << "(kicad_pcb (version 20241229) (generator \"t\") (general (thickness 1.6)) (layers (0 \"F.Cu\" signal) (2 \"B.Cu\" signal) (25 \"Edge.Cuts\" user) (31 \"F.CrtYd\" user))\n"
+                           "(net 0 \"\")(net 1 \"A\")(net 2 \"G\")(net 3 \"X\")\n(gr_rect (start 0 0) (end 60 40) (stroke (width 0.1) (type solid)) (fill no) (layer \"Edge.Cuts\"))\n"
+                           "(zone (net 0) (net_name \"\") (layers " << layers << ") (uuid \"1\") (hatch edge 0.5) (keepout (tracks not_allowed) (vias not_allowed) (pads allowed) (copperpour " << pour << ") (footprints allowed))"
+                           " (polygon (pts (xy 0 0) (xy 60 0) (xy 60 10) (xy 0 10))))\n"
+                           "(zone (net 2) (net_name \"G\") (layer \"B.Cu\") (uuid \"2\") (hatch edge 0.5) (polygon (pts (xy 0 0) (xy 60 0) (xy 60 40) (xy 0 40))))\n"
+                        << part("R1", 10, "1 \"A\"", "1 \"A\"") << part("C1", 20, "2 \"G\"", "2 \"G\"") << part("T1", 30, "3 \"X\"", "0 \"\"") << ")\n";
+    return extract(io::read_board_file(path).board, io::read_design_rules(path), path, {});
+  };
+  auto at = [](const Problem& p, const std::string& ref) {
+    for (std::size_t i = 0; i < p.parts.size(); ++i)
+      if (p.parts[i].ref == ref) return static_cast<int>(i);
+    return -1;
+  };
+  const Point in{30 * MM, 5 * MM}, below{30 * MM, 20 * MM}, edge{30 * MM, 10'300'000};
+  const Problem p = extract_with("\"F.Cu\" \"B.Cu\"", "not_allowed");
+  REQUIRE(p.no_tracks.size() == 1);
+  const Legality L(p);
+  Raster grid(p, 100'000);
+  for (const char* ref : {"R1", "C1"}) {
+    const int i = at(p, ref);
+    CHECK_FALSE(L.inside_ok(i, in, 0));
+    CHECK_FALSE(L.inside_ok(i, edge, 0));  // a part of the pad reaches in
+    CHECK_FALSE(grid.free_reference(i, in, 0));
+    CHECK(L.inside_ok(i, below, 0));
+  }
+  CHECK(L.inside_ok(at(p, "T1"), in, 0));  // nothing to connect
+  const Problem back = extract_with("\"B.Cu\"", "not_allowed");  // the pads' own side is open
+  CHECK(Legality(back).inside_ok(at(back, "R1"), in, 0));
+  const Problem open = extract_with("\"F.Cu\" \"B.Cu\"", "allowed");  // the copper area may reach its own pads
+  CHECK(Legality(open).inside_ok(at(open, "C1"), in, 0));
+  CHECK_FALSE(Legality(open).inside_ok(at(open, "R1"), in, 0));
+}
+
+TEST_CASE("legality: the inside test gives the same answer whatever was asked before", "[place][constraints]") {
+  Problem p = board(60 * MM, 40 * MM);
+  p.outline = {{0, 0}, {60 * MM, 0}, {60 * MM, 40 * MM}, {33 * MM, 40 * MM}, {21 * MM, 17 * MM}, {9 * MM, 40 * MM}, {0, 40 * MM}};  // a notch from below
+  p.cutouts = {{{40 * MM, 10 * MM}, {50 * MM, 10 * MM}, {45 * MM, 21 * MM}}};
+  p.edges.clear();
+  for (auto loop : {p.outline, p.cutouts[0]}) {
+    loop.push_back(loop[0]);
+    p.edges.push_back(Shape::polyline(loop, 0));
+  }
+  const int a = add_part(p, {5 * MM, 5 * MM}, MM / 2, MM / 2, {{0, 0}}, true, 0);
+  const Legality shared(p);  // remembers what it learnt about its cells
+  int in = 0, out = 0, differ = 0;
+  for (Coord y = -MM; y <= 41 * MM; y += 700'000)
+    for (Coord x = -MM; x <= 61 * MM; x += 700'000) {
+      const bool got = shared.inside_ok(a, {x, y}, 0);
+      if (got != Legality(p).inside_ok(a, {x, y}, 0) || got != shared.inside_ok(a, {x, y}, 0)) ++differ;
+      ++(got ? in : out);
+    }
+  CHECK(differ == 0);
+  CHECK(in > 1000);
+  CHECK(out > 500);
+  CHECK(!shared.inside_ok(a, {21 * MM, 30 * MM}, 0));  // in the notch
+  CHECK(!shared.inside_ok(a, {45 * MM, 14 * MM}, 0));  // in the cutout
+}
+
+TEST_CASE("board text on a mask layer keeps pads away, as mask graphics do", "[place][constraints]") {
+  const std::string text = R"((kicad_pcb (version 20240108) (generator "pcbnew")
+  (layers (0 "F.Cu" signal) (31 "B.Cu" signal) (37 "F.SilkS" user) (38 "B.Mask" user) (39 "F.Mask" user) (44 "Edge.Cuts" user))
+  (net 0 "") (net 1 "A")
+  (gr_rect (start 0 0) (end 40 30) (layer "Edge.Cuts") (stroke (width 0.1) (type solid)))
+  (gr_text "NAME" (at 20 15) (layer "F.Mask") (effects (font (size 2 2) (thickness 0.3))))
+  (gr_text "silk" (at 20 25) (layer "F.SilkS") (effects (font (size 2 2) (thickness 0.3))))
+  (footprint "R" (layer "F.Cu") (at 8 8) (property "Reference" "R1" (at 0 0) (layer "F.SilkS"))
+    (pad "1" smd rect (at -1 0) (size 1 1) (layers "F.Cu" "F.Mask") (net 1 "A"))
+    (pad "2" smd rect (at 1 0) (size 1 1) (layers "F.Cu" "F.Mask") (net 1 "A")))
+)
+)";
+  const auto path = std::filesystem::temp_directory_path() / ("tmk_place_masktext_" + std::to_string(::getpid()) + ".kicad_pcb");
+  {
+    std::ofstream(path) << text;
+  }
+  const auto lb = io::read_board_file(path.string());
+  const Problem p = extract(lb.board, io::read_design_rules(path.string()), path.string());
+  std::filesystem::remove(path);
+  REQUIRE(p.parts.size() == 1);
+  REQUIRE(p.fixed_copper.size() == 1);
+  const Legality L(p);
+  CHECK(L.legal(0, {8 * MM, 8 * MM}, 0));
+  CHECK(!L.legal(0, {20 * MM, 15 * MM}, 0));   // on the letters
+  CHECK(!L.legal(0, {23 * MM, 15 * MM}, 0));
+  CHECK(L.legal(0, {29 * MM, 15 * MM}, 0));    // beside them
+  CHECK(L.legal(0, {20 * MM, 25 * MM}, 0));    // silkscreen is no opening
+}
+
+TEST_CASE("arrangements: distinct legal placements of the big parts, the same for every thread count", "[place][arrange]") {
+  Problem p = random_problem(12, 5, 60 * MM);
+  std::vector<Point> row;
+  for (int i = 0; i < 20; ++i) row.push_back({0, (i - 10) * 2 * MM});
+  const int j = add_part(p, {4 * MM, 30 * MM}, 2 * MM, 21 * MM, row, false);  // a connector with 20 pins on the left
+  const std::vector<Point> four = {{-5 * MM, -5 * MM}, {5 * MM, -5 * MM}, {5 * MM, 5 * MM}, {-5 * MM, 5 * MM}};
+  const int a = add_part(p, {30 * MM, 30 * MM}, 7 * MM, 6 * MM, four, true), b = add_part(p, {30 * MM, 30 * MM}, 6 * MM, 6 * MM, four, true);
+  for (int i = 0; i < 4; ++i) add_net(p, {{j, row[z(4 * i)]}, {a, four[z(i)]}, {b, four[z(3 - i)]}});
+  for (int i = 4; i < 20; ++i) add_net(p, {{j, row[z(i)]}});
+  CHECK(big_parts(p) == std::vector<int>{a, b});
+
+  ArrangeOptions o;
+  o.starts = 24;
+  o.moves = 1500;
+  const auto one = chip_arrangements(p, o);
+  o.threads = 4;
+  const auto four_threads = chip_arrangements(p, o);
+  REQUIRE(one.size() > 1);
+  REQUIRE(one.size() == four_threads.size());
+  // The wires that count, from scratch: the reference for the search's own sums.
+  Problem wires = p;
+  for (auto& n : wires.nets) std::erase_if(n.pins, [&](int q) { const int t = p.pins[z(q)].part; return p.parts[z(t)].movable && t != a && t != b; });
+  std::erase_if(wires.nets, [&](const PNet& n) {
+    std::set<int> on;
+    for (int q : n.pins) on.insert(p.pins[z(q)].part);
+    return !n.signal || on.size() < 2;
+  });
+  Legality L(p);
+  for (std::size_t i = 0; i < one.size(); ++i) {
+    Placement w = Placement::initial(p);
+    for (std::size_t k = 0; k < 2; ++k) {
+      w.pos[z(one[i].parts[k])] = one[i].pos[k];
+      w.rot[z(one[i].parts[k])] = one[i].rot[k];
+    }
+    CHECK(one[i].hpwl == total_hpwl(wires, w));
+    CHECK(one[i].crossings == count_crossings(wires, w));
+    CHECK(one[i].pos == four_threads[i].pos);
+    CHECK(one[i].rot == four_threads[i].rot);
+    if (i > 0) CHECK(one[i - 1].hpwl + 2 * MM * one[i - 1].crossings <= one[i].hpwl + 2 * MM * one[i].crossings);
+    L.clear();
+    for (std::size_t k = 0; k < p.parts.size(); ++k)
+      if (!p.parts[k].movable) L.insert(static_cast<int>(k), p.parts[k].pos0, 0);
+    for (std::size_t k = 0; k < 2; ++k) {
+      CHECK(L.legal(one[i].parts[k], one[i].pos[k], one[i].rot[k]));
+      L.insert(one[i].parts[k], one[i].pos[k], one[i].rot[k]);
+    }
+  }
+
+  // Full mode keeps the big parts where the arrangement has them; one that does not exist leaves the placer as it is.
+  PlaceOptions po;
+  po.threads = 2;
+  po.effort = 0.2;
+  Placement plain = Placement::initial(p), second = plain, none = plain;
+  const PlaceReport r0 = place::place(p, plain, po);
+  po.arrange = 2;
+  Placement loose = plain;
+  const PlaceReport rf = place::place(p, loose, po);  // with the big parts let go at the end
+  po.release_arranged = false;
+  const PlaceReport r2 = place::place(p, second, po);
+  po.release_arranged = true;
+  CHECK(rf.legal);
+  CHECK(rf.arrange_index == 2);
+  CHECK(rf.movable == p.movable_count());
+  CHECK_FALSE(r2.arrange_released);
+  CHECK(check_all(p, loose).overlaps == 0);
+  CHECK(anneal_cost(p, loose, po.alpha_cross_mm) <= anneal_cost(p, second, po.alpha_cross_mm));
+  CHECK(r0.arrange_index == 0);
+  CHECK(r2.arrange_index == 2);
+  REQUIRE(r2.arrange_count > 1);
+  CHECK(r2.legal);
+  CHECK(check_all(p, second).overlaps == 0);
+  const auto all = chip_arrangements(p);
+  CHECK(second.pos[z(a)] == all[1].pos[0]);
+  CHECK(second.pos[z(b)] == all[1].pos[1]);
+  po.arrange = 100'000;
+  const PlaceReport rn = place::place(p, none, po);
+  CHECK(rn.arrange_index == 0);
+  CHECK(none.pos == plain.pos);
+}
+
+TEST_CASE("arrangements: none without big parts", "[place][arrange]") {
+  const Problem p = random_problem(6, 3, 100 * MM);
+  CHECK(big_parts(p).empty());
+  CHECK(chip_arrangements(p).empty());
+  Problem few = board(100 * MM, 100 * MM);  // nothing covers 1.2 %: the four largest of what covers 0.4 %
+  for (Coord h : {4, 2, 5, 4, 5, 4}) add_part(few, {50 * MM, 50 * MM}, h * MM, h * MM, {{0, 0}}, true);
+  CHECK(big_parts(few) == std::vector<int>{2, 4, 0, 3});
+  const int one = add_part(few, {50 * MM, 50 * MM}, 8 * MM, 8 * MM, {{0, 0}}, true);
+  CHECK(big_parts(few) == std::vector<int>{one, 2, 4, 0});
+  const int two = add_part(few, {50 * MM, 50 * MM}, 7 * MM, 7 * MM, {{0, 0}}, true);
+  CHECK(big_parts(few) == std::vector<int>{one, two});
+}
+
+TEST_CASE("arrangements: big parts stay off a cut-out and inside a board that is no rectangle", "[place][arrange]") {
+  Problem p = board(60 * MM, 40 * MM);
+  p.outline = {{0, 0}, {60 * MM, 0}, {60 * MM, 20 * MM}, {25 * MM, 20 * MM}, {25 * MM, 40 * MM}, {0, 40 * MM}};  // an L
+  p.cutouts = {{{40 * MM, 8 * MM}, {46 * MM, 8 * MM}, {46 * MM, 12 * MM}, {40 * MM, 12 * MM}}};
+  p.edges.clear();
+  for (auto loop : {p.outline, p.cutouts[0]}) {
+    loop.push_back(loop[0]);
+    p.edges.push_back(Shape::polyline(loop, 0));
+  }
+  const std::vector<Point> two = {{-4 * MM, 0}, {4 * MM, 0}};
+  const int j = add_part(p, {55 * MM, 3 * MM}, 2 * MM, 2 * MM, {{0, 0}}, false), a = add_part(p, {0, 0}, 5 * MM, 5 * MM, two, true),
+            b = add_part(p, {0, 0}, 6 * MM, 4 * MM, two, true);
+  add_net(p, {{j, {0, 0}}, {a, two[0]}});
+  add_net(p, {{a, two[1]}, {b, two[0]}});
+  ArrangeOptions o;
+  o.starts = 40;
+  o.moves = 2000;
+  const auto all = chip_arrangements(p, o);
+  REQUIRE(all.size() > 1);
+  Legality L(p);
+  for (const auto& x : all)
+    for (std::size_t k = 0; k < x.parts.size(); ++k) CHECK(L.inside_ok(x.parts[k], x.pos[k], x.rot[k]));
+}
+
+TEST_CASE("packing: parts that fit only all together", "[place][pack]") {
+  Problem p = board(20 * MM, 20 * MM);
+  p.fixed_copper.clear();
+  p.clearance = 0;
+  const std::vector<Point> none;
+  // A fixed bar across the board and, above and below it, parts that need 84 % of what is left.
+  add_part(p, {10 * MM, 10 * MM}, 10 * MM, 1 * MM, none, false);
+  for (int k = 0; k < 4; ++k) add_part(p, {40 * MM, 0}, 4 * MM, 3 * MM + 900'000, none, true);
+  for (int k = 0; k < 4; ++k) add_part(p, {40 * MM, 0}, 1 * MM + 700'000, 2 * MM, none, true);
+  Placement from = Placement::initial(p);
+  for (std::size_t i = 1; i < p.parts.size(); ++i) from.pos[i] = {10 * MM, 10 * MM};
+  PackOptions o;
+  const PackResult one = pack(p, from, o);
+  CHECK(one.failed.empty());
+  CHECK(one.nowhere.empty());
+  const Violations v = check_all(p, one.pl);
+  CHECK(v.overlaps == 0);
+  CHECK(v.outside == 0);
+  CHECK(one.pl.pos[0] == p.parts[0].pos0);
+  o.threads = 4;  // the thread count changes nothing
+  const PackResult four = pack(p, from, o);
+  CHECK(four.pl.pos == one.pl.pos);
+  CHECK(four.pl.rot == one.pl.rot);
+}
+
+TEST_CASE("packing: what cannot fit is left out and named, the rest is legal", "[place][pack]") {
+  Problem p = board(20 * MM, 20 * MM);
+  p.clearance = 0;
+  const std::vector<Point> none;
+  const int wide = add_part(p, {40 * MM, 0}, 11 * MM, 11 * MM, none, true);  // larger than the board
+  for (int k = 0; k < 5; ++k) add_part(p, {40 * MM, 0}, 4 * MM + 500'000, 4 * MM + 500'000, none, true);  // four fit, not five
+  Placement from = Placement::initial(p);
+  for (auto& q : from.pos) q = {10 * MM, 10 * MM};
+  PackOptions o;
+  o.starts = 4;
+  o.moves = 3000;
+  const PackResult r = pack(p, from, o);
+  CHECK(r.nowhere == std::vector<int>{wide});
+  REQUIRE(r.failed.size() == 2);
+  CHECK(r.failed[0] == wide);
+  Legality L(p);
+  for (std::size_t i = 0; i < p.parts.size(); ++i) {
+    if (std::find(r.failed.begin(), r.failed.end(), static_cast<int>(i)) != r.failed.end()) {
+      CHECK(r.pl.pos[i] == p.parts[i].pos0);
+      continue;
+    }
+    CHECK(L.legal(static_cast<int>(i), r.pl.pos[i], r.pl.rot[i]));
+    L.insert(static_cast<int>(i), r.pl.pos[i], r.pl.rot[i]);
+  }
+}
+
+TEST_CASE("a part without a courtyard, turned by an odd angle, takes the room of its pads and no more", "[place]") {
+  const std::string text = "(kicad_pcb (version 20240108) (generator \"pcbnew\")\n"
+                           "  (layers (0 \"F.Cu\" signal) (31 \"B.Cu\" signal) (44 \"Edge.Cuts\" user))\n  (net 0 \"\")\n"
+                           "  (footprint \"R\" (layer \"F.Cu\") (at 10 10 35)\n    (property \"Reference\" \"R1\" (at 0 0) (layer \"F.Cu\"))\n"
+                           "    (pad \"1\" smd rect (at -1 0 35) (size 1 1) (layers \"F.Cu\"))\n    (pad \"2\" smd rect (at 1 0 35) (size 1 1) (layers \"F.Cu\"))\n  )\n"
+                           "  (gr_rect (start 0 0) (end 20 20) (layer \"Edge.Cuts\") (stroke (width 0.1) (type solid)))\n)\n";
+  const auto dir = std::filesystem::temp_directory_path() / ("tmk_place_odd_" + std::to_string(::getpid()));
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  const std::string path = (dir / "b.kicad_pcb").string();
+  {
+    std::ofstream(path) << text;
+  }
+  const auto lb = io::read_board_file(path);
+  const Problem p = extract(lb.board, io::read_design_rules(path), path);
+  std::filesystem::remove_all(dir);
+  REQUIRE(p.parts.size() == 1);
+  REQUIRE(p.parts[0].geom[0].cy[0].size() == 1);
+  const auto& q = p.parts[0].geom[0].cy[0][0].pts;
+  REQUIRE(q.size() == 4);
+  auto side = [&](std::size_t a, std::size_t b) { return std::hypot(static_cast<double>(q[a].x - q[b].x), static_cast<double>(q[a].y - q[b].y)) / 1e6; };
+  CHECK(std::abs(side(0, 1) - 3.5) < 0.001);  // pads 3 x 1 mm and 0.25 mm around them
+  CHECK(std::abs(side(1, 2) - 1.5) < 0.001);
+  for (const auto& pad : p.parts[0].geom[0].pads)  // it lies along the part: every pad is inside it
+    for (const auto& c : pad.pts) CHECK(geom::point_in_polygon(c, q));
+}
+
+TEST_CASE("a module on two rows of pins without a courtyard has a body between them", "[place]") {
+  auto module = [](const char* ref, double x, const char* locked) {
+    std::string s = "  (footprint \"M\" (layer \"F.Cu\")" + std::string(locked) + " (at " + std::to_string(x) + " 40)\n    (property \"Reference\" \"" + ref + "\" (at 0 0) (layer \"F.Cu\"))\n";
+    for (int i = 0; i < 12; ++i)
+      s += "    (pad \"" + std::to_string(i) + "\" smd rect (at " + (i < 6 ? "-8 " : "8 ") + std::to_string((i % 6) * 4 - 10) + ") (size 1 1) (layers \"F.Cu\"))\n";
+    return s + "  )\n";
+  };
+  const std::string text = "(kicad_pcb (version 20240108) (generator \"pcbnew\")\n"
+                           "  (layers (0 \"F.Cu\" signal) (31 \"B.Cu\" signal) (44 \"Edge.Cuts\" user))\n  (net 0 \"\")\n" +
+                           module("U1", 30, "") + module("U2", 60, " (locked yes)") +
+                           "  (gr_rect (start 0 0) (end 100 80) (layer \"Edge.Cuts\") (stroke (width 0.1) (type solid)))\n)\n";
+  const auto dir = std::filesystem::temp_directory_path() / ("tmk_place_body_" + std::to_string(::getpid()));
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  const std::string path = (dir / "b.kicad_pcb").string();
+  {
+    std::ofstream(path) << text;
+  }
+  const auto lb = io::read_board_file(path);
+  const auto rules = io::read_design_rules(path);
+  const Problem p = extract(lb.board, rules, path);
+  ExtractOptions tight;
+  tight.interlock = true;
+  const Problem q = extract(lb.board, rules, path, tight);
+  std::filesystem::remove_all(dir);
+  REQUIRE(p.parts.size() == 2);
+  REQUIRE(q.parts.size() == 2);
+  CHECK(p.interlocked == 0);
+  CHECK(q.interlocked == 1);
+  for (std::size_t i = 0; i < 2; ++i) {
+    const auto &a = p.parts[i].geom[0].cy[0], &b = q.parts[i].geom[0].cy[0];
+    CHECK(a.size() == (p.parts[i].ref == "U1" ? 1u : 12u));  // a fixed frame or shield stays open in the middle
+    if (p.parts[i].ref != "U1") continue;
+    // 17 x 21 mm over the pads: 0.25 mm more on every side, or a twentieth of 17 mm less when parts may interlock.
+    CHECK(a[0].box.x1 - a[0].box.x0 == 17'500'000);
+    CHECK(b[0].box.x1 - b[0].box.x0 == 15'300'000);
+    CHECK(b[0].box.y1 - b[0].box.y0 == 19'300'000);
+  }
+}
+
+TEST_CASE("a locked frame of pins round the board leaves its middle to the other parts", "[place]") {
+  // Two rows of 13 pins, 1.7 mm each, on a board of 18 x 33 mm: with 0.25 mm round them they fill 23% of the box.
+  std::string u = "  (footprint \"M\" (layer \"F.Cu\") (locked yes) (at 9 16.5)\n    (property \"Reference\" \"U4\" (at 0 0) (layer \"F.Cu\"))\n";
+  for (int i = 0; i < 26; ++i)
+    u += "    (pad \"" + std::to_string(i) + "\" thru_hole circle (at " + (i < 13 ? "-7.62 " : "7.62 ") + std::to_string((i % 13) * 2.54 - 15.24) + ") (size 1.7 1.7) (drill 1) (layers \"*.Cu\"))\n";
+  const std::string text = "(kicad_pcb (version 20240108) (generator \"pcbnew\")\n"
+                           "  (layers (0 \"F.Cu\" signal) (31 \"B.Cu\" signal) (44 \"Edge.Cuts\" user))\n  (net 0 \"\")\n" + u + "  )\n"
+                           "  (footprint \"R\" (layer \"F.Cu\") (at 40 10)\n    (property \"Reference\" \"R1\" (at 0 0) (layer \"F.Cu\"))\n"
+                           "    (pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\"))\n    (pad \"2\" smd rect (at 1 0) (size 1 1) (layers \"F.Cu\"))\n  )\n"
+                           "  (gr_rect (start 0 0) (end 18 33) (layer \"Edge.Cuts\") (stroke (width 0.1) (type solid)))\n)\n";
+  auto load = [](const std::string& t) {
+    const auto dir = std::filesystem::temp_directory_path() / ("tmk_place_frame_" + std::to_string(::getpid()));
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    const std::string path = (dir / "b.kicad_pcb").string();
+    {
+      std::ofstream(path) << t;
+    }
+    const auto lb = io::read_board_file(path);
+    Problem q = extract(lb.board, io::read_design_rules(path), path);
+    std::filesystem::remove_all(dir);
+    return q;
+  };
+  auto cells = [&](const std::string& end) {
+    std::string t = text;
+    const std::string old = "(end 18 33)";
+    const Problem q = load(t.replace(t.find(old), old.size(), end));
+    return q.parts[q.parts[0].ref == "U4" ? 0 : 1].geom[0].cy[0].size();
+  };
+  const Problem p = load(text);
+  REQUIRE(p.parts.size() == 2);
+  const int u4 = p.parts[0].ref == "U4" ? 0 : 1, r1 = 1 - u4;
+  CHECK(p.parts[static_cast<std::size_t>(u4)].geom[0].cy[0].size() == 26);
+  const Legality L(p);
+  CHECK_FALSE(L.pair_conflict(u4, p.parts[static_cast<std::size_t>(u4)].pos0, 0, r1, Point{9'000'000, 16'500'000}, 0));  // in the middle
+  CHECK(L.pair_conflict(u4, p.parts[static_cast<std::size_t>(u4)].pos0, 0, r1, Point{1'380'000, 16'500'000}, 0));       // on a pin
+  CHECK(cells("(end 18 60)") == 26);  // 53% of the board
+  CHECK(cells("(end 18 70)") == 1);   // 45%: a module with a body
+}
+
+TEST_CASE("ways out: what stands in front of a chip's signal pins costs, and the search moves it aside", "[place][exits]") {
+  // A chip with seven 0.4 x 1.2 mm pads at the top and at the bottom, 0.8 mm apart. Pads 1 to 7 (top) carry S1 to S7, but pad 4 VCC; the
+  // bottom ones no net, but pad 8 (left corner) S8. C1 lies across pads 4 and 5, R5 has S5 itself.
+  auto part = [](const char* ref, double x, double y, const std::string& pads) {
+    return "  (footprint \"" + std::string(ref) + "\" (layer \"F.Cu\") (at " + std::to_string(x) + " " + std::to_string(y) + ")\n    (property \"Reference\" \"" + ref +
+           "\" (at 0 0) (layer \"F.Cu\"))\n" + pads + "  )\n";
+  };
+  auto pad = [](int n, double x, double y, double w, double h, int net, const std::string& name) {
+    return "    (pad \"" + std::to_string(n) + "\" smd rect (at " + std::to_string(x) + " " + std::to_string(y) + ") (size " + std::to_string(w) + " " + std::to_string(h) +
+           ") (layers \"F.Cu\")" + (net ? " (net " + std::to_string(net) + " \"" + name + "\")" : std::string()) + ")\n";
+  };
+  auto name = [](int n) { return n == 4 ? std::string("VCC") : n == 9 ? std::string("GND") : "/S" + std::to_string(n); };
+  std::string nets = "  (net 0 \"\")\n", chip, far;
+  for (int n = 1; n <= 9; ++n) nets += "  (net " + std::to_string(n) + " \"" + name(n) + "\")\n";
+  for (int i = 0; i < 7; ++i) chip += pad(i + 1, (i - 3) * 0.8, -3, 0.4, 1.2, i + 1, name(i + 1));
+  for (int i = 0; i < 7; ++i) chip += pad(i + 8, (i - 3) * 0.8, 3, 0.4, 1.2, i == 0 ? 8 : 0, name(8));
+  for (int i = 0; i < 9; ++i) far += pad(i + 1, i * 2.54, 0, 1, 1, i + 1, name(i + 1));
+  const std::string text = "(kicad_pcb (version 20240108) (generator \"pcbnew\")\n  (layers (0 \"F.Cu\" signal) (31 \"B.Cu\" signal) (44 \"Edge.Cuts\" user))\n" + nets +
+                           part("U1", 20, 20, chip) + part("J1", 10, 5, far) + part("C1", 20.4, 15.4, pad(1, 0, 0.5, 0.8, 0.6, 4, "VCC") + pad(2, 0, -0.5, 0.8, 0.6, 9, "GND")) +
+                           part("R5", 21, 12, pad(1, 0, 0.5, 0.6, 0.6, 5, name(5)) + pad(2, 0, -0.5, 0.6, 0.6, 6, name(6))) +
+                           "  (gr_rect (start 0 0) (end 40 40) (layer \"Edge.Cuts\") (stroke (width 0.1) (type solid)))\n)\n";
+  const auto dir = std::filesystem::temp_directory_path() / ("tmk_place_exits_" + std::to_string(::getpid()));
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir);
+  const std::string path = (dir / "b.kicad_pcb").string();
+  {
+    std::ofstream(path) << text;
+  }
+  const auto lb = io::read_board_file(path);
+  const auto rules = io::read_design_rules(path);
+  ExtractOptions eo;
+  eo.flip = true;
+  eo.decap_affinity = false;
+  const Problem off = extract(lb.board, rules, path, eo);
+  eo.exit_weight = 1.0;
+  const Problem p = extract(lb.board, rules, path, eo);
+  std::filesystem::remove_all(dir);
+  CHECK(off.exit_weight == 0);
+  CHECK(off.parts[0].geom[0].exits.empty());
+  REQUIRE(p.parts.size() == 4);
+  REQUIRE(p.exit_weight == kSignalWeight);
+  const auto& ex = p.parts[0].geom[0].exits;  // S1 to S3, S5 to S7 up and S8 down: the corner pads belong to their long side
+  REQUIRE(ex.size() == 7);
+  for (std::size_t i = 0; i < 6; ++i) CHECK(ex[i].out == Point{0, -1});
+  CHECK(ex[6].out == Point{0, 1});
+  CHECK(ex[0].box.x0 == -2'700'000);
+  CHECK(ex[0].box.x1 == -2'100'000);
+  CHECK(ex[0].box.y0 == -7'100'000);
+  CHECK(ex[0].box.y1 == -3'600'000);
+  CHECK(p.parts[0].geom[1].exits[0].out == rot90(Point{0, -1}, 1));
+  REQUIRE(p.parts[0].flippable);
+  CHECK(p.parts[0].geom[kFlipBit].exits[0].out == Point{0, 1});  // mirrored to the other side, where C1's copper is not
+  CHECK(p.parts[0].geom[kFlipBit].exits[0].layers != ex[0].layers);
+
+  // C1 covers x 20.0 to 20.8. The way of pad 5 (20.5 to 21.1) is covered by half; its nearer copper ends at y 16.2, 3.3 mm of the way lie behind.
+  const Placement pl = Placement::initial(p);
+  CHECK(exits_blocked(p, 0, pl.pos[0], 0, 2, pl.pos[2], 0) == 1'650'000);
+  CHECK(exits_blocked(p, 2, pl.pos[2], 0, 0, pl.pos[0], 0) == 1'650'000);
+  CHECK(exits_blocked(p, 0, pl.pos[0], kFlipBit, 2, pl.pos[2], 0) == 0);
+  // R5 in the way of pads 5 and 6, whose nets it has: nothing. In front of pad 7 (S7): 3.5 mm less the 0.2 mm that are left free.
+  CHECK(exits_blocked(p, 0, pl.pos[0], 0, 3, {20'800'000, 15'400'000}, 0) == 0);
+  CHECK(exits_blocked(p, 0, pl.pos[0], 0, 3, {22'400'000, 15'400'000}, 0) == 3'300'000);
+  CHECK(exits_blocked(p, pl) == 1'650'000);
+
+  // The incremental cost is the reference cost, with every kind of move, and what stood in the way is gone.
+  Problem q = p;
+  q.parts[0].movable = q.parts[1].movable = false;
+  for (const bool tempering : {false, true}) {
+    AnnealOptions o;
+    o.runs = 2;
+    o.threads = 2;
+    o.effort = 2;
+    o.beta_congestion = 1;
+    o.lns_rate = 0.02;
+    o.flip = true;
+    o.tempering = tempering;
+    for (const Problem& w : {p, q}) {
+      const AnnealResult r = anneal(w, pl, o);
+      CHECK(r.start_cost == anneal_cost(w, pl, o.alpha_cross_mm, 1, nullptr, o.via_mm));
+      CHECK(r.cost == anneal_cost(w, r.pl, o.alpha_cross_mm, 1, nullptr, o.via_mm));
+      CHECK(exits_blocked(w, r.pl) < 100'000);
+    }
+  }
 }
