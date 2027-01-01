@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 SiliconBrane Inc.
 #pragma once
 // Arrangements of the big parts (doc 04 §14): full mode starts every annealing run from the same global placement, and the
 // annealer's moves cannot carry a big chip across a board full of small parts, so every seed ends in the same arrangement of the

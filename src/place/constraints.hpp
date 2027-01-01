@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 SiliconBrane Inc.
 #pragma once
 // Placement constraints from outside (programme plan T3.1/T3.2): what the netlist does not say, written by the KiCad AI Router
 // from the design intent, by a script or by hand, and read strictly (`tracemaker-place --constraints FILE`).

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 SiliconBrane Inc.
 #pragma once
 // Ways out of a chip's pins (design doc 04 §16): the strip straight out from each surface-mount signal pin on the rim of a part
 // with many pads. Another part's copper in it stands in the way of the track or of the via the pin needs, and costs more the nearer

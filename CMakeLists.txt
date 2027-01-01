@@ -40,7 +40,7 @@ if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
   set(CMAKE_CUDA_ARCHITECTURES 60 70 CACHE STRING "Tesla P100 (sm_60) and V100 (sm_70)")
 endif()
 
-project(TraceMaker VERSION 0.12.1 DESCRIPTION "Placement-aware PCB autorouter for KiCad" LANGUAGES CXX)
+project(TraceMaker VERSION 1.0.0 DESCRIPTION "Placement-aware PCB autorouter for KiCad" LANGUAGES CXX)
 
 if(APPLE)
   option(TM_ENABLE_CUDA "Build CUDA kernels (CPU reference paths are always built)" OFF)
@@ -135,4 +135,4 @@ install(TARGETS tracemaker tracemaker-place tracemaker-view RUNTIME DESTINATION 
 install(DIRECTORY viewer/dist/ DESTINATION share/tracemaker/viewer OPTIONAL PATTERN "*.map" EXCLUDE)
 install(FILES tests/boards/plane_smd/plane_smd.kicad_pcb tests/boards/plane_smd/plane_smd.kicad_pro DESTINATION share/tracemaker/examples/plane_smd)
 install(DIRECTORY skills/ DESTINATION share/tracemaker/skills)
-install(FILES LICENSE NOTICE README.md DESTINATION share/doc/tracemaker)
+install(FILES LICENSE NOTICE THIRD-PARTY-LICENSES.txt README.md DESTINATION share/doc/tracemaker)

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 SiliconBrane Inc.
 #pragma once
 // Packing for full boards (docs/04-placement.md §15): the legaliser puts parts down one after another and has no way back
 // when the last ones do not fit. Here all movable parts are on the board from the start, overlaps allowed, and are moved until

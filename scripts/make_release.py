@@ -6,7 +6,7 @@ and the KiCad plugin package (PCM zip) with the engine bundled.
   scripts/make_release.py [--out DIR] [--version V] [--skip-build] [--build-viewer]
 
 Output in DIR (default build/release-files):
-  tracemaker-V-<os>-<arch>.tar.gz      bin/{tracemaker,tracemaker-place,tracemaker-view}, share/tracemaker/{viewer,examples,skills}, INSTALL.txt
+  tracemaker-V-<os>-<arch>.tar.gz      bin/{tracemaker,tracemaker-place,tracemaker-view}, share/tracemaker/{viewer,examples,skills}, INSTALL.txt, PROVENANCE.txt
   tracemaker-V-pcm-<os>-<arch>.zip     the KiCad 10 plugin (Plugin and Content Manager > Install from File...) with bin/tracemaker bundled
   SHA256SUMS
 
@@ -54,6 +54,19 @@ def glibc_floor(binary: str) -> str:
     return ".".join(map(str, max(versions))) if versions else "unknown"
 
 
+def provenance(version: str) -> str:
+    """Which source the binaries were built from. The AI Router's backend shows this file (from the archive's root) on its health page."""
+    def git(*args: str) -> str:
+        try:
+            return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+        except (OSError, subprocess.CalledProcessError):
+            return ""
+    commit, tags = git("rev-parse", "HEAD") or "unknown", git("tag", "--points-at", "HEAD").split()
+    tag = f"v{version}" if f"v{version}" in tags else "none (not built from a release tag)"
+    dirty = " (with uncommitted changes)" if git("status", "--porcelain", "-uno") else ""
+    return f"repository: https://github.com/kaushikray2/TraceMaker\ntag: {tag}\ncommit: {commit}{dirty}\nbuilt: scripts/make_release.py, preset dist (CPU only)\n"
+
+
 def install_text(version: str, glibc: str, os_name: str, arch: str) -> str:
     return f"""TraceMaker {version} ({os_name} {arch})
 
@@ -82,7 +95,7 @@ The KiCad plugin is the other file of the release, tracemaker-{version}-pcm-{os_
 Preferences > Plugins > "Enable KiCad API", then Plugin and Content Manager > Install from File... > choose the zip. It
 carries its own copy of bin/tracemaker.
 
-Licence: GPL-3.0-or-later (share/doc/tracemaker/LICENSE; third-party notices in NOTICE).
+Licence: GPL-3.0-or-later (share/doc/tracemaker/LICENSE; third-party notices in NOTICE and THIRD-PARTY-LICENSES.txt beside it).
 """
 
 
@@ -147,7 +160,7 @@ def main() -> int:
         binary = os.path.join(stage, "bin", "tracemaker")
         glibc = glibc_floor(binary) if os_name == "linux" else "n/a"
         tarball = os.path.join(args.out, f"{top}.tar.gz")
-        make_tarball(stage, top, tarball, {"INSTALL.txt": install_text(version, glibc, os_name, arch).encode()})
+        make_tarball(stage, top, tarball, {"INSTALL.txt": install_text(version, glibc, os_name, arch).encode(), "PROVENANCE.txt": provenance(version).encode()})
         pcm_dir = os.path.join(tmp, "pcm")
         run([sys.executable, os.path.join(ROOT, "scripts", "make_pcm_package.py"), "--out", pcm_dir, "--version", version, "--binary", binary, "--place-binary", os.path.join(stage, "bin", "tracemaker-place"),
              "--viewer", os.path.join(stage, "share", "tracemaker", "viewer")], cwd=ROOT)
