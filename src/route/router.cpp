@@ -3107,14 +3107,29 @@ struct Router::Impl {
         ++learned;
       }
     }
-    // Every sampled disk legal but the segment not (a diagonal step clipping a fine-pitch pad corner): block
-    // the step's lattice points that are off the connection's pads, or the search repeats the same step.
+    // Every sampled disk legal but the segment not (a diagonal step clipping a fine-pitch pad corner): block the lattice points of the
+    // failing step(s) only, not those of the whole merged segment, off the connection's pads, or the search repeats the same step.
     if (learned == 0 && obs->segment_state(s.a, s.b, s.layer, width, c.net, true, nullptr) == 2) {
-      for (int k = 0; k <= n; ++k) {
-        const Point q{s.a.x + (s.b.x - s.a.x) * k / n, s.a.y + (s.b.y - s.a.y) * k / n};
-        if (on_pad_copper(q, c.pad_a, s.layer) || (c.pad_b >= 0 && on_pad_copper(q, c.pad_b, s.layer))) continue;
-        if ((k == 0 || k == n) && n > 1) continue;  // interior points suffice for longer steps
-        learned_block.insert(block_owner(c.net), cell_key(s.layer, to_ix(q.x), to_iy(q.y)));
+      int sub_learned = 0;
+      Point prev = s.a;
+      for (int k = 1; k <= n; ++k) {
+        const Point cur{s.a.x + (s.b.x - s.a.x) * k / n, s.a.y + (s.b.y - s.a.y) * k / n};
+        if (obs->segment_state(prev, cur, s.layer, width, c.net, true, nullptr) == 2) {
+          for (const Point q : {prev, cur}) {
+            if (on_pad_copper(q, c.pad_a, s.layer) || (c.pad_b >= 0 && on_pad_copper(q, c.pad_b, s.layer))) continue;
+            learned_block.insert(block_owner(c.net), cell_key(s.layer, to_ix(q.x), to_iy(q.y)));
+            ++sub_learned;
+          }
+        }
+        prev = cur;
+      }
+      if (sub_learned == 0) {
+        for (int k = 0; k <= n; ++k) {
+          const Point q{s.a.x + (s.b.x - s.a.x) * k / n, s.a.y + (s.b.y - s.a.y) * k / n};
+          if (on_pad_copper(q, c.pad_a, s.layer) || (c.pad_b >= 0 && on_pad_copper(q, c.pad_b, s.layer))) continue;
+          if ((k == 0 || k == n) && n > 1) continue;  // interior points suffice for longer steps
+          learned_block.insert(block_owner(c.net), cell_key(s.layer, to_ix(q.x), to_iy(q.y)));
+        }
       }
     }
   }
@@ -8829,6 +8844,7 @@ struct Router::Impl {
       phase = strict_pass ? WorkPhase::FirstPass : WorkPhase::Negotiation;
       std::vector<int> failed;
       const int routed_before = res.routed;
+      const int rips_before = res.rips;
       txn_attempts_pass = 0;
       // --pass-bound (D156): a negotiation pass routes the connections queued when it began; those it rips wait for the next pass, at the
       // next pass's crossing cost. Unbounded, a pass whose successes rip long nets that rip others in turn never ends, so the cost that
@@ -9020,7 +9036,7 @@ struct Router::Impl {
         for (std::size_t k = 0; k < cs.size(); ++k)
           if (!cs[k].routed && !cs[k].dead && std::find(pending.begin(), pending.end(), static_cast<int>(k)) == pending.end()) pending.push_back(static_cast<int>(k));
       }
-      if (pass > 0 && res.routed <= routed_before && res.rips == 0 && txn_attempts_pass == 0) break;
+      if (pass > 0 && res.routed <= routed_before && res.rips == rips_before && txn_attempts_pass == 0) break;
       if (opt.stall_passes > 0) {
         if (res.routed > run_best) run_best = res.routed, run_best_pass = pass;
         if (pass - run_best_pass >= opt.stall_passes) break;
