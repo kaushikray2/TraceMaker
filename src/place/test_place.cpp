@@ -421,7 +421,7 @@ TEST_CASE("parts dropped beside the board are placed; parts overhanging the edge
 
 TEST_CASE("D202: a part that owns a keepout is placed; a fixed part off the board makes the result not finished", "[place][m28]") {
   // R1 on a 20 x 10 mm board. K1 parked beside it with its own track keepout (footprints allowed: movable).
-  // K2 with a keepout that excludes footprints stays fixed. L1 is locked beside the board.
+  // K2's keepout excludes footprints: movable too, the area goes with it (D302). L1 is locked beside the board.
   auto fp = [](const char* ref, double x, double y, const std::string& extra) {
     return std::string("  (footprint \"R\" (layer \"F.Cu\") (at ") + std::to_string(x) + " " + std::to_string(y) + ")" + extra + "\n" +
            "    (property \"Reference\" \"" + ref + "\" (at 0 0) (layer \"F.SilkS\"))\n" +
@@ -466,8 +466,8 @@ TEST_CASE("D202: a part that owns a keepout is placed; a fixed part off the boar
     return std::size_t{0};
   };
   CHECK(p.parts[idx("K1")].movable);
-  CHECK_FALSE(p.parts[idx("K2")].movable);
-  CHECK(p.parts[idx("K2")].fixed_reason == "has a keepout that excludes footprints");
+  CHECK(p.parts[idx("K2")].movable);
+  CHECK(p.keepouts.empty());
   CHECK_FALSE(p.parts[idx("L1")].movable);
   Placement pl = Placement::initial(p);
   const PlaceReport r = tmk::place::place(p, pl, o);
@@ -476,11 +476,72 @@ TEST_CASE("D202: a part that owns a keepout is placed; a fixed part off the boar
   const Box& body = p.parts[k].geom[pl.rot[k]].body;
   CHECK(pl.pos[k].x + body.x0 >= 0);
   CHECK(pl.pos[k].x + body.x1 <= 20 * MM);
-  // K2 and L1 are fixed beside the board: named, and the result is not finished. What was placed is legal, so no fallback
+  // L1 is fixed beside the board: named, and the result is not finished. What was placed is legal, so no fallback
   // throws it away; D1, a locked mark without a connected pad, is no part of the placement.
   CHECK(r.legal);
   CHECK_FALSE(r.finished());
-  CHECK(r.fixed_off_board == std::vector<std::string>{"K2", "L1"});
+  CHECK(r.fixed_off_board == std::vector<std::string>{"L1"});
+}
+
+TEST_CASE("D302: a module's area without other parts moves with it, covers both sides and may hang over the edge", "[place][m28]") {
+  // M1: two pads at its origin and an antenna area 4..10 mm above them on both sides, drawn in board coordinates. The board is
+  // 14 x 8 mm: the area fits only by hanging over an edge. Three parts on the back and three on the front must stay out of it.
+  auto part = [](const std::string& ref, double x, double y, const char* side) {
+    const std::string s = side;
+    return "  (footprint \"R\" (layer \"" + s + ".Cu\") (at " + std::to_string(x) + " " + std::to_string(y) + ")\n    (property \"Reference\" \"" + ref +
+           "\" (at 0 0) (layer \"" + s + ".SilkS\"))\n    (pad \"1\" smd rect (at -0.6 0) (size 0.6 0.8) (layers \"" + s + ".Cu\") (net 1 \"A\"))\n" +
+           "    (pad \"2\" smd rect (at 0.6 0) (size 0.6 0.8) (layers \"" + s + ".Cu\") (net 2 \"B\")))\n";
+  };
+  auto text = [&](const char* locked) {
+    std::string t = "(kicad_pcb (version 20240108) (generator \"pcbnew\")\n"
+                    "  (layers (0 \"F.Cu\" signal) (31 \"B.Cu\" signal) (37 \"F.SilkS\" user) (44 \"Edge.Cuts\" user))\n"
+                    "  (net 0 \"\") (net 1 \"A\") (net 2 \"B\")\n"
+                    "  (footprint \"M\" (layer \"F.Cu\") (at 40 5)" + std::string(locked) + "\n    (property \"Reference\" \"M1\" (at 0 0) (layer \"F.SilkS\"))\n"
+                    "    (pad \"1\" smd rect (at -2 0) (size 1 2) (layers \"F.Cu\") (net 1 \"A\"))\n"
+                    "    (pad \"2\" smd rect (at 2 0) (size 1 2) (layers \"F.Cu\") (net 2 \"B\"))\n"
+                    "    (zone (layers \"F&B.Cu\") (hatch edge 0.5) (keepout (tracks not_allowed) (vias not_allowed) (pads not_allowed) "
+                    "(copperpour not_allowed) (footprints not_allowed))\n      (polygon (pts (xy 37 -5) (xy 43 -5) (xy 43 1) (xy 37 1)))))\n";
+    for (int i = 0; i < 3; ++i) t += part("F" + std::to_string(i + 1), 50, 5 + 3 * i, "F") + part("B" + std::to_string(i + 1), 60, 5 + 3 * i, "B");
+    return t + "  (gr_rect (start 0 0) (end 14 8) (layer \"Edge.Cuts\") (stroke (width 0.1) (type solid)))\n)\n";
+  };
+  auto problem = [&](const char* locked) {
+    const auto path = (std::filesystem::temp_directory_path() / ("tmk_place_ant_" + std::to_string(tmk::platform::current_pid()) + ".kicad_pcb")).string();
+    std::ofstream(path) << text(locked);
+    const auto lb = io::read_board_file(path);
+    ExtractOptions eo;
+    eo.scratch = true;
+    const Problem p = extract(lb.board, io::read_design_rules(path), path, eo);
+    std::filesystem::remove(path);
+    return p;
+  };
+  const Problem fixed = problem(" (locked yes)");
+  CHECK(fixed.keepouts.size() == 1);  // a module that stays keeps its area as one of the board's
+  const Problem p = problem("");
+  CHECK(p.keepouts.empty());
+  REQUIRE(p.parts[0].ref == "M1");
+  REQUIRE(p.parts[0].movable);
+  CHECK(p.parts[0].geom[0].cy[1].size() == 1);
+  PlaceOptions o;
+  o.mode = "full";
+  o.runs = 2;
+  o.threads = 2;
+  o.effort = 2;
+  for (const std::uint64_t seed : {1u, 2u, 3u}) {
+    o.seed = seed;
+    Placement pl = Placement::initial(p);
+    const PlaceReport r = tmk::place::place(p, pl, o);
+    REQUIRE(r.finished());
+    Shape area = p.parts[0].geom[pl.rot[0]].cy[1].front();
+    for (auto& q : area.pts) q = q + pl.pos[0];
+    area.update_box();
+    for (std::size_t i = 1; i < p.parts.size(); ++i)
+      for (const auto& c : p.parts[i].geom[pl.rot[i]].copper) {
+        Shape s = c.s;
+        for (auto& q : s.pts) q = q + pl.pos[i];
+        s.update_box();
+        CHECK_FALSE(geom::closer_than(area, s, 0));
+      }
+  }
 }
 
 TEST_CASE("D202: RF nets are weighted in placement; the RF class names are matched", "[place][m28]") {

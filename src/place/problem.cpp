@@ -552,15 +552,15 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
   }
 
   // Footprints with Edge.Cuts of their own stay fixed (moving them would move the board edge). A footprint's own
-  // keepout moves with it (the editor carries the zone along, D202), so it pins the part only when it keeps other
-  // footprints out: the placer would have to move that keepout with the part, which it does not model.
-  std::vector<std::uint8_t> owns_edges(b.footprints.size(), 0), owns_keepout(b.footprints.size(), 0);
+  // keepout moves with it (the editor carries the zone along, D202).
+  std::vector<std::uint8_t> owns_edges(b.footprints.size(), 0);
   for (const auto& g : b.graphics)
     if (g.footprint >= 0 && g.layer == "Edge.Cuts") owns_edges[z(g.footprint)] = 1;
-  for (const auto& zn : b.zones)
-    if (zn.footprint >= 0 && zn.rule_area && zn.keepout_footprints) owns_keepout[z(zn.footprint)] = 1;
 
-  // Keepouts that disallow footprints (board-level).
+  // Keepouts that disallow footprints: the board's, and a footprint's own. 34 of the 39 radio modules with a keepout in KiCad's
+  // library bar other parts from the antenna's area. The area of a part that moves counts as part of its outline (D302, below);
+  // that of a part that stays is an area of the board.
+  std::vector<std::vector<Keepout>> own_keepouts(b.footprints.size());
   for (const auto& zn : b.zones) {
     if (!zn.rule_area || !zn.keepout_footprints || zn.outline.empty() || zn.outline.front().size() < 3) continue;
     Keepout k;
@@ -569,7 +569,7 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
       if (l == "F.Cu" || l == "*.Cu" || l == "F&B.Cu") k.side[0] = true;
       if (l == "B.Cu" || l == "*.Cu" || l == "F&B.Cu") k.side[1] = true;
     }
-    if (k.side[0] || k.side[1]) p.keepouts.push_back(std::move(k));
+    if (k.side[0] || k.side[1]) (zn.footprint >= 0 ? own_keepouts[z(zn.footprint)] : p.keepouts).push_back(std::move(k));
   }
 
   // Areas without tracks (an antenna's, mostly): KiCad accepts a pad there, but nothing can connect it.
@@ -721,6 +721,7 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
       // Nothing to place (logos, art, net ties without pads), but its copper stays where it is and every moved
       // part must keep clear of it (PCBench komputer-klavier: parts were placed onto a copper logo).
       for (const auto& cs : fp_copper[fi]) p.fixed_copper.push_back(cs);
+      for (auto& k : own_keepouts[fi]) p.keepouts.push_back(std::move(k));
       continue;
     }
 
@@ -783,7 +784,6 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
     else if (fp.pads.size() == 1) pt.fixed_reason = "single pad (via, test point, fiducial)";
     else if (mounting_hole(b, fp)) pt.fixed_reason = "mounting hole";
     else if (owns_edges[fi]) pt.fixed_reason = "has Edge.Cuts";
-    else if (owns_keepout[fi]) pt.fixed_reason = "has a keepout that excludes footprints";
     if (pt.fixed_reason.empty() && !track_ends.empty()) {
       for (int pi : fp.pads) {
         Box bx;
@@ -812,6 +812,24 @@ Problem extract(const model::Board& b, const model::DesignRules& rules, const st
       }
     }
     pt.movable = pt.fixed_reason.empty();
+    for (auto& k : own_keepouts[fi]) {
+      if (!pt.movable) {
+        p.keepouts.push_back(std::move(k));
+        continue;
+      }
+      // Other parts keep off it as off the courtyard, on each side it covers. It may hang over the board edge (an antenna's
+      // often does), so it takes no part in the edge test.
+      const Shape rel = translated(k.poly, Point{} - fp.pos);
+      for (int state = 0; state < (flip_candidate ? kStates : 4); ++state) {
+        PartGeom& g = pt.geom[z(state)];
+        Shape t = flipped(state) ? mirrored(rel) : rel;
+        for (auto& q : t.pts) q = rot90(q, state & 3);
+        t.update_box();
+        for (int s = 0; s < 2; ++s)
+          if (k.side[s]) g.cy[z(flipped(state) ? 1 - s : s)].push_back(t);
+        g.body.add(t.box);
+      }
+    }
     part_of_fp[fi] = static_cast<int>(p.parts.size());
     p.parts.push_back(std::move(pt));
   }
