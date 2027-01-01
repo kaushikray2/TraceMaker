@@ -464,8 +464,9 @@ PinEscape EscapeAnalyser::Impl::analyse(int pad, bool soft) const {
               if (o < 0) continue;
               const Wall& wl = via_layer_walls[static_cast<std::size_t>(V)][static_cast<std::size_t>(o)];
               const LD d = std::hypot(LD(wl.pos.x - P.pos.x), LD(wl.pos.y - P.pos.y));
-              auto it = res.walls.find(wl.what);
-              if (it == res.walls.end() || d < it->second.first) res.walls[wl.what] = {d, wl.zone};
+              const std::string what = m.wall_label(wl);
+              auto it = res.walls.find(what);
+              if (it == res.walls.end() || d < it->second.first) res.walls[what] = {d, wl.zone};
               if (!fixed_blocked && wl.item && wl.item->kind != drc::ItemKind::Pad && wl.item->kind != drc::ItemKind::Zone && wl.item->kind != drc::ItemKind::Graphic &&
                   std::find(res.items.begin(), res.items.end(), wl.item) == res.items.end())
                 res.items.push_back(wl.item);

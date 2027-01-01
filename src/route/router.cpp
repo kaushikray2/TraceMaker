@@ -139,267 +139,10 @@ struct Router::Impl {
     std::int32_t parent;
   };
   static constexpr std::uint32_t kGenMask = 0x0FFFFFFFu;
-  // The state records of a search, behind one face in two stores. Dense (the default): one vector sized to the largest
-  // window seen, exactly as it has always been. Paged (--paged-nodes): the board lattice is cut into 16x16-cell tiles
-  // and one block holds every state of a tile (all layers, all direction states of its 256 cells), allocated on first
-  // touch and stamped with the search generation that cleared it, so a search pays only for the tiles it touches and
-  // a new search clears nothing up front: a block whose stamp is not the current generation is cleared when next
-  // touched, and an untouched state reads as the never-written record {0, 0, -1}, whose tag matches no live
-  // generation. Tiles are board-global (not window-local), so blocks survive from one search to the next as long as
-  // the board and the direction-state count stand; a via step stays inside the tile's block, where the flat 2^16
-  // striping this replaces charged a fresh 1 MB block per strip a compact search crossed. The --search-mem budget
-  // binds the paged store at touch time, per search: it counts the blocks a search touches (stamps for its
-  // generation), so whether a block was retained by an earlier search over the same ground cannot decide whether
-  // this search is over budget (hardening #15). A block allocated past the budget still serves the expansion that
-  // asked for it (the overshoot is bounded by one expansion's new blocks) and flags the overflow, and the search
-  // then stops as Miss::Budget -- the refusal D199 ends at, reached only when the memory is really touched.
-  // Retained blocks are released when what is retained passes the budget (hardening #15), and when the tile
-  // geometry changes (another board, or the other direction-state count), which makes every retained record
-  // meaningless anyway.
-  struct NodeStore {
-    static constexpr int kTileShift = 4;                            // 16 cells per tile side
-    static constexpr std::size_t kTileCells = std::size_t{1} << (2 * kTileShift);  // 256 cells per tile
-    struct Block {
-      std::uint32_t epoch = 0;  // the search generation the records were cleared for (0 = none)
-      std::unique_ptr<SNode[]> v;  // cap records: ((cell in tile) * layers + layer) * dirs + dir
-    };
-    bool paged = false;
-    std::vector<SNode> dense;
-    std::vector<std::unique_ptr<Block>> blocks;  // the tile directory, tiles_y * tiles_x entries (paged only)
-    std::uint32_t epoch = 0;                     // the current search generation (paged only)
-    std::size_t budget = 0;                      // bytes of blocks one search may touch (0 = no limit)
-    std::size_t used = 0;                        // bytes the blocks in the directory take now
-    std::size_t touched = 0;                     // bytes of blocks this search has stamped for its generation (the budget counts these)
-    bool overflowed = false;                     // this search touched more blocks than the budget holds
-    // Tile geometry and the current search's window (paged only), set by prepare().
-    int tiles_x = 0, tiles_y = 0;
-    std::size_t cap = 0;        // records per block: kTileCells * layers * dirs
-    std::size_t per_cell = 0;   // records per cell inside a block: layers * dirs (cap / kTileCells), precomputed for locate()
-    std::size_t dirs = 1;       // direction states per layer-cell (1 or 9)
-    std::size_t cells = 0;      // the window's cells (the flat index divides by it)
-    int win_w = 0;              // the window's width in cells
-    int win_x0 = 0, win_y0 = 0;  // the window's origin on the board lattice
-    std::size_t block_bytes() const { return sizeof(Block) + cap * sizeof(SNode); }
-
-    // Once per search, before the generation is bumped: the dense store grows as it always has; the paged store
-    // takes the search's window and budget and (re)sizes its tile directory to the board when the geometry moved.
-    void prepare(bool use_paged, std::size_t states, std::size_t budget_bytes, int w_w, int w_h, int w_x0, int w_y0,
-                 int board_nx, int board_ny, int layers, std::size_t d) {
-      paged = use_paged;
-      if (!paged) {
-        if (dense.size() < states) dense.assign(states, SNode{0, 0, -1});
-        return;
-      }
-      budget = budget_bytes;
-      per_cell = static_cast<std::size_t>(layers) * d;
-      const int ntx = (board_nx + (1 << kTileShift) - 1) >> kTileShift;
-      const int nty = (board_ny + (1 << kTileShift) - 1) >> kTileShift;
-      const std::size_t ncap = kTileCells * static_cast<std::size_t>(layers) * d;
-      if (ntx != tiles_x || nty != tiles_y || ncap != cap) {
-        blocks.clear();
-        used = 0;
-        tiles_x = ntx;
-        tiles_y = nty;
-        cap = ncap;
-        blocks.resize(static_cast<std::size_t>(tiles_x) * static_cast<std::size_t>(tiles_y));
-      }
-      // A hard cap on what the store retains between searches (hardening #15): a search's records are dead once
-      // it ends and blocks are only kept to be reused, so when what is retained passes the budget the blocks are
-      // released outright, instead of searches over disjoint regions growing the store back towards dense size.
-      if (budget_bytes > 0 && used > budget_bytes) {
-        blocks.clear();
-        used = 0;
-        blocks.resize(static_cast<std::size_t>(tiles_x) * static_cast<std::size_t>(tiles_y));
-      }
-      win_w = w_w;
-      win_x0 = w_x0;
-      win_y0 = w_y0;
-      cells = static_cast<std::size_t>(w_w) * static_cast<std::size_t>(w_h);
-      dirs = d;
-    }
-    // Once per search, with the search's generation: the paged store takes it as its epoch (its blocks then clear
-    // lazily as they are touched); the dense store needs nothing (its records carry the generation in the tag).
-    void begin(std::uint32_t gen_now) {
-      epoch = gen_now;
-      overflowed = false;
-      touched = 0;  // the budget binds the blocks this search itself touches, wherever they came from (hardening #15)
-    }
-    // The generation wrapped: every record is stale. The dense store is filled, as before; the paged store's blocks
-    // are unstamped, so each one clears on its next touch instead of all of them being filled at once.
-    void clear_all() {
-      if (!paged) {
-        std::fill(dense.begin(), dense.end(), SNode{0, 0, -1});
-        return;
-      }
-      for (auto& b : blocks)
-        if (b) b->epoch = 0;
-    }
-    // The flat state index ((layer * cells + cell) * dirs + dir, cell row-major in the window) decoded to its tile
-    // block and the record's offset inside it. The window's origin places the cell on the board lattice, whose
-    // tiles the directory is cut by.
-    void locate(std::size_t i, std::size_t& blk, std::size_t& off) const {
-      const std::size_t dir = dirs > 1 ? i % dirs : 0;
-      const std::size_t lc = dirs > 1 ? i / dirs : i;
-      const std::size_t layer = lc / cells;
-      const std::size_t ci = lc - layer * cells;
-      const std::size_t cx = ci % static_cast<std::size_t>(win_w);
-      const std::size_t cy = ci / static_cast<std::size_t>(win_w);
-      const std::size_t bx = static_cast<std::size_t>(win_x0) + cx;
-      const std::size_t by = static_cast<std::size_t>(win_y0) + cy;
-      blk = (by >> kTileShift) * static_cast<std::size_t>(tiles_x) + (bx >> kTileShift);
-      // The within-tile offset uses the BOARD coordinates (bx, by), like CompanionStore's: the
-      // window-local (cx, cy) used before permuted each tile's slots whenever the window origin
-      // was not tile-aligned -- injective, so no search ever read another cell's record, but the
-      // permutation scattered a tile's rows and disagreed with the companion stores' layout.
-      off = (((by & ((1 << kTileShift) - 1)) << kTileShift) + (bx & ((1 << kTileShift) - 1))) * per_cell +
-            layer * dirs + dir;
-    }
-    SNode& operator[](std::size_t i) {
-      if (!paged) return dense[i];
-      std::size_t blk, off;
-      locate(i, blk, off);
-      Block* b = blocks[blk].get();
-      if (!b) {
-        auto nb = std::make_unique<Block>();
-        nb->v = std::make_unique<SNode[]>(cap);
-        used += block_bytes();
-        b = nb.get();
-        blocks[blk] = std::move(nb);
-      }
-      if (b->epoch != epoch) {
-        std::fill(b->v.get(), b->v.get() + cap, SNode{0, 0, -1});
-        b->epoch = epoch;
-        // The budget counts the blocks a search touches (stamps for its generation), not only the ones it
-        // happens to allocate first (hardening #15).
-        touched += block_bytes();
-        if (budget > 0 && touched > budget) overflowed = true;
-      }
-      return b->v[off];
-    }
-    const SNode& operator[](std::size_t i) const {
-      if (!paged) return dense[i];
-      std::size_t blk, off;
-      locate(i, blk, off);
-      const Block* b = blocks[blk].get();
-      if (!b || b->epoch != epoch) {
-        static const SNode kUntouched{0, 0, -1};
-        return kUntouched;
-      }
-      return b->v[off];
-    }
-  };
-  NodeStore sn;
+  std::vector<SNode> sn;
   std::vector<std::uint32_t> cstamp, vstamp;
   std::vector<std::uint8_t> cell_state, via_state;  // 0 unknown, 1 free, 2 blocked (valid when stamp matches)
   std::vector<std::int64_t> cell_cached_cost, via_cached_cost;  // final cell_cost / via_cost_at per search gen
-  // The per-cell legality caches above (cstamp/cell_state/cell_cached_cost, vstamp/via_state) behind the same board
-  // tiling as the NodeStore when --paged-nodes is on. Dense, they are vectors sized to the largest search window
-  // seen, so a board whose searches run near board-sized windows pays cells x layers x 18 B per variant thread
-  // whether the search touches that ground or not (the mini_mass 8-variant OOM: ~23 GB with both stores paged).
-  // Paged, a block holds one 16x16 tile: per layer a stamp/state/cost triple (3,328 B), plus one via
-  // block of the same shape per tile (3,328 B), allocated on first touch. Entries keep their dense semantics exactly
-  // -- a per-entry generation stamp invalidates and the value is recomputed on a miss -- so a paged run routes
-  // identically to a dense one; only where the bytes live changes. Blocks are retained between searches for
-  // reuse and released outright when what is retained passes the --search-mem budget, the NodeStore's own
-  // retention rule. The flood/target arrays (rstamp/bstamp/is_target) stay dense: window-sized, and the stamps
-  // allocate only when the late reachability proof runs.
-  struct CompanionStore {
-    struct CellBlock {
-      std::uint32_t stamp[NodeStore::kTileCells] = {};
-      std::uint8_t state[NodeStore::kTileCells] = {};
-      std::int64_t cost[NodeStore::kTileCells] = {};
-    };
-    struct ViaBlock {
-      std::uint32_t stamp[NodeStore::kTileCells] = {};
-      std::uint8_t state[NodeStore::kTileCells] = {};
-      std::int64_t cost[NodeStore::kTileCells] = {};
-    };
-    struct Tile {
-      std::vector<std::unique_ptr<CellBlock>> layers;
-      std::unique_ptr<ViaBlock> via;
-    };
-    bool paged = false;
-    std::vector<std::unique_ptr<Tile>> tiles;  // tiles_y * tiles_x entries
-    int tiles_x = 0, tiles_y = 0, layers = 0;
-    std::size_t used = 0;    // bytes of blocks in the directory now
-    std::size_t budget = 0;  // retention cap between searches (0 = no limit)
-    void prepare(bool use_paged, int board_nx, int board_ny, int nl, std::size_t budget_bytes) {
-      paged = use_paged;
-      if (!paged) return;
-      budget = budget_bytes;
-      const int ntx = (board_nx + (1 << NodeStore::kTileShift) - 1) >> NodeStore::kTileShift;
-      const int nty = (board_ny + (1 << NodeStore::kTileShift) - 1) >> NodeStore::kTileShift;
-      if (ntx != tiles_x || nty != tiles_y || nl != layers) {
-        tiles.clear();
-        used = 0;
-        tiles_x = ntx;
-        tiles_y = nty;
-        layers = nl;
-        tiles.resize(static_cast<std::size_t>(tiles_x) * static_cast<std::size_t>(tiles_y));
-      }
-      if (budget > 0 && used > budget) {  // retained caches are dead weight past the cap: release, as NodeStore does
-        tiles.clear();
-        used = 0;
-        tiles.resize(static_cast<std::size_t>(tiles_x) * static_cast<std::size_t>(tiles_y));
-      }
-    }
-    Tile& tile(int gx, int gy) {
-      const std::size_t blk = static_cast<std::size_t>(gy >> NodeStore::kTileShift) * static_cast<std::size_t>(tiles_x) +
-                              static_cast<std::size_t>(gx >> NodeStore::kTileShift);
-      if (!tiles[blk]) {
-        auto t = std::make_unique<Tile>();
-        t->layers.resize(static_cast<std::size_t>(layers));
-        tiles[blk] = std::move(t);
-      }
-      return *tiles[blk];
-    }
-    static std::size_t off(int gx, int gy) {
-      return static_cast<std::size_t>((gy & ((1 << NodeStore::kTileShift) - 1)) << NodeStore::kTileShift) +
-             static_cast<std::size_t>(gx & ((1 << NodeStore::kTileShift) - 1));
-    }
-    struct CellSlot { std::uint32_t* stamp; std::uint8_t* state; std::int64_t* cost; };
-    CellSlot cell(int layer, int gx, int gy) {
-      Tile& t = tile(gx, gy);
-      auto& b = t.layers[static_cast<std::size_t>(layer)];
-      if (!b) {
-        b = std::make_unique<CellBlock>();
-        used += sizeof(CellBlock);
-      }
-      const std::size_t o = off(gx, gy);
-      return {&b->stamp[o], &b->state[o], &b->cost[o]};
-    }
-    struct ViaSlot { std::uint32_t* stamp; std::uint8_t* state; std::int64_t* cost; };
-    ViaSlot via(int gx, int gy) {
-      Tile& t = tile(gx, gy);
-      if (!t.via) {
-        t.via = std::make_unique<ViaBlock>();
-        used += sizeof(ViaBlock);
-      }
-      const std::size_t o = off(gx, gy);
-      return {&t.via->stamp[o], &t.via->state[o], &t.via->cost[o]};
-    }
-    // Read without allocating (the enclosed-cell debug scan): an untouched tile reads as never stamped.
-    std::pair<std::uint32_t, std::uint8_t> cell_peek(int layer, int gx, int gy) const {
-      const std::size_t blk = static_cast<std::size_t>(gy >> NodeStore::kTileShift) * static_cast<std::size_t>(tiles_x) +
-                              static_cast<std::size_t>(gx >> NodeStore::kTileShift);
-      const Tile* t = tiles[blk].get();
-      if (!t || !t->layers[static_cast<std::size_t>(layer)]) return {0, 0};
-      const CellBlock& b = *t->layers[static_cast<std::size_t>(layer)];
-      const std::size_t o = off(gx, gy);
-      return {b.stamp[o], b.state[o]};
-    }
-    // The generation wrapped: every stamp is stale. Zero the stamps in place; the states and histories they
-    // guarded are unreachable behind a zero stamp, exactly as the dense fills leave them.
-    void clear_stamps() {
-      for (auto& t : tiles) {
-        if (!t) continue;
-        for (auto& b : t->layers)
-          if (b) std::fill(std::begin(b->stamp), std::end(b->stamp), 0u);
-        if (t->via) std::fill(std::begin(t->via->stamp), std::end(t->via->stamp), 0u);
-      }
-    }
-  };
-  CompanionStore comp;
   std::uint32_t gen = 0;
   // Reusable 4-ary min-heap for A* (packs 4 x 16-byte children into one 64-byte cache line and halves tree
   // height vs binary priority_queue; strict total order on (f, key) preserves identical pop order).
@@ -1444,34 +1187,21 @@ struct Router::Impl {
 
   // Extra cost of entering a cell: -1 blocked, 0 free, > 0 crossing routed copper (soft mode only).
   std::int64_t cell_cost(const Window& w, int layer, int cx, int cy, NetId net, Coord hw) {
+    const std::size_t idx = (static_cast<std::size_t>(layer) * static_cast<std::size_t>(w.h) + static_cast<std::size_t>(cy)) * static_cast<std::size_t>(w.w) + static_cast<std::size_t>(cx);
+    if (cstamp[idx] == gen) return cell_cached_cost[idx];
+    cstamp[idx] = gen;
     const int gx = w.x0 + cx, gy = w.y0 + cy;
-    std::uint32_t* stamp_p;
-    std::uint8_t* state_p;
-    std::int64_t* cost_p;
-    if (comp.paged) {
-      const auto s = comp.cell(layer, gx, gy);
-      stamp_p = s.stamp;
-      state_p = s.state;
-      cost_p = s.cost;
-    } else {
-      const std::size_t idx = (static_cast<std::size_t>(layer) * static_cast<std::size_t>(w.h) + static_cast<std::size_t>(cy)) * static_cast<std::size_t>(w.w) + static_cast<std::size_t>(cx);
-      stamp_p = &cstamp[idx];
-      state_p = &cell_state[idx];
-      cost_p = &cell_cached_cost[idx];
-    }
-    if (*stamp_p == gen) return *cost_p;  // nothing it depends on changes within a search
-    *stamp_p = gen;
     const std::int64_t key = cell_key(layer, gx, gy);
     ++obs->checks;
     ++wc().cell_checks;
     const int st = !learned_block.empty() && learned_block.contains(block_owner(net), key) ? 2 : point_state(layer, gx, gy, net, hw);
-    *state_p = static_cast<std::uint8_t>(st);
-    if (st == 2) return *cost_p = -1;
+    cell_state[idx] = static_cast<std::uint8_t>(st);
+    if (st == 2) return cell_cached_cost[idx] = -1;
     const std::int64_t rc = reserved_cost(layer, gx, gy, net);
-    if (rc < 0) return *cost_p = -1;
+    if (rc < 0) return cell_cached_cost[idx] = -1;
     std::int64_t hc = hist_cost(layer, gx, gy) + rc;
     if (bus_mode != 0 && !bus_guide[lat_index(layer, gx, gy)]) {  // bus lane: off the neighbour lane's guide (doc 05 §38)
-      if (bus_mode == 2) return *cost_p = -1;
+      if (bus_mode == 2) return cell_cached_cost[idx] = -1;
       hc += bus_pen;
     }
     if (pkg_on) {  // inside a ball-grid package, tracks on its pad layer cost more: escapes take a dog-bone via early (doc 16 F3)
@@ -1492,11 +1222,11 @@ struct Router::Impl {
     }
     if (lp_on && layer != lp_layer) hc += lp_pen;  // layer assignment: tracks off the preferred layer (doc 16 F2)
     if (split_on && crit_split[static_cast<std::size_t>(net)] && refmap.over_void[lat_index(layer, gx, gy)]) {  // a critical net over a void of its reference plane (issue #24)
-      if (opt.split_hard) return *cost_p = -1;
+      if (opt.split_hard) return cell_cached_cost[idx] = -1;
       hc += split_pen;
     }
     if (gd_on && !gd_mask[lat_index(layer, gx, gy)]) {  // preferred path of the connection (doc 16 F1)
-      if (gd_hard) return *cost_p = -1;
+      if (gd_hard) return cell_cached_cost[idx] = -1;
       hc += gd_pen;
     }
     if (corr || cong_pen > 0) {
@@ -1504,7 +1234,7 @@ struct Router::Impl {
       const int tx = std::clamp(global.tile_of_x(p.x), 0, global.tiles_x - 1), ty = std::clamp(global.tile_of_y(p.y), 0, global.tiles_y - 1);
       const std::size_t ti = (static_cast<std::size_t>(layer) * static_cast<std::size_t>(global.tiles_y) + static_cast<std::size_t>(ty)) * static_cast<std::size_t>(global.tiles_x) + static_cast<std::size_t>(tx);
       if (corr && !(*corr)[ti]) {  // soft guidance: leaving the global corridor (or its layer) costs half a pitch per lattice step
-        if (corr_hard) return *cost_p = -1;
+        if (corr_hard) return cell_cached_cost[idx] = -1;
         hc += corridor_pen;
       }
       // Congestion map: through traffic pays in tiles the global plan fills; a connection's own end tiles (and
@@ -1517,27 +1247,14 @@ struct Router::Impl {
     if (st == 1) out = soft_unit + hc * 4;
     else if (st == 3) out = 3 * pitch + hc;
     else if (st == 4) out = (soft ? 3 : 12) * pitch + hc;
-    return *cost_p = out;
+    return cell_cached_cost[idx] = out;
   }
   std::int64_t via_cost_at(const Window& w, int cx, int cy, NetId net, Coord d, Coord drill) {
     if (!vias_ok(net)) return -1;
+    const std::size_t idx = static_cast<std::size_t>(cy) * static_cast<std::size_t>(w.w) + static_cast<std::size_t>(cx);
+    if (vstamp[idx] == gen) return via_cached_cost[idx];
+    vstamp[idx] = gen;
     const int gx = w.x0 + cx, gy = w.y0 + cy;
-    std::uint32_t* vstamp_p;
-    std::uint8_t* vstate_p;
-    std::int64_t* vcost_p;
-    if (comp.paged) {
-      const auto s = comp.via(gx, gy);
-      vstamp_p = s.stamp;
-      vstate_p = s.state;
-      vcost_p = s.cost;
-    } else {
-      const std::size_t idx = static_cast<std::size_t>(cy) * static_cast<std::size_t>(w.w) + static_cast<std::size_t>(cx);
-      vstamp_p = &vstamp[idx];
-      vstate_p = &via_state[idx];
-      vcost_p = &via_cached_cost[idx];
-    }
-    if (*vstamp_p == gen) return *vcost_p;
-    *vstamp_p = gen;
     const Point p = at(gx, gy);
     // Prefer sites that clear neighbours with the lattice margin, falling back to exact (margin = 0) sites
     // at a tight-via penalty so open channels are not crowded while tight pockets remain routable.
@@ -1592,18 +1309,18 @@ struct Router::Impl {
         }
       }
     }
-    *vstate_p = static_cast<std::uint8_t>(st);
-    if (st == 2) return *vcost_p = -1;
+    via_state[idx] = static_cast<std::uint8_t>(st);
+    if (st == 2) return via_cached_cost[idx] = -1;
     std::int64_t extra = 0;
     for (int l = 0; l < nl && !reserve.empty(); ++l) {
       const std::int64_t rc = reserved_cost(l, gx, gy, net);
-      if (rc < 0) return *vcost_p = -1;
+      if (rc < 0) return via_cached_cost[idx] = -1;
       extra = std::max(extra, rc);
     }
     if (!vreserve.empty()) {
       const std::int32_t r = vreserve[static_cast<std::size_t>(gy) * static_cast<std::size_t>(nx) + static_cast<std::size_t>(gx)];
       if (r > 0 && r != static_cast<std::int32_t>(net)) {  // contested cells (-1) are free, as in reserved_cost: an overlap of two via-keep strips blocks nobody (issue 44)
-        if (!soft) return *vcost_p = -1;
+        if (!soft) return via_cached_cost[idx] = -1;
         extra = std::max(extra, reserve_pen);
       }
     }
@@ -1612,7 +1329,7 @@ struct Router::Impl {
       if (r != 0 && r != static_cast<std::int32_t>(net)) extra += pin_via_cost;
     }
     const std::int64_t via_pen = st == 1 ? soft_unit : st == 3 ? 12 * pitch : 0;
-    return *vcost_p = extra + via_pen;
+    return via_cached_cost[idx] = extra + via_pen;
   }
   // --pin-via-pen (D156, M22 item 6): lattice point -> net of the dense-package pin whose fan-out region (pin_via_mm past its copper plus a
   // via's radius and clearance) holds it, -1 for two nets' regions, 0 none. Vias of other nets there pay pin_via_cost: on the failing boards
@@ -2372,32 +2089,25 @@ struct Router::Impl {
     const std::size_t cells = static_cast<std::size_t>(w.w) * static_cast<std::size_t>(w.h);
     const std::size_t D = opt.bend_states && !mem_fast_bends ? 9 : 1;  // direction states per lattice point
     const std::size_t states = cells * static_cast<std::size_t>(nl) * D;
-    sn.prepare(opt.paged_nodes, states, opt.search_mem_mb > 0 ? static_cast<std::size_t>(opt.search_mem_mb) * 1024 * 1024 : 0, w.w, w.h, w.x0, w.y0, nx, ny, nl, D);
-    comp.prepare(opt.paged_nodes, nx, ny, nl, opt.search_mem_mb > 0 ? static_cast<std::size_t>(opt.search_mem_mb) * 1024 * 1024 : 0);
-    if (!opt.paged_nodes) {
-      if (cstamp.size() < cells * static_cast<std::size_t>(nl)) {
-        cstamp.assign(cells * static_cast<std::size_t>(nl), 0);
-        cell_state.resize(cells * static_cast<std::size_t>(nl));
-        cell_cached_cost.resize(cells * static_cast<std::size_t>(nl));
-      }
-      if (vstamp.size() < cells) {
-        vstamp.assign(cells, 0);
-        via_state.resize(cells);
-        via_cached_cost.resize(cells);
-      }
+    if (sn.size() < states) sn.assign(states, SNode{0, 0, -1});
+    if (cstamp.size() < cells * static_cast<std::size_t>(nl)) {
+      cstamp.assign(cells * static_cast<std::size_t>(nl), 0);
+      cell_state.resize(cells * static_cast<std::size_t>(nl));
+      cell_cached_cost.resize(cells * static_cast<std::size_t>(nl));
+    }
+    if (vstamp.size() < cells) {
+      vstamp.assign(cells, 0);
+      via_state.resize(cells);
+      via_cached_cost.resize(cells);
     }
     if (++gen > kGenMask) {
-      sn.clear_all();
-      if (opt.paged_nodes) comp.clear_stamps();
-      else {
-        std::fill(cstamp.begin(), cstamp.end(), 0u);
-        std::fill(vstamp.begin(), vstamp.end(), 0u);
-      }
+      std::fill(sn.begin(), sn.end(), SNode{0, 0, -1});
+      std::fill(cstamp.begin(), cstamp.end(), 0u);
+      std::fill(vstamp.begin(), vstamp.end(), 0u);
       std::fill(rstamp.begin(), rstamp.end(), 0u);
       std::fill(bstamp.begin(), bstamp.end(), 0u);
       gen = 1;
     }
-    sn.begin(gen);
     const Endpoint src = pad_cells(w, c.pad_a);
     const Endpoint dst = c.pad_b >= 0 ? pad_cells(w, c.pad_b) : Endpoint{};
     if (src.cells.empty() || (c.pad_b >= 0 && dst.cells.empty())) return false;
@@ -2625,7 +2335,10 @@ struct Router::Impl {
       return ((kMax - gq) << 31) | st;
     };
     auto qstate = [&](const QE& e) -> std::size_t { return tie_deep ? static_cast<std::size_t>(e.second & ((std::uint64_t{1} << 31) - 1)) : static_cast<std::size_t>(e.second); };
-    auto push = [&](std::int64_t g, std::int64_t f, std::size_t st) { open.emplace(f, qkey(g, st)); };
+    // --paged-nodes: the window is never drawn in, and --search-mem bounds the states this search really writes instead.
+    const std::size_t mem_states = opt.paged_nodes && opt.search_mem_mb > 0 ? static_cast<std::size_t>(opt.search_mem_mb) * 1024 * 1024 / sizeof(SNode) : 0;
+    std::size_t states_written = 0;
+    auto push = [&](std::int64_t g, std::int64_t f, std::size_t st) { ++states_written; open.emplace(f, qkey(g, st)); };
     const Point sp = b.pads[static_cast<std::size_t>(c.pad_a)].pos;
     start_stub.clear();
     target_stub.clear();
@@ -2662,7 +2375,7 @@ struct Router::Impl {
       push(g0, g0 + h(l, w.x0 + cx, w.y0 + cy), s);
     }
     long expanded = 0;
-    bool mem_out = false;  // the paged store passed the --search-mem budget in this search
+    bool mem_out = false;  // --paged-nodes: this search wrote more states than --search-mem holds
     const long exp_cap = search_cap();
     const bool coupled_net = obs->coupling_net(net);  // KiCad's pair-gap coupling is checked on every step (doc 05 §59)
     std::size_t goal = SIZE_MAX;
@@ -2711,7 +2424,7 @@ struct Router::Impl {
         break;
       }
       if (++expanded > exp_cap) break;
-      if (sn.overflowed) {  // --paged-nodes: the states this search really touched passed --search-mem: refuse, as D199's last step
+      if (mem_states > 0 && states_written > mem_states) {  // --paged-nodes: this search passed --search-mem: refuse, as D199's last step
         mem_out = true;
         break;
       }
@@ -2798,12 +2511,10 @@ struct Router::Impl {
       // Extra via costs are nonnegative. With blind or micro vias the check always runs: they are tried only
       // where the through via is found blocked, so a skipped check would change which vias the search considers.
       auto via_useful = [&] {
-        const NodeStore& csn = sn;  // a probe: read through the const face, or the paged store faults in (and
-                                    // charges to this search's budget) a 1 MB block for every untouched state
         for (int l2 = 0; l2 < nl; ++l2) {
           if (l2 == l || (!layer_ok(net, l2) && !target(l2, ci))) continue;
           const std::size_t ns = sidx(l2, ci, kNoDir);
-          if ((csn[ns].tag & kGenMask) != gen || csn[ns].g > gs + via_cost) return true;
+          if ((sn[ns].tag & kGenMask) != gen || sn[ns].g > gs + via_cost) return true;
         }
         return false;
       };
@@ -2895,18 +2606,7 @@ struct Router::Impl {
           const int l = static_cast<int>(lc / cells);
           const std::int64_t ci = static_cast<std::int64_t>(lc % cells);
           const int gx = w.x0 + static_cast<int>(ci % w.w), gy = w.y0 + static_cast<int>(ci / w.w);
-          std::uint32_t stamp_lc;
-          std::uint8_t state_lc;
-          if (comp.paged) {
-            const auto pk = comp.cell_peek(l, gx, gy);
-            stamp_lc = pk.first;
-            state_lc = pk.second;
-          } else {
-            stamp_lc = cstamp[lc];
-            state_lc = cell_state[lc];
-          }
-          if (stamp_lc != gen) continue;
-          if (state_lc != 2) continue;
+          if (cstamp[lc] != gen || cell_state[lc] != 2) continue;
           if (learned_block.contains(block_owner(net), cell_key(l, gx, gy))) ++learned;
           else if (obs->disk_state(at(gx, gy), l, width_on(net, l) / 2, net, 0, true) == 2) {
             ++fixed;
