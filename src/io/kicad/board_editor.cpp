@@ -11,6 +11,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <string_view>
 
 #include "core/rng.hpp"
@@ -114,11 +115,55 @@ static void put_place(sexpr::Document& doc, sexpr::NodeId fp, model::Point pos, 
   else doc.append_child(fp, text);
 }
 
+void BoardEditor::set_pad_net(std::size_t index, model::NetId net) {
+  const auto& pad = lb_.board.pads.at(index);
+  if (pad.node == kNoNode) return;
+  const auto& b = lb_.board;
+  const auto& n = b.nets.at(static_cast<std::size_t>(net));
+  std::string expr;
+  if (net == 0) {
+    expr = "";
+  } else if (b.named_nets) {
+    expr = "(net " + quote(n.name) + ")";
+  } else {
+    expr = "(net " + std::to_string(n.file_number < 0 ? 0 : n.file_number) + " " + quote(n.name) + ")";
+  }
+  const sexpr::NodeId old_net = lb_.doc.find(pad.node, "net");
+  if (expr.empty()) {
+    if (old_net != kNoNode) lb_.doc.remove(old_net);
+  } else if (old_net != kNoNode) {
+    lb_.doc.replace(old_net, expr);
+  } else {
+    lb_.doc.append_child(pad.node, expr);
+  }
+}
+
 void BoardEditor::move_footprint(std::size_t index, model::Point pos, double angle) {
   auto& doc = lb_.doc;
   const auto& fp = lb_.board.footprints.at(index);
   const double delta = angle - fp.angle;
   put_place(doc, fp.node, pos, angle);
+
+  // KiCad stores the outline points of a footprint's own zones (keepouts) in board coordinates, not in the
+  // footprint frame: move them by the same rigid motion, p' = pos + R(delta)·(p − pos0) (D202).
+  if (pos != fp.pos || geom::norm_deg(delta) != 0.0) {
+    const std::function<void(sexpr::NodeId)> move_points = [&](sexpr::NodeId g) {
+      for (sexpr::NodeId c : doc.children(g)) {
+        if (!doc.is_list(c)) continue;
+        const std::string_view h = doc.head(c);
+        if (h == "xy" || h == "start" || h == "mid" || h == "end") {
+          const auto x = doc.nm_at(c, 1), y = doc.nm_at(c, 2);
+          if (!x || !y) continue;
+          const model::Point q = pos + geom::rotate(model::Point{*x, *y} - fp.pos, delta);
+          doc.replace(c, "(" + std::string(h) + " " + format_mm(q.x) + " " + format_mm(q.y) + ")");
+        } else if (h == "polygon" || h == "filled_polygon" || h == "pts" || h == "arc") {
+          move_points(c);
+        }
+      }
+    };
+    for (sexpr::NodeId c : doc.children(fp.node))
+      if (doc.is_list(c) && doc.head(c) == "zone") move_points(c);
+  }
   if (geom::norm_deg(delta) == 0.0) return;
 
   // KiCad stores pad and text orientations as absolute angles: rotate them with the footprint.

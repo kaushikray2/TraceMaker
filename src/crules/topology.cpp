@@ -33,6 +33,7 @@ BoardIndex::BoardIndex(const model::Board& b) : b_(b) {
   letters_.resize(b.footprints.size());
   ground_.assign(b.nets.size(), 0);
   supply_.assign(b.nets.size(), 0);
+  power_pin_.assign(b.nets.size(), 0);
   for (std::size_t i = 0; i < b.pads.size(); ++i) {
     const auto& p = b.pads[i];
     if (!p.pinfunction.empty()) has_pin_names_ = true;
@@ -52,6 +53,8 @@ BoardIndex::BoardIndex(const model::Board& b) : b_(b) {
     bool gnd = ground_like_name(name), sup = power_like_name(name) || analog_supply_name(name);
     for (int pi : net_pads_[n]) {
       const auto& p = b.pads[static_cast<std::size_t>(pi)];
+      if (p.footprint >= 0 && (p.pintype.starts_with("power_in") || p.pintype.starts_with("power_out")) && is_regulator_ref(p.footprint))
+        power_pin_[n] = 1;
       if (p.pinfunction.empty() || !is_ic(p.footprint)) continue;
       gnd = gnd || ground_pin_name(p.pinfunction);
       sup = sup || supply_pin_name(p.pinfunction);
@@ -85,6 +88,11 @@ int BoardIndex::pad_count(int fi) const {
   return k;
 }
 
+bool BoardIndex::ic_reference(const std::string& r) {
+  const std::string l = ref_letters(r);
+  return (l == "U" && digit_after(r, 1)) || (l == "IC" && digit_after(r, 2));
+}
+
 bool BoardIndex::is_ic(int fi) const {
   const std::string& r = b_.footprints[static_cast<std::size_t>(fi)].reference;
   const std::string& l = letters(fi);
@@ -97,9 +105,18 @@ bool BoardIndex::is_regulator_ref(int fi) const {
   return is_ic(fi) || ((l == "VR" || l == "REG" || l == "PS") && digit_after(r, l.size()));
 }
 
+std::vector<int> BoardIndex::terminals(int fi) const {
+  std::vector<int> t;
+  for (int pi : b_.footprints[static_cast<std::size_t>(fi)].pads) {
+    const auto& p = b_.pads[static_cast<std::size_t>(pi)];
+    if (p.net > 0 || p.copper != 0) t.push_back(pi);
+  }
+  return t;
+}
+
 bool BoardIndex::is_cap(int fi) const {
   const auto& fp = b_.footprints[static_cast<std::size_t>(fi)];
-  return letters(fi) == "C" && digit_after(fp.reference, 1) && fp.pads.size() == 2;
+  return letters(fi) == "C" && digit_after(fp.reference, 1) && terminals(fi).size() == 2;
 }
 
 bool BoardIndex::is_series(int fi) const {
@@ -114,30 +131,45 @@ bool BoardIndex::is_connector(int fi) const {
   return r.starts_with("CN") || r.starts_with("CON") || r.starts_with("USB") || r.starts_with("XS");
 }
 
-std::vector<DecapTie> decap_ties(const model::Board& b, const std::function<bool(int)>& usable, bool generalised) {
+std::vector<DecapTie> decap_ties(const model::Board& b, const std::function<bool(int)>& usable, bool generalised,
+                                 bool pin_types, const std::vector<DecapBind>& binds) {
   std::vector<DecapTie> out;
   const BoardIndex ix(b);
   auto supply = [&](model::NetId n) {
-    if (!generalised) return power_like_name(b.nets[static_cast<std::size_t>(n)].name) && !ground_like_name(b.nets[static_cast<std::size_t>(n)].name);
+    if (!generalised)
+      return (power_like_name(b.nets[static_cast<std::size_t>(n)].name) || (pin_types && ix.power_pin(n))) &&
+             !ground_like_name(b.nets[static_cast<std::size_t>(n)].name);
     return ix.supply(n);
   };
   auto ground = [&](model::NetId n) { return generalised ? ix.ground(n) : ground_like_name(b.nets[static_cast<std::size_t>(n)].name); };
   auto ic = [&](int fi) { return generalised ? ix.is_regulator_ref(fi) : ix.is_ic(fi); };
+  auto find_bind = [&](const std::string& ref) -> const DecapBind* {
+    for (const auto& bd : binds)
+      if (bd.cap_ref == ref) return &bd;
+    return nullptr;
+  };
   for (std::size_t fi = 0; fi < b.footprints.size(); ++fi) {
     const int f = static_cast<int>(fi);
     if (!usable(f) || !ix.is_cap(f)) continue;
-    const auto& fp = b.footprints[fi];
-    const auto& p0 = b.pads[static_cast<std::size_t>(fp.pads[0])];
-    const auto& p1 = b.pads[static_cast<std::size_t>(fp.pads[1])];
+    const auto term = ix.terminals(f);
+    const auto& p0 = b.pads[static_cast<std::size_t>(term[0])];
+    const auto& p1 = b.pads[static_cast<std::size_t>(term[1])];
     if (p0.net <= 0 || p1.net <= 0 || p0.net == p1.net) continue;
-    const int sp = supply(p0.net) && ground(p1.net) ? fp.pads[0] : supply(p1.net) && ground(p0.net) ? fp.pads[1] : -1;
+    const int sp = supply(p0.net) && ground(p1.net) ? term[0] : supply(p1.net) && ground(p0.net) ? term[1] : -1;
     if (sp < 0) continue;
     const auto& s = b.pads[static_cast<std::size_t>(sp)];
+    const DecapBind* bd = find_bind(b.footprints[fi].reference);
     int best = -1;
     geom::i128 best_d = 0;
     for (int k : ix.net_pads(s.net)) {  // ascending pad index: ties keep the first pad
       const auto& q = b.pads[static_cast<std::size_t>(k)];
-      if (q.footprint < 0 || q.footprint == f || !usable(q.footprint) || !ic(q.footprint)) continue;
+      if (q.footprint < 0 || q.footprint == f || !usable(q.footprint)) continue;
+      if (bd) {
+        if (b.footprints[static_cast<std::size_t>(q.footprint)].reference != bd->ic_ref) continue;
+        if (!bd->ic_pad.empty() && q.number != bd->ic_pad) continue;
+      } else {
+        if (!ic(q.footprint)) continue;
+      }
       const geom::i128 dx = q.pos.x - s.pos.x, dy = q.pos.y - s.pos.y, d = dx * dx + dy * dy;
       if (best < 0 || d < best_d) best = k, best_d = d;
     }
@@ -159,9 +191,15 @@ std::uint32_t bit_reversed(std::uint32_t i, int bits) {
 }  // namespace
 
 int spread_unplaced_decaps(const model::Board& b, std::vector<DecapTie>& ties, const std::function<bool(int)>& usable,
-                           const std::function<bool(int)>& unplaced) {
+                           const std::function<bool(int)>& unplaced, const std::vector<DecapBind>& binds) {
   const BoardIndex ix(b);
   auto net_of = [&](const DecapTie& t) { return b.pads[static_cast<std::size_t>(t.cap_pad)].net; };
+  auto find_bind = [&](int cap_fp) -> const DecapBind* {
+    const std::string& ref = b.footprints[static_cast<std::size_t>(cap_fp)].reference;
+    for (const auto& bd : binds)
+      if (bd.cap_ref == ref) return &bd;
+    return nullptr;
+  };
   // Supply nets that carry an unplaced cap, ascending (deterministic, no hash order).
   std::vector<model::NetId> nets;
   for (const auto& t : ties)
@@ -170,11 +208,21 @@ int spread_unplaced_decaps(const model::Board& b, std::vector<DecapTie>& ties, c
   nets.erase(std::unique(nets.begin(), nets.end()), nets.end());
   int changed = 0;
   for (const model::NetId n : nets) {
-    // Candidate pads: IC pads on the net, ascending pad index (footprint by footprint, round each package).
+    // Candidate pads: IC pads on the net (plus any explicitly bound target pads), ascending pad index.
     std::vector<int> cand;
     for (int k : ix.net_pads(n)) {
       const int f = b.pads[static_cast<std::size_t>(k)].footprint;
-      if (f >= 0 && usable(f) && ix.is_ic(f)) cand.push_back(k);
+      if (f < 0 || !usable(f)) continue;
+      bool allowed = ix.is_ic(f);
+      if (!allowed && !binds.empty()) {
+        const std::string& ref = b.footprints[static_cast<std::size_t>(f)].reference;
+        for (const auto& bd : binds)
+          if (bd.ic_ref == ref && (bd.ic_pad.empty() || b.pads[static_cast<std::size_t>(k)].number == bd.ic_pad)) {
+            allowed = true;
+            break;
+          }
+      }
+      if (allowed) cand.push_back(k);
     }
     if (cand.empty()) continue;
     int bits = 0;
@@ -182,15 +230,28 @@ int spread_unplaced_decaps(const model::Board& b, std::vector<DecapTie>& ties, c
     std::vector<int> load(cand.size(), 0);  // caps tied to each candidate pad so far
     std::vector<std::uint32_t> rank(cand.size());
     for (std::size_t i = 0; i < cand.size(); ++i) rank[i] = bit_reversed(static_cast<std::uint32_t>(i), bits);
-    for (const auto& t : ties)  // the designer's caps hold their pads first
-      if (!unplaced(t.cap_fp) && net_of(t) == n)
+    // Caps held fixed (placed caps, and unplaced caps pinned to a specific pad) reserve their pads first.
+    auto is_fixed = [&](const DecapTie& t) {
+      if (!unplaced(t.cap_fp)) return true;
+      const DecapBind* bd = find_bind(t.cap_fp);
+      return bd != nullptr && !bd->ic_pad.empty();
+    };
+    for (const auto& t : ties)
+      if (is_fixed(t) && net_of(t) == n)
         if (const auto it = std::lower_bound(cand.begin(), cand.end(), t.ic_pad); it != cand.end() && *it == t.ic_pad)
           ++load[static_cast<std::size_t>(it - cand.begin())];
     for (auto& t : ties) {  // ascending capacitor footprint index (decap_ties' order)
-      if (!unplaced(t.cap_fp) || net_of(t) != n) continue;
-      std::size_t best = 0;
-      for (std::size_t i = 1; i < cand.size(); ++i)
-        if (load[i] < load[best] || (load[i] == load[best] && rank[i] < rank[best])) best = i;
+      if (is_fixed(t) || net_of(t) != n) continue;
+      const DecapBind* bd = find_bind(t.cap_fp);
+      std::size_t best = cand.size();
+      for (std::size_t i = 0; i < cand.size(); ++i) {
+        if (bd) {
+          const int f = b.pads[static_cast<std::size_t>(cand[i])].footprint;
+          if (b.footprints[static_cast<std::size_t>(f)].reference != bd->ic_ref) continue;
+        }
+        if (best == cand.size() || load[i] < load[best] || (load[i] == load[best] && rank[i] < rank[best])) best = i;
+      }
+      if (best == cand.size()) continue;
       ++load[best];
       if (t.ic_pad != cand[best]) ++changed;
       t.ic_pad = cand[best];

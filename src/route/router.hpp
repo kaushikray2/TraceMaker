@@ -21,6 +21,8 @@
 #include "model/board.hpp"
 #include "model/rules.hpp"
 #include "route/global_router.hpp"
+#include "route/route_guide.hpp"
+#include "route/xsignal.hpp"
 
 namespace tmk::route {
 
@@ -324,6 +326,12 @@ struct RouterOptions {
   };
   std::vector<Bus> buses;
   bool bus_first = false;  // the groups' connections before all others (after first_nets), also after restarts
+  // xSignal groups (cross-passive signal paths, route/xsignal.hpp): skew matching measures and tunes total length
+  // across all nets in each xSignal chain (tracks + via heights + passive body). Empty = off.
+  std::vector<XSignalGroup> xsignal_groups;
+  // Corridor route guides (route/route_guide.hpp): user-drawn corridors on KiCad user layers or
+  // CLI specs that steer matched nets/buses/classes inside a corridor (soft penalty or hard confinement). Empty = off.
+  std::vector<RouteGuide> route_guides;
   // Path guidance (doc 16 F1): a preferred path for a connection, found by matching its two pad centres. Cells off
   // the guide cost `guide_pen` pitches per lattice step in every search of that connection (a preference, never a
   // block), so a guide that does not pass the exact checks only costs search effort. `--guide FILE` fills it
@@ -469,6 +477,8 @@ struct RouteResult {
   int pair_retried = 0;  // pairs coupled by the wider retry (RouterOptions::pair_retry_leg)
   int pair_negotiated = 0;  // pairs coupled by the negotiated attempt (RouterOptions::pair_negotiate)
   int length_tuned = 0;
+  int xsignals_tuned = 0;        // xSignal groups brought within their skew limit
+  int route_guides_matched = 0;  // connections matched to a corridor route guide
   // Buses: connections routed as a lane of their group (leaders and the members that followed one), and connections
   // of a group routed otherwise ("left the bus"), in the state returned.
   int bus_lanes = 0, bus_left = 0;
@@ -494,6 +504,20 @@ struct RouteResult {
   // With cut_report: lines across the board that more nets must cross than tracks fit, and the tightest line.
   std::vector<CutLine> over_cuts;
   CutLine tightest_cut;
+  // Telemetry from the 3-D tile-graph global planner (doc 05 §19), populated when global routing or cut reporting runs.
+  struct GlobalStats {
+    bool ran = false;                          // true when global_route() ran
+    int tiles_x = 0, tiles_y = 0, layers = 0;  // tile grid dimensions
+    Coord tile = 0;                            // tile edge length (nm)
+    int overflow_edges = 0;                    // tile edges still over capacity after negotiation
+    long total_overflow = 0;                   // sum of excess demand across overflowed edges
+    int overflow_via_tiles = 0;                // tiles with more planned vias than free via sites
+    double seconds_capacity = 0;               // obstacle-sampling setup time (s)
+    double seconds_route = 0;                  // tile-graph routing and negotiation time (s)
+    // Tile utilisation histogram in eighths of capacity: <4, 4-5, 6-7, 8-11, >=12.
+    std::array<long, 5> util_hist{};
+  };
+  GlobalStats global_stats;
   double seconds = 0;
   WorkProfile work;
   Coord pitch = 0;

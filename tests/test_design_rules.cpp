@@ -9,7 +9,7 @@
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
 
-#include <unistd.h>
+#include "core/platform.hpp"
 
 #include <algorithm>
 #include <filesystem>
@@ -63,7 +63,7 @@ struct Files {
   fs::path dir, pcb;
   Files(const std::string& name, const std::string& board, const std::string& dru) {
     // Per process: several builds may run their tests at the same time.
-    dir = fs::temp_directory_path() / ("tmk_design_rules_" + name + "_" + std::to_string(::getpid()));
+    dir = fs::temp_directory_path() / ("tmk_design_rules_" + name + "_" + std::to_string(tmk::platform::current_pid()));
     fs::remove_all(dir);
     fs::create_directories(dir);
     pcb = dir / "b.kicad_pcb";
@@ -467,20 +467,20 @@ TEST_CASE("physical_clearance keeps vias out of and away from pads of their own 
     return r;
   }();
   // R1's SIG pad spans (3.5..4.5, 2.5..3.5) mm. A 0.6 mm via at its centre, 0.05 mm below it, and 0.2 mm below it.
-  const geom::Point in_pad{4'000'000, 3'000'000}, near{4'000'000, 3'850'000}, clear{4'000'000, 4'000'000};
+  const geom::Point in_pad{4'000'000, 3'000'000}, below{4'000'000, 3'850'000}, clear{4'000'000, 4'000'000};
   const Coord d = 600'000, drill = 300'000;
   {
     route::Obstacles obs(lb.board, no_rule);
     CHECK(obs.via_state(in_pad, d, drill, 1, 0, false) == 0);  // the net-class clearance does not hold within a net
-    CHECK(obs.via_state(near, d, drill, 1, 0, false) == 0);
+    CHECK(obs.via_state(below, d, drill, 1, 0, false) == 0);
   }
   route::Obstacles obs(lb.board, with_rule);
   CHECK(obs.via_state(in_pad, d, drill, 1, 0, false) == 2);
-  CHECK(obs.via_state(near, d, drill, 1, 0, false) == 2);
+  CHECK(obs.via_state(below, d, drill, 1, 0, false) == 2);
   CHECK(obs.via_state(clear, d, drill, 1, 0, false) == 0);
   CHECK(obs.fixed_via_code(in_pad, d, drill, 0, 1) == route::Obstacles::kBlocked);  // the cached paths agree
-  CHECK(obs.fixed_via_code(near, d, drill, 0, 1) == route::Obstacles::kBlocked);
-  CHECK(obs.fixed_via_code_reference(near, d, drill, 0, 1) == route::Obstacles::kBlocked);
+  CHECK(obs.fixed_via_code(below, d, drill, 0, 1) == route::Obstacles::kBlocked);
+  CHECK(obs.fixed_via_code_reference(below, d, drill, 0, 1) == route::Obstacles::kBlocked);
   CHECK(obs.fixed_via_code(clear, d, drill, 0, 1) != route::Obstacles::kBlocked);
   CHECK(obs.segment_state(in_pad, {8'000'000, 3'000'000}, 0, 250'000, 1, false) == 0);  // tracks: the rule is about vias
   CHECK_FALSE(obs.needs_exact_routing());  // the condition does not tell nets apart: the cache stays
@@ -772,6 +772,22 @@ TEST_CASE("lazy codes: unknown until written, allocated by chunk", "[route]") {
   CHECK(held == 4096 * sizeof(std::int32_t));
   CHECK(d.get(1) == route::LazyCodes::kUnknown);
   CHECK(e.get(3) == 3);
+  // for_each_known matches per-index get() across chunk boundaries and unallocated chunks.
+  route::LazyCodes f;
+  f.init(20'000);
+  f[10] = 11;
+  f[4095] = 22;
+  f[4096] = 33;
+  f[12'500] = -4;
+  for (std::pair<std::size_t, std::size_t> span : {std::pair<std::size_t, std::size_t>{0, 20'000}, {4090, 20}, {4096, 8000}, {8000, 5000}}) {
+    std::vector<std::pair<std::size_t, std::int32_t>> got, ref;
+    f.for_each_known(span.first, span.second, [&](std::size_t off, std::int32_t v) { got.emplace_back(off, v); });
+    for (std::size_t k = 0; k < span.second; ++k) {
+      const std::int32_t v = f.get(span.first + k);
+      if (v != route::LazyCodes::kUnknown) ref.emplace_back(k, v);
+    }
+    REQUIRE(got == ref);
+  }
 }
 
 bool same_copper(const route::RouteResult& x, const route::RouteResult& y) {
@@ -935,6 +951,47 @@ TEST_CASE("fixed via codes: the one-pass check equals the per-layer reference", 
   CHECK(blocked > 0);
   CHECK(coded > 0);
   CHECK(blocked + coded < compared);
+}
+
+TEST_CASE("routed via state: fused single-pass agrees with per-layer reference", "[rules][route]") {
+  const Files f("rvref", board_text(""), "");
+  auto lb = io::read_board_file(f.pcb.string());
+  const auto rules = io::read_design_rules(f.pcb.string());
+  route::Obstacles obs(lb.board, rules);
+  // Add routed tracks on F.Cu and B.Cu plus routed vias across multiple owners (including one removed via).
+  lb.board.tracks.push_back(model::Track{{4'000'000, 3'000'000}, {16'000'000, 3'000'000}, 250'000, 0, 1, false, sexpr::kNoNode});
+  obs.add_track(static_cast<int>(lb.board.tracks.size() - 1), 0);
+  lb.board.tracks.push_back(model::Track{{4'000'000, 5'000'000}, {16'000'000, 5'000'000}, 250'000, 1, 2, false, sexpr::kNoNode});
+  obs.add_track(static_cast<int>(lb.board.tracks.size() - 1), 1);
+  lb.board.vias.push_back(model::Via{{10'000'000, 4'000'000}, 600'000, 300'000, 0, 1, model::ViaType::Through, 2, false, sexpr::kNoNode});
+  obs.add_via(static_cast<int>(lb.board.vias.size() - 1), 1);
+  lb.board.vias.push_back(model::Via{{12'000'000, 4'000'000}, 600'000, 300'000, 0, 1, model::ViaType::Through, 1, false, sexpr::kNoNode});
+  const int removed_via = obs.add_via(static_cast<int>(lb.board.vias.size() - 1), 2);
+  obs.remove_item(removed_via);
+
+  const std::vector<std::uint8_t> unrip = {0, 1, 0};  // owner 1 is unrippable
+  int s0 = 0, s1 = 0, s2 = 0;
+  for (const bool with_unrip : {false, true}) {
+    const route::Obstacles::ScopedUnrippable guard(obs, with_unrip ? &unrip : nullptr);
+    for (const bool soft : {false, true}) {
+      for (const model::LayerMask mask : {model::LayerMask{1}, model::LayerMask{2}, model::LayerMask{3}}) {
+        for (Coord y = 2'000'000; y <= 6'000'000; y += 250'000)
+          for (Coord x = 8'000'000; x <= 14'000'000; x += 250'000)
+            for (model::NetId net : {1, 2}) {
+              const geom::Shape s = geom::Shape::point({x, y}, 300'000);
+              const int fast = obs.routed_via_state(s, mask, net, soft, 150'000);
+              const int ref = obs.routed_via_state_reference(s, mask, net, soft, 150'000);
+              REQUIRE(fast == ref);
+              s0 += fast == 0;
+              s1 += fast == 1;
+              s2 += fast == 2;
+            }
+      }
+    }
+  }
+  CHECK(s0 > 0);
+  CHECK(s1 > 0);
+  CHECK(s2 > 0);
 }
 
 TEST_CASE("fixed via codes: one-pass and per-layer paths agree with soft zones and vias off pads", "[rules][route][planes]") {

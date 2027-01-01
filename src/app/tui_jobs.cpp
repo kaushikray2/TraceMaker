@@ -11,6 +11,8 @@
 #include <filesystem>
 #include <fstream>
 
+#include "core/printf_format.hpp"
+
 namespace tmk::app::tui {
 
 namespace fs = std::filesystem;
@@ -26,7 +28,7 @@ namespace {
 // were never routed clean (8 boards); the router's own hint uses the same value (route_job.cpp kTwoLayerCrossings).
 constexpr double kTwoLayerCrossings = 11.5;
 
-std::string fmt(const char* f, ...) __attribute__((format(printf, 1, 2)));
+std::string fmt(const char* f, ...) TM_PRINTF_FORMAT(1, 2);
 std::string fmt(const char* f, ...) {
   char buf[512];
   va_list ap;
@@ -98,7 +100,7 @@ bool Job::has(const std::string& spelling) const {
 
 std::string Job::path(const std::string& p) const {
   if (p.empty() || fs::path(p).is_absolute() || cwd.empty()) return p;
-  return (fs::path(cwd) / p).lexically_normal().string();
+  return (fs::path(cwd) / p).lexically_normal().generic_string();
 }
 
 std::string Job::board() const {
@@ -227,7 +229,7 @@ std::vector<Advice> advise(const Job& j) {
     if (output.empty()) return std::string();
     const fs::path p(output);
     std::string stem = p.stem().string();
-    return (p.parent_path() / (stem + (stem.size() > 5 && stem.substr(stem.size() - 5) == "-next" ? "2" : "-next") + p.extension().string())).string();
+    return (p.parent_path() / (stem + (stem.size() > 5 && stem.substr(stem.size() - 5) == "-next" ? "2" : "-next") + p.extension().string())).generic_string();
   };
 
   if (j.state == "gone") {

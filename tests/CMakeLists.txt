@@ -8,7 +8,7 @@ find_package(Catch2 3 REQUIRED)
 include(Catch)
 
 find_package(nlohmann_json 3 REQUIRED)
-add_executable(tm_tests test_units.cpp test_rng.cpp test_gpu.cpp test_sexpr.cpp test_kicad_io.cpp test_rules.cpp test_netlist.cpp test_geom.cpp test_escape.cpp test_diff_pair.cpp test_plane_smd.cpp test_design_rules.cpp test_rule_geometry.cpp test_rule_layer_context.cpp test_layer_limits.cpp test_layer_dir.cpp test_soft_zones.cpp test_refill.cpp test_work_profile.cpp test_txn.cpp test_redecomp.cpp test_cleanup_allowance.cpp test_cleanup_guard.cpp test_batch_p4.cpp test_cost_report.cpp test_via_econ.cpp test_judge_align.cpp test_optimize_copper_lengths.cpp test_viewer_events.cpp test_bus.cpp test_passes.cpp test_srj.cpp test_tui.cpp test_advice.cpp test_stall.cpp test_return_path.cpp test_footprint_check.cpp test_critical.cpp test_session.cpp test_kicad_measured_shapes.cpp test_report.cpp test_pour.cpp test_causes.cpp test_fit_rules.cpp test_tuning_profiles.cpp test_length.cpp test_coupling.cpp test_flashing.cpp test_last_mile.cpp test_cut_test.cpp test_escape_proof.cpp test_repair.cpp test_close_gaps.cpp test_power_width.cpp test_search_window.cpp test_flat_map.cpp test_parallel.cpp test_unrippable.cpp test_nogoods.cpp test_tight_fit.cpp test_via_retry.cpp)
+add_executable(tm_tests test_units.cpp test_rng.cpp test_gpu.cpp test_sexpr.cpp test_kicad_io.cpp test_rules.cpp test_netlist.cpp test_geom.cpp test_escape.cpp test_diff_pair.cpp test_plane_smd.cpp test_design_rules.cpp test_rule_geometry.cpp test_rule_layer_context.cpp test_layer_limits.cpp test_layer_dir.cpp test_soft_zones.cpp test_refill.cpp test_work_profile.cpp test_txn.cpp test_bus.cpp test_passes.cpp test_srj.cpp test_tui.cpp test_advice.cpp test_stall.cpp test_return_path.cpp test_footprint_check.cpp test_critical.cpp test_session.cpp test_kicad_measured_shapes.cpp test_report.cpp test_pour.cpp test_causes.cpp test_fit_rules.cpp test_tuning_profiles.cpp test_length.cpp test_coupling.cpp test_flashing.cpp test_last_mile.cpp test_cut_test.cpp test_escape_proof.cpp test_repair.cpp test_power_width.cpp test_unrippable.cpp test_nogoods.cpp test_tight_fit.cpp test_via_retry.cpp test_routing_features.cpp test_sch_backannotate.cpp test_polish_features.cpp test_hs_pi.cpp test_fab_presets.cpp test_layout_rules.cpp test_redecomp.cpp test_cleanup_allowance.cpp test_cleanup_guard.cpp test_batch_p4.cpp test_cost_report.cpp test_via_econ.cpp test_judge_align.cpp test_optimize_copper_lengths.cpp test_viewer_events.cpp test_close_gaps.cpp test_search_window.cpp test_flat_map.cpp test_parallel.cpp)
 target_link_libraries(tm_tests PRIVATE tm::core tm::gpu tm::sexpr tm::model tm::io tm::geom tm::drc tm::route tm::passes tm::app_route tm::advice tm::session tm::analysis tm::crules tm::app_tui tm::report nlohmann_json::nlohmann_json Catch2::Catch2WithMain)
 target_compile_definitions(tm_tests PRIVATE TM_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 tm_set_warnings(tm_tests)
@@ -16,15 +16,15 @@ file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/test-results)
 catch_discover_tests(tm_tests REPORTER junit OUTPUT_DIR ${CMAKE_BINARY_DIR}/test-results OUTPUT_SUFFIX .xml)
 
 # Integration: edited boards must read identically in KiCad (Docker) and TraceMaker.
-add_test(NAME kicad_edit_roundtrip COMMAND ${PROJECT_SOURCE_DIR}/tests/integration/edit_roundtrip.sh $<TARGET_FILE:tracemaker> ${CMAKE_BINARY_DIR}/integration)
+add_test(NAME kicad_edit_roundtrip COMMAND bash ${PROJECT_SOURCE_DIR}/tests/integration/edit_roundtrip.sh $<TARGET_FILE:tracemaker> ${CMAKE_BINARY_DIR}/integration)
 set_tests_properties(kicad_edit_roundtrip PROPERTIES SKIP_RETURN_CODE 77 LABELS "kicad;integration" TIMEOUT 600)
-add_test(NAME kicad_drc_parity COMMAND ${PROJECT_SOURCE_DIR}/tests/integration/drc_parity.sh $<TARGET_FILE:tracemaker>)
+add_test(NAME kicad_drc_parity COMMAND bash ${PROJECT_SOURCE_DIR}/tests/integration/drc_parity.sh $<TARGET_FILE:tracemaker>)
 set_tests_properties(kicad_drc_parity PROPERTIES SKIP_RETURN_CODE 77 LABELS "kicad;integration" TIMEOUT 1200)
-add_test(NAME kicad_drc_broken_parity COMMAND ${PROJECT_SOURCE_DIR}/tests/integration/drc_broken_parity.sh $<TARGET_FILE:tracemaker>)
+add_test(NAME kicad_drc_broken_parity COMMAND bash ${PROJECT_SOURCE_DIR}/tests/integration/drc_broken_parity.sh $<TARGET_FILE:tracemaker>)
 set_tests_properties(kicad_drc_broken_parity PROPERTIES SKIP_RETURN_CODE 77 LABELS "kicad;integration" TIMEOUT 1800)
-add_test(NAME drc_zone_index COMMAND ${PROJECT_SOURCE_DIR}/tests/integration/drc_zone_index.sh $<TARGET_FILE:tracemaker> ${CMAKE_BINARY_DIR}/integration/drc_zone_index)
+add_test(NAME drc_zone_index COMMAND bash ${PROJECT_SOURCE_DIR}/tests/integration/drc_zone_index.sh $<TARGET_FILE:tracemaker> ${CMAKE_BINARY_DIR}/integration/drc_zone_index)
 set_tests_properties(drc_zone_index PROPERTIES SKIP_RETURN_CODE 77 LABELS "integration" TIMEOUT 1800)  # 9 minutes under asan
-add_test(NAME global_route COMMAND ${PROJECT_SOURCE_DIR}/tests/integration/global_route.sh $<TARGET_FILE:tracemaker> ${CMAKE_BINARY_DIR}/integration/global_route)
+add_test(NAME global_route COMMAND bash ${PROJECT_SOURCE_DIR}/tests/integration/global_route.sh $<TARGET_FILE:tracemaker> ${CMAKE_BINARY_DIR}/integration/global_route)
 set_tests_properties(global_route PROPERTIES SKIP_RETURN_CODE 77 LABELS "integration;route" TIMEOUT 1800)
 add_test(NAME record_replay COMMAND python3 ${PROJECT_SOURCE_DIR}/tests/integration/record_replay.py $<TARGET_FILE:tracemaker> ${CMAKE_BINARY_DIR}/integration/replay)
 set_tests_properties(record_replay PROPERTIES SKIP_RETURN_CODE 77 LABELS "integration" TIMEOUT 600)
@@ -102,6 +102,9 @@ set_tests_properties(plane_smd PROPERTIES SKIP_RETURN_CODE 77 LABELS "route;inte
 # Custom rules the router cannot apply are named in the route log (doc 05 §27).
 add_test(NAME route_rule_warnings COMMAND python3 ${PROJECT_SOURCE_DIR}/tests/integration/route_rule_warnings.py $<TARGET_FILE:tracemaker> ${CMAKE_BINARY_DIR}/integration/route_rule_warnings)
 set_tests_properties(route_rule_warnings PROPERTIES LABELS "route;integration" TIMEOUT 120)
+# `tracemaker build` (doc 18 §23 H9, D202): setup, place, route and silkscreen of a parked board in one command; deterministic.
+add_test(NAME build_cmd COMMAND python3 ${PROJECT_SOURCE_DIR}/tests/integration/build_cmd.py $<TARGET_FILE:tracemaker> ${CMAKE_BINARY_DIR}/integration/build_cmd)
+set_tests_properties(build_cmd PROPERTIES LABELS "route;place;integration" TIMEOUT 600)
 # The options screen and `route --config` (D89): scripted keys, a pseudo-terminal session, file against typed options.
 add_test(NAME tui_options COMMAND python3 ${PROJECT_SOURCE_DIR}/tests/integration/tui_options.py $<TARGET_FILE:tracemaker> ${CMAKE_BINARY_DIR}/integration/tui_options)
 set_tests_properties(tui_options PROPERTIES LABELS "integration" TIMEOUT 300)
@@ -172,7 +175,7 @@ add_test(NAME session_cli COMMAND python3 ${PROJECT_SOURCE_DIR}/tests/integratio
 set_tests_properties(session_cli PROPERTIES SKIP_RETURN_CODE 77 LABELS "integration;session" TIMEOUT 600)
 # The session daemon (doc 19 §10): socket permissions, reuse by fingerprint, diff, undo, bad requests, shutdown.
 add_test(NAME daemon_cli COMMAND python3 ${PROJECT_SOURCE_DIR}/tests/integration/daemon_cli.py $<TARGET_FILE:tracemaker> ${CMAKE_BINARY_DIR}/integration/daemon_cli)
-set_tests_properties(daemon_cli PROPERTIES LABELS "integration;session" TIMEOUT 600)
+set_tests_properties(daemon_cli PROPERTIES SKIP_RETURN_CODE 77 LABELS "integration;session" TIMEOUT 600)
 add_test(NAME live_status COMMAND python3 ${PROJECT_SOURCE_DIR}/tests/integration/live_status.py $<TARGET_FILE:tracemaker> ${CMAKE_BINARY_DIR}/integration/live_status)
 set_tests_properties(live_status PROPERTIES LABELS "integration" TIMEOUT 120)
 add_test(NAME perlayer_widths COMMAND python3 ${PROJECT_SOURCE_DIR}/tests/integration/perlayer_widths.py $<TARGET_FILE:tracemaker> ${CMAKE_BINARY_DIR}/integration/perlayer)

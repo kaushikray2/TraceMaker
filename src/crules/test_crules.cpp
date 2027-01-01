@@ -124,7 +124,7 @@ TEST_CASE("catalogue: embedded JSON loads with every category and rule", "[crule
   const Catalogue& cat = builtin_catalogue();
   CHECK(cat.version == 1);
   CHECK(cat.categories.size() == 42);
-  CHECK(cat.rule_count() == 193);
+  CHECK(cat.rule_count() == 199);
   CHECK(cat.apply == 70);
   CHECK(cat.suggest == 40);
   std::set<std::string> ids;
@@ -279,6 +279,24 @@ TEST_CASE("D25 ties are reproduced and the generalised decoupling is a superset"
   CHECK_FALSE(vref_plain);
 }
 
+TEST_CASE("D202: a net on an IC power pin is a supply for the ties with pin types on; ground never is", "[crules][m28]") {
+  Builder B;
+  // SOM-C1's C22: MODEM_IO_1V8 is an LDO output of the modem (power_out), a name power_like_name does not know.
+  const int u3 = B.add("U3", "Package_LGA:LGA-100", "MODEM", {20 * MM, 20 * MM}, {{"24", "MODEM_IO_1V8", "LDO_OUT"}, {"25", "GND", "GND"}});
+  B.add("C22", "Capacitor_SMD:C_0402_1005Metric", "1uF", {30 * MM, 20 * MM}, {{"1", "MODEM_IO_1V8", ""}, {"2", "GND", ""}});
+  for (int pi : B.b.footprints[static_cast<std::size_t>(u3)].pads) B.b.pads[static_cast<std::size_t>(pi)].pintype = "power_out";
+  const auto all = [](int) { return true; };
+  CHECK(decap_ties(B.b, all, false).empty());  // by name only: not a supply
+  const auto t = decap_ties(B.b, all, false, true);
+  REQUIRE(t.size() == 1);
+  CHECK(B.b.footprints[static_cast<std::size_t>(t[0].cap_fp)].reference == "C22");
+  CHECK(B.b.pads[static_cast<std::size_t>(t[0].cap_pad)].number == "1");
+  // GND on a power pin is still ground: a cap between two ground-like nets is never tied.
+  for (auto& p : B.b.pads) p.pintype = "power_in";
+  B.add("C23", "Capacitor_SMD:C_0402_1005Metric", "1uF", {31 * MM, 20 * MM}, {{"1", "GND", ""}, {"2", "AGND", ""}});
+  for (const auto& x : decap_ties(B.b, all, false, true)) CHECK(B.b.footprints[static_cast<std::size_t>(x.cap_fp)].reference != "C23");
+}
+
 TEST_CASE("D171: unplaced decoupling caps spread over the IC's supply pins, placed caps keep theirs", "[crules]") {
   Builder B;
   // An IC with eight +1V2 pins 1 mm apart (pads 0..7 of U1) and a ground pin; eight caps in a pile to the right.
@@ -326,6 +344,97 @@ TEST_CASE("D171: unplaced decoupling caps spread over the IC's supply pins, plac
   auto again = ties;
   spread_unplaced_decaps(B.b, again, all, all);
   for (std::size_t i = 0; i < ties.size(); ++i) CHECK(again[i].ic_pad == spread[i].ic_pad);
+}
+
+TEST_CASE("issue #113: bind override ties decoupling caps on a shared rail to the intended IC or pad", "[crules]") {
+  Builder B;
+  // U1 sits right next to the cap pile; U2 is far away with two +3V3 pins (pads 1 and 3).
+  B.add("U1", "Package_SO:SOIC-8", "LDO", {10 * MM, 10 * MM},
+        {{"1", "+3V3", "VOUT"}, {"2", "GND", "GND"}});
+  const int u2 = B.add("U2", "Package_SO:SOIC-8", "MCU", {80 * MM, 40 * MM},
+                       {{"1", "+3V3", "VDD"}, {"2", "GND", "GND"}, {"3", "+3V3", "VDD"}});
+  B.add("C1", "Capacitor_SMD:C_0603_1608Metric", "100nF", {12 * MM, 10 * MM}, {{"1", "+3V3", ""}, {"2", "GND", ""}});
+  B.add("C2", "Capacitor_SMD:C_0603_1608Metric", "100nF", {14 * MM, 10 * MM}, {{"1", "+3V3", ""}, {"2", "GND", ""}});
+  B.add("C3", "Capacitor_SMD:C_0603_1608Metric", "100nF", {16 * MM, 10 * MM}, {{"1", "+3V3", ""}, {"2", "GND", ""}});
+  B.add("C4", "Capacitor_SMD:C_0603_1608Metric", "100nF", {18 * MM, 10 * MM}, {{"1", "+5V", ""}, {"2", "GND", ""}});
+  const auto all = [](int) { return true; };
+  const auto ovr = [](const std::string& json) { return parse_overrides(json, builtin_catalogue(), "test.json"); };
+
+  // Without binds: nearest IC captures every +3V3 cap (U1).
+  for (const auto& t : decap_ties(B.b, all, false))
+    CHECK(B.b.footprints[static_cast<std::size_t>(B.b.pads[static_cast<std::size_t>(t.ic_pad)].footprint)].reference == "U1");
+
+  // With binds: C1 -> U2 (nearest supply pin on U2 = pad 1), C2 -> U2.3 (explicit pad 3), C3 unbound -> U1.
+  const Overrides o = ovr(R"({"bind": {"C1": "U2", "C2": "U2.3"}})");
+  REQUIRE(o.entries.size() == 2);
+  const std::vector<DecapBind> binds{{"C1", "U2", ""}, {"C2", "U2", "3"}};
+  auto ties = decap_ties(B.b, all, false, false, binds);
+  auto tie_for = [&](const std::string& ref) -> const DecapTie* {
+    for (const auto& t : ties)
+      if (B.b.footprints[static_cast<std::size_t>(t.cap_fp)].reference == ref) return &t;
+    return nullptr;
+  };
+  const DecapTie* t1 = tie_for("C1");
+  const DecapTie* t2 = tie_for("C2");
+  const DecapTie* t3 = tie_for("C3");
+  REQUIRE(t1);
+  REQUIRE(t2);
+  REQUIRE(t3);
+  CHECK(B.b.footprints[static_cast<std::size_t>(B.b.pads[static_cast<std::size_t>(t1->ic_pad)].footprint)].reference == "U2");
+  CHECK(B.b.pads[static_cast<std::size_t>(t1->ic_pad)].number == "1");
+  CHECK(B.b.footprints[static_cast<std::size_t>(B.b.pads[static_cast<std::size_t>(t2->ic_pad)].footprint)].reference == "U2");
+  CHECK(B.b.pads[static_cast<std::size_t>(t2->ic_pad)].number == "3");
+  CHECK(B.b.footprints[static_cast<std::size_t>(B.b.pads[static_cast<std::size_t>(t3->ic_pad)].footprint)].reference == "U1");
+
+  // spread_unplaced_decaps preserves C2 on U2.3 and keeps C1 on U2 (moving it to U2.1, the unloaded U2 pad).
+  auto spread = ties;
+  spread_unplaced_decaps(B.b, spread, all, all, binds);
+  for (const auto& t : spread) {
+    const std::string& cap = B.b.footprints[static_cast<std::size_t>(t.cap_fp)].reference;
+    const auto& ic_pad = B.b.pads[static_cast<std::size_t>(t.ic_pad)];
+    const std::string& ic = B.b.footprints[static_cast<std::size_t>(ic_pad.footprint)].reference;
+    if (cap == "C2") {
+      CHECK(ic == "U2");
+      CHECK(ic_pad.number == "3");
+    } else if (cap == "C1") {
+      CHECK(ic == "U2");
+      CHECK(ic_pad.number == "1");
+    }
+  }
+  (void)u2;
+
+  // detect() honours bind overrides for ic_decoupling too.
+  const Catalogue& cat = builtin_catalogue();
+  const Detection d = detect(B.b, cat, &o);
+  const Instance* dc1 = find(d, B.b, "ic_decoupling", "C1");
+  const Instance* dc2 = find(d, B.b, "ic_decoupling", "C2");
+  const Instance* dc3 = find(d, B.b, "ic_decoupling", "C3");
+  REQUIRE(dc1);
+  REQUIRE(dc2);
+  REQUIRE(dc3);
+  CHECK(role_refs(B.b, *dc1, "ic") == "U2");
+  CHECK(role_refs(B.b, *dc2, "ic") == "U2");
+  CHECK(role_refs(B.b, *dc3, "ic") == "U1");
+  CHECK(d.override_unused.empty());
+
+  // Unused warning when bound cap doesn't share a supply net with the target IC.
+  const Overrides unused_ov = ovr(R"({"bind": {"C4": "U2"}})");
+  const Detection du = detect(B.b, cat, &unused_ov);
+  REQUIRE(du.override_unused.size() == 1);
+  CHECK(du.override_unused[0].find("C4") != std::string::npos);
+
+  // Validation errors.
+  for (const std::string bad : {
+           R"({"bind": ["C1"]})",
+           R"({"bind": {"": "U2"}})",
+           R"({"bind": {"C1": ""}})",
+           R"({"bind": {"C1": "U2."}})",
+           R"({"bind": {"C1": ".1"}})",
+           R"({"bind": {"C1": 42}})",
+       })
+    CHECK_THROWS_AS(ovr(bad), std::runtime_error);
+  CHECK_THROWS_AS(check_override_refs(ovr(R"({"bind": {"C1": "U99"}})"), B.b), std::runtime_error);
+  CHECK_THROWS_AS(check_override_refs(ovr(R"({"bind": {"C1": "U2.99"}})"), B.b), std::runtime_error);
 }
 
 TEST_CASE("evaluation: proximity measured, statuses follow the mode", "[crules]") {
@@ -818,5 +927,139 @@ TEST_CASE("ethernet: four layers, MagJack, through-hole magnetics", "[crules][et
     REQUIRE(e);
     INFO(e->detail);
     CHECK(e->detail.find("role magnetics not bound") != std::string::npos);
+  }
+}
+
+TEST_CASE("USB shield grounding and VBUS capacitor proximity (USB2-12/13, USBC-13/14)", "[crules]") {
+  const Catalogue& cat = builtin_catalogue();
+  {  // Floating shield pad fails USB2-12; VBUS capacitor binds vbus_cap and creates placement affinity for USB2-13.
+    Builder B;
+    B.add("J1", "Connector_USB:USB_Micro-B_Molex_47346-0001", "USB_Micro", {5 * MM, 40 * MM},
+          {{"1", "VBUS", "VBUS"}, {"2", "/D-", "D-"}, {"3", "/D+", "D+"}, {"5", "GND", "GND"}, {"S1", "", "Shield"}, {"S2", "GND", "Shield"}});
+    B.add("C10", "Capacitor_SMD:C_0603_1608Metric", "10uF", {18 * MM, 40 * MM}, {{"1", "VBUS", ""}, {"2", "GND", ""}});
+    const Detection d = detect(B.b, cat);
+    const Instance* usb = find(d, B.b, "usb2", "J1");
+    REQUIRE(usb);
+    CHECK(usb->role("shield"));
+    CHECK(role_refs(B.b, *usb, "vbus_cap") == "C10");
+
+    const Evaluation ev = evaluate(B.b, nullptr, cat, d, Mode::Soft);
+    const EffectiveRule* sh = rule_of(ev, d, B.b, "USB2-12", "J1");
+    REQUIRE(sh);
+    REQUIRE(sh->measure);
+    CHECK_FALSE(sh->measure->met);
+    CHECK(sh->status == Status::NotApplied);
+
+    const EffectiveRule* vc = rule_of(ev, d, B.b, "USB2-13", "J1");
+    REQUIRE(vc);
+    REQUIRE(vc->measure);
+    CHECK_FALSE(vc->measure->met);
+    CHECK(vc->status == Status::Applied);
+
+    bool has_vbus_aff = false;
+    for (const auto& a : placement_affinities(B.b, cat, d, Mode::Soft))
+      if (a.rule == "USB2-13") has_vbus_aff = true;
+    CHECK(has_vbus_aff);
+  }
+  {  // Grounded SMD shield pads with local GND vias satisfy USB2-12; THT shield tabs satisfy USBC-13.
+    Builder B;
+    const auto gnd = B.net("GND");
+    B.add("J1", "Connector_USB:USB_Micro-B_Molex_47346-0001", "USB_Micro", {5 * MM, 40 * MM},
+          {{"1", "VBUS", "VBUS"}, {"2", "/D-", "D-"}, {"3", "/D+", "D+"}, {"5", "GND", "GND"}, {"S1", "GND", "Shield"}, {"S2", "GND", "Shield"}});
+    B.b.vias.push_back(model::Via{{9 * MM, 40 * MM}, 600'000, 300'000, 0, 1, model::ViaType::Through, gnd});
+    B.b.vias.push_back(model::Via{{10 * MM, 41 * MM}, 600'000, 300'000, 0, 1, model::ViaType::Through, gnd});
+    B.add("C10", "Capacitor_SMD:C_0603_1608Metric", "10uF", {6 * MM, 40 * MM}, {{"1", "VBUS", ""}, {"2", "GND", ""}});
+
+    const Detection d = detect(B.b, cat);
+    const Evaluation ev = evaluate(B.b, nullptr, cat, d, Mode::Soft);
+    const EffectiveRule* sh = rule_of(ev, d, B.b, "USB2-12", "J1");
+    REQUIRE(sh);
+    REQUIRE(sh->measure);
+    CHECK(sh->measure->met);
+    CHECK(sh->status == Status::SatisfiedByBoard);
+  }
+  {  // USB-C receptacle with THT shield tabs and VBUS cap binds USBC-13 / USBC-14.
+    Builder B;
+    B.add("J2", "Connector_USB:USB_C_Receptacle_HRO_TYPE-C-31-M-12", "USB_C", {5 * MM, 20 * MM},
+          {{"A4", "VBUS", "VBUS"}, {"A5", "/CC1", "CC1"}, {"A6", "/D+", "D+"}, {"A7", "/D-", "D-"}, {"S1", "GND", "Shield"}, {"S2", "GND", "Shield"}}, false);
+    B.add("C11", "Capacitor_SMD:C_0603_1608Metric", "10uF", {20 * MM, 20 * MM}, {{"1", "VBUS", ""}, {"2", "GND", ""}});
+    const Detection d = detect(B.b, cat);
+    const Instance* usbc = find(d, B.b, "usb3_typec", "J2");
+    REQUIRE(usbc);
+    CHECK(role_refs(B.b, *usbc, "vbus_cap") == "C11");
+    const Evaluation ev = evaluate(B.b, nullptr, cat, d, Mode::Soft);
+    const EffectiveRule* sh = rule_of(ev, d, B.b, "USBC-13", "J2");
+    REQUIRE(sh);
+    REQUIRE(sh->measure);
+    CHECK(sh->measure->met);
+    CHECK(sh->status == Status::SatisfiedByBoard);
+    const EffectiveRule* vc = rule_of(ev, d, B.b, "USBC-14", "J2");
+    REQUIRE(vc);
+    REQUIRE(vc->measure);
+    CHECK_FALSE(vc->measure->met);
+    CHECK(vc->status == Status::Applied);
+  }
+}
+
+TEST_CASE("power-entry protection chain order and fuse proximity (PWR-05, FUSE-02)", "[crules]") {
+  const Catalogue& cat = builtin_catalogue();
+  auto build_chain = [&](double x_fuse, double x_tvs, double x_rev, double x_cap) {
+    Builder B;
+    B.add("J1", "Connector_BarrelJack:BarrelJack_Horizontal", "12V_IN", {10 * MM, 30 * MM},
+          {{"1", "+12V_RAW", "VIN"}, {"2", "GND", "GND"}}, false);
+    B.add("F1", "Fuse:Fuse_1206_3216Metric", "2A", {static_cast<Coord>(x_fuse * MM), 30 * MM},
+          {{"1", "+12V_RAW", "1"}, {"2", "+12V_FUSED", "2"}});
+    B.add("D1", "Diode_SMD:D_SMB", "SMBJ15A", {static_cast<Coord>(x_tvs * MM), 30 * MM},
+          {{"1", "+12V_FUSED", "K"}, {"2", "GND", "A"}});
+    B.add("D2", "Diode_SMD:D_SMA", "SS34", {static_cast<Coord>(x_rev * MM), 30 * MM},
+          {{"1", "+12V_FUSED", "A"}, {"2", "+12V", "K"}});
+    B.add("C1", "Capacitor_SMD:C_1206_3216Metric", "47uF", {static_cast<Coord>(x_cap * MM), 30 * MM},
+          {{"1", "+12V", "1"}, {"2", "GND", "2"}});
+    return B;
+  };
+
+  {  // Monotonic order: J1 (10) -> F1 (16) -> D1 TVS (22) -> D2 rev_pol (28) -> C1 bulk (34).
+    Builder B = build_chain(16.0, 22.0, 28.0, 34.0);
+    const Detection d = detect(B.b, cat);
+    const Instance* pwr = find(d, B.b, "power_path", "J1");
+    REQUIRE(pwr);
+    CHECK(role_refs(B.b, *pwr, "connector") == "J1");
+    CHECK(role_refs(B.b, *pwr, "fuse") == "F1");
+    CHECK(role_refs(B.b, *pwr, "tvs") == "D1");
+    CHECK(role_refs(B.b, *pwr, "rev_pol") == "D2");
+    CHECK(role_refs(B.b, *pwr, "bulk_cap") == "C1");
+
+    const Instance* fuse = find(d, B.b, "fuse", "F1");
+    REQUIRE(fuse);
+    CHECK(role_refs(B.b, *fuse, "input") == "J1");
+
+    const Evaluation ev = evaluate(B.b, nullptr, cat, d, Mode::Soft);
+    const EffectiveRule* p5 = rule_of(ev, d, B.b, "PWR-05", "J1");
+    REQUIRE(p5);
+    REQUIRE(p5->measure);
+    CHECK(p5->measure->met);
+    CHECK(p5->status == Status::SatisfiedByBoard);
+
+    const EffectiveRule* f2 = rule_of(ev, d, B.b, "FUSE-02", "F1");
+    REQUIRE(f2);
+    REQUIRE(f2->measure);
+    CHECK(f2->measure->met);
+    CHECK(f2->status == Status::Applied);
+  }
+  {  // Inverted order: TVS placed closer to J1 (14) than Fuse F1 (25) violates PWR-05 and FUSE-02.
+    Builder B = build_chain(25.0, 14.0, 30.0, 36.0);
+    const Detection d = detect(B.b, cat);
+    const Evaluation ev = evaluate(B.b, nullptr, cat, d, Mode::Soft);
+    const EffectiveRule* p5 = rule_of(ev, d, B.b, "PWR-05", "J1");
+    REQUIRE(p5);
+    REQUIRE(p5->measure);
+    CHECK_FALSE(p5->measure->met);
+    CHECK(p5->status == Status::NotApplied);
+    CHECK(p5->detail.find("tvs closer to connector than fuse") != std::string::npos);
+
+    const EffectiveRule* f2 = rule_of(ev, d, B.b, "FUSE-02", "F1");
+    REQUIRE(f2);
+    REQUIRE(f2->measure);
+    CHECK_FALSE(f2->measure->met);
   }
 }

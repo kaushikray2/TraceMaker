@@ -8,9 +8,12 @@
 
 // tracemaker: command-line front end. Subcommands grow with the roadmap (route, place, bench, serve, replay).
 #include <CLI/CLI.hpp>
-#include <fcntl.h>
-#include <sys/wait.h>
-#include <unistd.h>
+#if !defined(_WIN32)
+#  include <fcntl.h>
+#  include <sys/wait.h>
+#  include <unistd.h>
+#endif
+#include "core/platform.hpp"
 
 #include <chrono>
 #include <cstdio>
@@ -28,6 +31,7 @@
 #include "app/inspect.hpp"
 #include "advice/advice.hpp"
 #include "analysis/escape_proof.hpp"
+#include "analysis/layout_rules.hpp"
 #include "analysis/return_path.hpp"
 #include "app/route_job.hpp"
 #include "app/batch.hpp"
@@ -37,8 +41,10 @@
 #include "core/rng.hpp"
 #include "crules/engine.hpp"
 #include "drc/drc.hpp"
+#include "drc/fab_presets.hpp"
 #include "drc/refill.hpp"
 #include "io/kicad/project_reader.hpp"
+#include "io/kicad/sch_backannotate.hpp"
 #include "io/srj/srj.hpp"
 #include "route/layer_limits.hpp"
 #include "route/router.hpp"
@@ -49,6 +55,8 @@
 #include "server/viewer_server.hpp"
 #include "learn/knowledge_base.hpp"
 #include "passes/close_gaps.hpp"
+#include "passes/silk.hpp"
+#include "app/build_cmd.hpp"
 #include "passes/style.hpp"
 #include "route/cut_test.hpp"
 #include "route/diff_pair.hpp"
@@ -818,6 +826,29 @@ std::vector<tmk::app::tui::Field> tui_fields(CLI::App& cmd) {
 // What the command-line parser says about `args` (subcommand first), without touching this process: the variables
 // the options are bound to keep their defaults for the run that may follow. Empty if the arguments parse.
 std::string cli_check(CLI::App& app, const std::vector<std::string>& args) {
+#if defined(_WIN32)
+  // No fork() on Windows: check required options without mutating bound variables.
+  if (args.empty()) return {};
+  const CLI::App* sub = app.get_subcommand_no_throw(args[0]);
+  if (!sub) return {};
+  auto has_flag = [&](const CLI::Option* opt) {
+    if (opt->get_positional()) {
+      for (std::size_t i = 1; i < args.size(); ++i)
+        if (!args[i].empty() && args[i][0] != '-') return true;
+      return false;
+    }
+    for (std::size_t i = 1; i < args.size(); ++i) {
+      for (const auto& s : opt->get_snames())
+        if (args[i] == "-" + s) return true;
+      for (const auto& l : opt->get_lnames())
+        if (args[i] == "--" + l || args[i].rfind("--" + l + "=", 0) == 0) return true;
+    }
+    return false;
+  };
+  for (const CLI::Option* opt : sub->get_options())
+    if (opt->get_required() && !has_flag(opt)) return opt->get_name() + " is required";
+  return {};
+#else
   int fd[2];
   if (::pipe(fd) != 0) return {};
   std::fflush(nullptr);
@@ -851,6 +882,7 @@ std::string cli_check(CLI::App& app, const std::vector<std::string>& args) {
   for (char& c : msg)
     if (c == '\n') c = ' ';
   return msg;
+#endif
 }
 
 // The arguments an options file stands for (`route --config`, doc 02 §2.1): one `name = value` per line. An option
@@ -891,7 +923,13 @@ std::vector<std::string> config_args(CLI::App& cmd, const std::string& path) {
 // user asked for, if any.
 // Starts `tracemaker route ARGS` in a process of its own (two forks: it is no child of the screen, which may end first),
 // in `dir` when given, with its output going to `log`. Returns the pid of the route process, or -1.
-pid_t start_route_in_background(const std::vector<std::string>& args, const std::string& dir, const std::string& log) {
+int start_route_in_background(const std::vector<std::string>& args, const std::string& dir, const std::string& log) {
+#if defined(_WIN32)
+  (void)args;
+  (void)dir;
+  (void)log;
+  return -1;
+#else
   int fd[2];
   if (::pipe(fd) != 0) return -1;
   const pid_t first = ::fork();
@@ -914,7 +952,8 @@ pid_t start_route_in_background(const std::vector<std::string>& args, const std:
     std::vector<char*> av;
     for (auto& a : all) av.push_back(a.data());
     av.push_back(nullptr);
-    ::execv("/proc/self/exe", av.data());
+    const std::string self = tmk::platform::executable_path().string();
+    ::execv(self.empty() ? "/proc/self/exe" : self.c_str(), av.data());
     ::_exit(127);
   }
   ::close(fd[1]);
@@ -923,7 +962,8 @@ pid_t start_route_in_background(const std::vector<std::string>& args, const std:
   ::close(fd[0]);
   int st = 0;
   ::waitpid(first, &st, 0);
-  return pid;
+  return static_cast<int>(pid);
+#endif
 }
 
 int cmd_tui(CLI::App& app, CLI::App& route, const std::string& board, const std::string& out, const std::string& config,
@@ -1047,7 +1087,7 @@ int cmd_tui(CLI::App& app, CLI::App& route, const std::string& board, const std:
       for (const auto& f : m.fields())
         if (f.arg == "--output") output = f.value;
       const std::string log = (output.empty() ? std::string("tracemaker-route") : output) + ".log";
-      const pid_t pid = start_route_in_background(m.args(), dir, log);
+      const int pid = start_route_in_background(m.args(), dir, log);
       jobs_status = pid > 0 ? "started route as pid " + std::to_string(pid) + ", its output in " + (dir.empty() ? log : (fs::path(dir) / log).string())
                             : std::string("cannot start the route process");
       std::fprintf(stderr, "%s\n%s\n", m.command_line().c_str(), jobs_status.c_str());
@@ -1063,7 +1103,11 @@ int cmd_tui(CLI::App& app, CLI::App& route, const std::string& board, const std:
     std::fprintf(stderr, "%s\n", m.command_line().c_str());
     next = m.args();
     next.insert(next.begin(), "route");
-    if (!m.workdir().empty() && ::chdir(m.workdir().c_str()) != 0) throw std::runtime_error("cannot enter " + m.workdir());
+    if (!m.workdir().empty()) {
+      std::error_code ec;
+      std::filesystem::current_path(m.workdir(), ec);
+      if (ec) throw std::runtime_error("cannot enter " + m.workdir());
+    }
   }
   return 0;
 }
@@ -1355,6 +1399,10 @@ static int run_main(int argc, char** argv) {
                     "Coupled pairs: a pair that finds no coupled path is tried again with legs of up to this reach and pad exits (0 = no retry)")
       ->check(CLI::Range(0.0, 50.0));
   route->add_flag("--pair-pad-exits", ropt.pair_pad_exits, "Coupled pairs: legs may leave an end pad straight out in any of 8 directions before turning to the pair");
+  std::string r_router_mode;
+  route->add_option("--router-mode", r_router_mode,
+                    "Routing strategy: astar (default), global (coarse corridors), global-confine (corridor-confined first pass), or global-congestion (tile congestion map)")
+      ->check(CLI::IsMember({"astar", "global", "global-confine", "global-congestion"}));
   route->add_flag("--global", ropt.global_route, "Global routing first: detailed search follows coarse corridors");
   route->add_flag("--global-confine", ropt.global_confine, "With --global: confine each connection's first search to its corridor (experimental)")->group("");
   route->add_flag("--global-corridor-only", ropt.global_strict_corridor_only, "With --global-confine: a corridor failure goes straight to negotiation (experimental)")->group("");
@@ -1406,6 +1454,10 @@ static int run_main(int argc, char** argv) {
   route->add_flag("--soft-zones", ropt.soft_zones, "Zone fills do not block other nets (refill the zones afterwards); unused fills become plane targets");
   bool r_no_repair = false;
   route->add_flag("--no-refill-repair", r_no_repair, "With --soft-zones: only count what the zone refill leaves unconnected, do not route it");
+  bool r_island_repair = false;
+  route->add_flag("--island-repair", r_island_repair,
+                  "With --soft-zones and --repair: run the repair windows on what is still open after the refill repair (pads in pour islands), "
+                  "on a time limit of their own (doc 18 §23 H5)");
   route->add_flag("--via-in-pad", ropt.via_in_pad, "Inner balls / enclosed SMD pads may take a minimum-size via in the pad (needs filled, capped vias)");
   route->add_flag("--keep-vias-off-pads", ropt.vias_off_pads, "Vias keep clear of SMD pads narrower than --vias-off-pads-below (via-in-pad excepted)");
   route->add_option("--vias-off-pads-below", ropt.vias_off_pads_below_mm, "Pad width (mm) below which --keep-vias-off-pads applies (default 2)");
@@ -1476,6 +1528,16 @@ static int run_main(int argc, char** argv) {
   route->add_flag("--buses", r_job.detect_buses, "Experimental. Also find buses in the net names: nets differing only in a trailing index, four or more between the same two components");
   route->add_flag("--bus-first", ropt.bus_first, "Route the buses before everything else (default: each bus where the router's order puts its first connection)");
   route->add_option("--bus-skew-mm", r_job.bus_skew_mm, "Length-match the --bus groups: meanders until their lengths (tracks and via height, as KiCad's skew check) differ by at most this (0 = only the board's custom skew rules)");
+  route->add_flag("--xsignals", r_job.xsignals, "Stitch signal paths across two-pin series passives (R/C/L/FB) for end-to-end bus skew matching and return-path audits");
+  route->add_option("--xsignal-group", r_job.xsignal_groups, "Cross-passive xSignal group as NAME=PATTERN (repeatable, e.g. 'DQ=DQ[0-7]')");
+  route->add_option("--xsignal-skew-mm", r_job.xsignal_skew_mm, "Skew limit in mm for --xsignal-group / stitched --xsignals (0 = bus skew or report only)");
+  route->add_flag("--route-guides", r_job.route_guides, "Read corridor route guides from KiCad user layers (text labels starting with 'guide:<PATTERN>')");
+  route->add_option("--route-guide", r_job.route_guide_specs, "Corridor route guide as PATTERN:x1,y1;x2,y2[:width=MM][:hard][:layer=L] (repeatable)");
+  route->add_option("--swap-pins", r_job.swap_pins, "Pre-route swappable pin group as REF:P1,P2[,P3...] (repeatable, e.g. 'U1:1,2,3,4')");
+  route->add_option("--swap-pins-file", r_job.swap_pins_file, "JSON or CSV file of swappable pin groups for pre-route ratsnest untangling");
+  route->add_flag("--auto-swap-passives", r_job.auto_swap_passives, "Automatically flip symmetric two-pin non-polarized passives (R/C/L/FB) when it reduces crossings/wirelength");
+  route->add_option("--swap-report", r_job.swap_report_out, "Write JSON pin-swap back-annotation report to FILE");
+  route->add_option("--max-neck-mm", r_job.max_neck_mm, "Maximum neck-down length in mm: splits long narrowed tracks so their body widens to class width and flags runs exceeding this (0 = off)");
   route->add_flag("!--no-field", ropt.field_heuristic, "Use the octile heuristic only (no cost-to-go fields)");
   int r_threads = 8;
   std::string r_kb = tmk::learn::KnowledgeBase::default_path();
@@ -1648,11 +1710,56 @@ static int run_main(int argc, char** argv) {
   route->add_option("--octilinear-min-leg", r_job.octilinear_min_leg, "With --octilinear: the shortest leg a dogleg may have, in track widths (default 0.5; 0 = any)")
       ->check(CLI::Range(0.0, 20.0));
   route->add_flag("--optimize-copper", r_job.optimize_copper, "Post-route optimisation (Phase 4A): collapse via jogs and merge collinear tracks in the new copper; kept only if no net gains unconnected items");
+  route->add_flag("--gloss", r_job.gloss,
+                  "After routing: eliminate redundant via pairs and THT-pad vias by layer pushing, merge collinear segments, straighten octilinear jogs, "
+                  "and center axis-aligned tracks in their channels (exact DRC checked)");
+  route->add_flag("--centerline-stubs", r_job.centerline_stubs,
+                  "Before routing: emit DRC-clean exact centerline escape stubs out of tight fine-pitch SMD pads with zero lateral slack");
+  route->add_flag("--replicate-channels", r_job.replicate_channels,
+                  "Before routing: detect repeated isomorphic sub-circuits, route the template channel first, and replicate DRC-clean copper onto replicas");
+  route->add_flag("--crosstalk-audit", r_job.crosstalk_audit,
+                  "After routing: run a geometric 3W parallel-run crosstalk audit and include findings in the summary/log");
+  route->add_option("--crosstalk-max-mm", r_job.crosstalk_max_mm,
+                    "With --crosstalk-audit: flag accumulated parallel runs closer than 3W longer than this (mm, default 5.0)")
+      ->check(CLI::NonNegativeNumber);
+  route->add_option("--net-current", r_job.net_currents,
+                    "Current-aware power sizing as PATTERN=AMPS (e.g. '+5V=3.0'); computes IPC-2221 trace width from stackup copper weight (repeatable)");
+  route->add_option("--temp-rise-c", r_job.temp_rise_c,
+                    "Allowed temperature rise (deg C, default 10) used with --net-current IPC-2221 trace sizing")
+      ->check(CLI::Range(0.5, 100.0));
+  route->add_flag("--power-vias", r_job.power_vias,
+                  "With --net-current: add DRC-clean parallel via arrays at high-current layer transitions exceeding --via-current-a");
+  route->add_option("--via-current-a", r_job.via_current_a,
+                    "Rated current per via in Amps (default 1.0) for --power-vias parallel via arrays")
+      ->check(CLI::PositiveNumber);
+  route->add_option("--fab-preset", r_job.fab_preset,
+                    "Apply a fab-house DFM capability floor before routing (e.g. jlcpcb-2l, jlcpcb-4l, pcbway-std, oshpark-4l; see `tracemaker dfm --list`)");
+  route->add_flag("--layout-audit", r_job.layout_audit,
+                  "After routing: audit the board against the 11 PCB layout rules (#101-#111) and include findings in the summary/log");
+  route->add_flag("--decap-vias", r_job.decap_vias,
+                  "After routing: place DRC-clean GND vias + stubs immediately adjacent to decoupling capacitor GND pads");
+  route->add_flag("--edge-via-fence", r_job.edge_via_fence,
+                  "After routing: place a DRC-clean ground stitching via fence along Edge.Cuts (skipping antenna/keep-out areas)");
+  route->add_option("--edge-fence-pitch-mm", r_job.edge_fence_pitch_mm,
+                    "Spacing between perimeter GND fence vias in mm (default 5.0) with --edge-via-fence")
+      ->check(CLI::PositiveNumber);
+  route->add_flag("--thermal-vias", r_job.thermal_vias,
+                  "After routing: populate DRC-clean thermal via arrays inside exposed QFN/DFN/regulator thermal pads");
   route->add_option("--widen-net", r_job.widen_nets, "With --widen-power: target width for nets as PATTERN=WIDTH_MM, e.g. '+5V=0.8' or 'VBUS*=1' (repeatable)");
   route->add_option("--stitch-vias", r_job.stitch_vias,
-                    "After routing: add stitching vias. planes: vias of a plane's net on a grid where its fills overlap on two or more layers; "
-                    "return: a plane via near each via of the nets that need a reference plane (component rules, --stitch-return); all: both")
-      ->check(CLI::IsMember({"planes", "return", "all"}));
+                    "After routing: add stitching vias, a comma list. planes: vias of a plane's net on a grid where its fills overlap on two or more "
+                    "layers; islands: one via for each piece of a fill that holds a pad but is cut off from its net, where the net's main fill lies "
+                    "under it; return: a plane via near each via of the nets that need a reference plane (component rules, --stitch-return); "
+                    "all: planes,return");
+  route->add_option("--pour-after", r_job.pour_after,
+                    "Copper layers (comma list) whose pours the routing pass does not see: a pad there reaches its net's plane on another "
+                    "layer by a via instead of through a pour that later tracks can cut into pockets; the refill and repairs see them (D202)");
+  route->add_flag("--thermal-lanes", r_job.thermal_lanes,
+                  "Before routing, keep min_resolved_spokes of each thermal-relief pad's spoke corridors free of other nets' tracks and vias "
+                  "(KiCad's starved_thermal; doc 18 §23 H7)");
+  route->add_option("--rf-nets", r_job.rf_nets,
+                    "RF nets, routed first at their class width (no neck-down), with no vias and no track on an inner layer: auto (the nets of a "
+                    "class named RF*, *_RF*, ANT*, *50R or *50OHM) or comma-separated net patterns (doc 18 §23 H4)");
   route->add_option("--stitch-pitch", r_job.stitch_pitch_mm, "Grid pitch of plane stitching vias, mm (default 5.08, the catalogue's value)")->check(CLI::PositiveNumber);
   route->add_option("--stitch-distance", r_job.stitch_distance_mm, "Return-path stitching: largest distance from a signal via to its plane via, mm (default: the rule's, else 5.08)")
       ->check(CLI::PositiveNumber);
@@ -1712,6 +1819,7 @@ static int run_main(int argc, char** argv) {
   rp_cmd->add_option("--nets", rp_opt.name_patterns, "Nets to analyse, KiCad wildcards, comma separated (e.g. 'DDR*,*CLK*')")->delimiter(',');
   rp_cmd->add_option("--netclass", rp_opt.net_classes, "Also the nets of these net classes")->delimiter(',');
   rp_cmd->add_flag("--diff-pairs", rp_opt.diff_pairs, "Also the nets that are halves of a differential pair (names ending in P/N or +/-)");
+  rp_cmd->add_flag("--xsignals", rp_opt.follow_xsignals, "Follow selected nets across two-pin series passives (R/C/L/FB)");
   rp_cmd->add_option("--reference-layer", rp_refs, "PATTERN=LAYER: the reference layer of the nets that match, instead of the adjacent layer with the most copper under the trace (repeatable)");
   rp_cmd->add_option("--stitch-radius-mm", rp_opt.stitch_radius_mm, "How far a stitching via or a capacitor may be from a layer change (default 5)")->check(CLI::PositiveNumber);
   rp_cmd->add_option("--warn-detour-mm", rp_opt.warn_detour_mm, "Warn when a net's return detours more than this (default 2)");
@@ -1865,6 +1973,44 @@ static int run_main(int argc, char** argv) {
   layers_cmd->add_option("board", ly_in)->required()->check(CLI::ExistingFile);
   layers_cmd->add_option("--count", ly_count, "Copper layers of the copy (even, 2 to 32)")->required()->check(CLI::Range(2, 32));
   layers_cmd->add_option("-o,--output", ly_out, "Output .kicad_pcb (the board's .kicad_pro and .kicad_dru are copied next to it)")->required();
+  auto* build_cmd = app.add_subcommand("build", "From parked parts to a judged module in one command: board setup (outline, keep-in, planes), "
+                                                  "placement, routing, silkscreen tidy and KiCad's DRC with schematic parity (doc 18 §23 H9)");
+  tmk::app::BuildOptions bo;
+  build_cmd->add_option("board", bo.board, "Input .kicad_pcb (parts parked, as after updating the board from the schematic)")->required()->check(CLI::ExistingFile);
+  build_cmd->add_option("-o,--output", bo.out_dir, "Output folder: <name>.kicad_pcb is the result; each step's files, logs and build.json beside it")->required();
+  build_cmd->add_option("--outline", [&bo](const std::vector<std::string>& v) {
+    const auto x = v.front().find('x');
+    if (x == std::string::npos) return false;
+    bo.outline_w = std::stod(v.front().substr(0, x));
+    bo.outline_h = std::stod(v.front().substr(x + 1));
+    return bo.outline_w > 0 && bo.outline_h > 0;
+  }, "Add an Edge.Cuts rectangle WxH mm centred on --centre (the board must have no outline yet)");
+  build_cmd->add_option("--centre", bo.centre, "With --outline: the footprint whose origin is the board's centre (locked)");
+  build_cmd->add_option("--keep-in-mm", bo.keep_in_mm, "Keep footprints this far inside the outline (rule areas; castellations)")->check(CLI::NonNegativeNumber);
+  build_cmd->add_option("--planes", bo.planes, "Plane zones as LAYER=NET, comma-separated, e.g. F.Cu=GND,In1.Cu=GND,B.Cu=GND (solid pad connection)");
+  build_cmd->add_option("--plane-inset-mm", bo.plane_inset_mm, "Planes: inset from the outline (default 0.25)");
+  build_cmd->add_option("--netlist", bo.netlist, "KiCad netlist for pin types (default: <name>.net next to the board)");
+  build_cmd->add_option("--rf-nets", bo.rf_nets, "RF nets for placement and routing: auto (default), patterns, or '' for none");
+  build_cmd->add_option("--no-tracks-on", bo.no_tracks_on, "Copper layers routing leaves to the planes, e.g. In1.Cu");
+  build_cmd->add_option("--place-time", bo.place_time_s, "Time stop of the placement's routability loop, s (default 1800)");
+  build_cmd->add_option("--route-work", bo.route_work, "Routing work budget (default 50000000)");
+  build_cmd->add_option("--route-time", bo.route_time_s, "Routing time stop, s (default 600)");
+  build_cmd->add_option("--threads", bo.threads, "Threads (default 16)");
+  build_cmd->add_option("--seed", bo.seed, "Seed (default 1)");
+  build_cmd->add_option("--decap-hold-pct", bo.decap_hold_pct, "Placement: extra cost of a decoupling tie past 1.5 mm, percent (default 1500)")
+      ->check(CLI::Range(0, 10000));
+  build_cmd->add_option("--place-args", bo.place_args, "Extra tracemaker-place options for the placement step (one string; later options win)");
+  build_cmd->add_option("--route-args", bo.route_args, "Extra tracemaker route options for the routing step (one string; later options win)");
+  build_cmd->add_flag("!--no-silk", bo.silk, "Skip the silkscreen tidy pass");
+  build_cmd->add_flag("!--no-drc", bo.drc, "Skip KiCad's DRC");
+  auto* silk_cmd = app.add_subcommand("silk", "Move reference designators off pads, other silkscreen and other text after placement; "
+                                                "hide those with no free place and name them (doc 18 §23 H10)");
+  std::string sk_in, sk_out, sk_json;
+  bool sk_keep = false;
+  silk_cmd->add_option("board", sk_in)->required()->check(CLI::ExistingFile);
+  silk_cmd->add_option("-o,--output", sk_out, "Output .kicad_pcb (the board's .kicad_pro and .kicad_dru are copied next to it)")->required();
+  silk_cmd->add_option("--json", sk_json, "Write the changes as JSON");
+  silk_cmd->add_flag("--no-hide", sk_keep, "Leave a reference with no free place where it is instead of hiding it");
   auto* srj_in = app.add_subcommand("srj-import", "Convert a Simple Route JSON problem (tscircuit) to a KiCad board with its project and rules");
   std::string si_in, si_out, si_json;
   double si_clearance = -1, si_hole = -1;
@@ -1921,6 +2067,31 @@ static int run_main(int argc, char** argv) {
   auto* t_keys_opt = tui->add_option("--keys", t_keys, "Test: take these keys instead of opening the terminal, then print the command")->group("");
   bool t_jobs = false;
   tui->add_flag("--jobs", t_jobs, "Open on the jobs screen: this user's route runs, what each has left, its options and what to change on a rerun");
+
+  auto* backann_cmd = app.add_subcommand("backannotate", "Back-annotate pin swaps from --swap-report JSON into KiCad schematic (.kicad_sch) files losslessly");
+  std::string ba_report;
+  std::vector<std::string> ba_schs;
+  bool ba_dry_run = false, ba_json = false;
+  backann_cmd->add_option("swap_report", ba_report, "Swap report JSON written by `route --swap-report`")->required();
+  backann_cmd->add_option("schematics", ba_schs, "One or more .kicad_sch files to update in place")->required();
+  backann_cmd->add_flag("--dry-run", ba_dry_run, "Compute and print what would change without modifying any file");
+  backann_cmd->add_flag("--json", ba_json, "Print summary as JSON");
+
+  auto* dfm_cmd = app.add_subcommand("dfm", "Audit a board against a fab-house DFM capability preset (JLCPCB, PCBWay, OSH Park, Eurocircuits)");
+  std::string dfm_board;
+  std::string dfm_preset = "jlcpcb-2l";
+  bool dfm_list = false, dfm_json = false;
+  dfm_cmd->add_option("board", dfm_board, "Input .kicad_pcb file");
+  dfm_cmd->add_option("--preset", dfm_preset, "Fab preset id (default jlcpcb-2l; see --list)");
+  dfm_cmd->add_flag("--list", dfm_list, "List all built-in fab-house presets and their minimum capabilities");
+  dfm_cmd->add_flag("--json", dfm_json, "Print report as JSON");
+
+  auto* layout_cmd = app.add_subcommand("layout-audit", "Audit a KiCad PCB against all 11 PCB layout rules (#101-#111)");
+  std::string la_board;
+  bool la_json = false, la_strict = false;
+  layout_cmd->add_option("board", la_board, "Input .kicad_pcb file")->required();
+  layout_cmd->add_flag("--json", la_json, "Print full findings as JSON");
+  layout_cmd->add_flag("--strict", la_strict, "Exit with status 2 if any error-severity finding is reported");
 
   // The documented exit-code matrix (see route --help): 0 = done / every connection routed, 1 = the job
   // failed to run, 2 = usage error, 3 = connections remain open. CLI11's own parse-error codes are an
@@ -2018,6 +2189,33 @@ static int run_main(int argc, char** argv) {
     if (*style_cmd) return cmd_style(sty_board, sty_json, sty_conn);
     if (*close_cmd) return cmd_close(cg_in, cg_out, cg_json, cg_pitch, cg_slack, cg_layers, cg_nets);
     if (*layers_cmd) return cmd_layers(ly_in, ly_count, ly_out);
+    if (*build_cmd) {
+      bo.self = tmk::platform::executable_path().string();
+      return tmk::app::cmd_build(bo);
+    }
+    if (*silk_cmd) {
+      auto lb = tmk::io::read_board_file(sk_in);
+      tmk::passes::SilkOptions so;
+      so.hide_when_stuck = !sk_keep;
+      const auto r = tmk::passes::tidy_references(lb, so);
+      lb.doc.save(sk_out);
+      for (const char* ext : {".kicad_pro", ".kicad_dru"}) {
+        const std::filesystem::path src = std::filesystem::path(sk_in).replace_extension(ext), dst = std::filesystem::path(sk_out).replace_extension(ext);
+        if (std::filesystem::exists(src) && std::filesystem::absolute(src) != std::filesystem::absolute(dst))
+          std::filesystem::copy_file(src, dst, std::filesystem::copy_options::overwrite_existing);
+      }
+      std::printf("silk: %d references checked, %d clear, %d moved, %d hidden, %d left (no place), %d skipped (back side or odd angle)\n", r.checked, r.clear,
+                  r.moved, r.hidden, r.stuck, r.skipped);
+      for (const auto& c : r.changes)
+        if (c.action != "moved") std::printf("  %s: %s\n", c.ref.c_str(), c.action.c_str());
+      if (!sk_json.empty()) {
+        nlohmann::json ch = nlohmann::json::array();
+        for (const auto& c : r.changes) ch.push_back({{"ref", c.ref}, {"action", c.action}, {"x_mm", c.x_mm}, {"y_mm", c.y_mm}, {"angle", c.angle}});
+        std::ofstream(sk_json) << nlohmann::json{{"checked", r.checked}, {"clear", r.clear}, {"moved", r.moved}, {"hidden", r.hidden},
+                                                 {"stuck", r.stuck}, {"skipped", r.skipped}, {"changes", ch}}.dump(1) << "\n";
+      }
+      return 0;
+    }
     if (*walled_cmd) return cmd_walled(wa_board, wa_pins, wa_soft, wa_vip, wa_json);
     if (*cuts_cmd) return cmd_cuts(cu_board, cu_rules, cu_clearance, cu_max_gap, cu_json);
     if (*fit_cmd) return cmd_fit_rules(fi_board, fi_from, fi_json);
@@ -2030,6 +2228,88 @@ static int run_main(int argc, char** argv) {
       const auto j = tmk::app::classify_open_connections(ca_board, ca_opt, true);
       if (!ca_json.empty()) std::ofstream(ca_json) << j.dump(1) << "\n";
       return 0;
+    }
+    if (*backann_cmd) {
+      const auto swaps = tmk::io::kicad::read_swap_report(ba_report);
+      const auto r = tmk::io::kicad::backannotate_schematics(ba_schs, swaps, ba_dry_run);
+      if (ba_json) {
+        nlohmann::json j = {{"applied_label_swaps", r.applied_label_swaps},
+                            {"applied_passive_flips", r.applied_passive_flips},
+                            {"applied", r.applied},
+                            {"skipped", r.skipped},
+                            {"modified_files", r.modified_files},
+                            {"dry_run", ba_dry_run}};
+        std::printf("%s\n", j.dump(2).c_str());
+      } else {
+        std::printf("backannotate%s: %d label swap(s), %d passive flip(s), %zu skipped, %zu file(s) %s\n",
+                    ba_dry_run ? " (dry-run)" : "", r.applied_label_swaps, r.applied_passive_flips, r.skipped.size(),
+                    r.modified_files.size(), ba_dry_run ? "would be modified" : "modified");
+        for (const auto& s : r.applied) std::printf("  applied: %s\n", s.c_str());
+        for (const auto& s : r.skipped) std::printf("  skipped: %s\n", s.c_str());
+      }
+      return 0;
+    }
+    if (*dfm_cmd) {
+      if (dfm_list) {
+        if (dfm_json) {
+          nlohmann::json arr = nlohmann::json::array();
+          for (const auto& p : tmk::drc::all_fab_presets()) {
+            arr.push_back({{"id", p.id}, {"name", p.name}, {"description", p.description},
+                           {"min_track_mm", tmk::nm_to_mm(p.min_track_width)}, {"min_clearance_mm", tmk::nm_to_mm(p.min_clearance)},
+                           {"min_via_mm", tmk::nm_to_mm(p.min_via_diameter)}, {"min_drill_mm", tmk::nm_to_mm(p.min_via_drill)},
+                           {"min_annular_mm", tmk::nm_to_mm(p.min_annular_width)}, {"min_hole_clearance_mm", tmk::nm_to_mm(p.min_hole_clearance)},
+                           {"min_edge_mm", tmk::nm_to_mm(p.min_edge_clearance)}});
+          }
+          std::printf("%s\n", arr.dump(2).c_str());
+        } else {
+          std::printf("%-16s  %-28s  track   clear   via/drill   annular  edge\n", "Preset", "Fab / Tier");
+          for (const auto& p : tmk::drc::all_fab_presets()) {
+            std::printf("%-16s  %-28s  %.3f   %.3f   %.3f/%.3f  %.3f    %.3f mm\n",
+                        p.id.c_str(), p.name.c_str(), tmk::nm_to_mm(p.min_track_width), tmk::nm_to_mm(p.min_clearance),
+                        tmk::nm_to_mm(p.min_via_diameter), tmk::nm_to_mm(p.min_via_drill),
+                        tmk::nm_to_mm(p.min_annular_width), tmk::nm_to_mm(p.min_edge_clearance));
+          }
+        }
+        return 0;
+      }
+      if (dfm_board.empty()) throw std::invalid_argument("dfm: give a .kicad_pcb file, or pass --list");
+      const auto* fp = tmk::drc::find_fab_preset(dfm_preset);
+      if (!fp) {
+        std::string valid;
+        for (const auto& p : tmk::drc::all_fab_presets()) valid += (valid.empty() ? "" : ", ") + p.id;
+        throw std::invalid_argument("dfm: unknown preset '" + dfm_preset + "' (valid: " + valid + ")");
+      }
+      const auto lb = tmk::io::read_board_file(dfm_board);
+      const auto rules = tmk::io::read_design_rules(dfm_board);
+      const auto dfm_rep = tmk::drc::check_fab_dfm(lb.board, rules, *fp);
+      if (dfm_json) {
+        std::printf("%s\n", tmk::drc::fab_dfm_json(dfm_rep, *fp).dump(2).c_str());
+      } else {
+        std::printf("dfm (%s — %s): %s (%d violation%s, %d unconnected)\n",
+                    fp->id.c_str(), fp->name.c_str(), dfm_rep.violations == 0 ? "PASS" : "FAIL",
+                    dfm_rep.violations, dfm_rep.violations == 1 ? "" : "s", dfm_rep.unconnected);
+        for (const auto& [t, c] : dfm_rep.by_type) std::printf("  %s: %d\n", t.c_str(), c);
+      }
+      return dfm_rep.violations == 0 ? 0 : 2;
+    }
+    if (*layout_cmd) {
+      const auto lb = tmk::io::read_board_file(la_board);
+      const auto rules = tmk::io::read_design_rules(la_board);
+      const auto lar = tmk::analysis::audit_layout_rules(lb.board, rules);
+      if (la_json) {
+        std::printf("%s\n", tmk::analysis::layout_audit_json(lar).dump(2).c_str());
+      } else {
+        std::printf("layout-audit: %zu finding%s (VIPPO vias %d, test points %d/%d, thermal pads %d/%d)\n",
+                    lar.findings.size(), lar.findings.size() == 1 ? "" : "s", lar.vippo_count,
+                    lar.test_point_nets_covered, lar.test_point_nets_checked, lar.thermal_pads_with_vias, lar.thermal_pads_found);
+        for (const auto& f : lar.findings) {
+          std::printf("  #%d [%s] %s: %s\n", f.rule_number, f.severity.c_str(), f.target.c_str(), f.message.c_str());
+        }
+      }
+      int errs = 0;
+      for (const auto& f : lar.findings)
+        if (f.severity == "error") ++errs;
+      return (la_strict && errs > 0) ? 2 : 0;
     }
     if (*dbg) return cmd_debug_pad(d_board, d_ref, d_num, d_pitch, d_radius, d_width, d_via);
     if (*drc) return cmd_drc(drc_path, drc_json, static_cast<tmk::Coord>(drc_eps_um * 1000.0), drc_linear_zones, drc_refill);
@@ -2046,6 +2326,19 @@ static int run_main(int argc, char** argv) {
       });
     }
     if (*route) {
+      if (!r_router_mode.empty()) {
+        if (r_router_mode == "astar") {
+          if (ropt.global_route || ropt.global_congestion)
+            throw std::invalid_argument("--router-mode=astar conflicts with --global / --global-congestion");
+        } else if (r_router_mode == "global") {
+          ropt.global_route = true;
+        } else if (r_router_mode == "global-confine") {
+          ropt.global_route = true;
+          ropt.global_confine = true;
+        } else if (r_router_mode == "global-congestion") {
+          ropt.global_congestion = true;
+        }
+      }
       tmk::route::check_layer_dir_specs(r_job.layer_dir, r_job.layer_diag_pen);  // a typo stops the run before the board is read
       ropt.pitch = static_cast<tmk::Coord>(r_pitch_um * 1000.0);
       if (!r_guide.empty()) {
@@ -2073,6 +2366,7 @@ static int run_main(int argc, char** argv) {
       job.reroute = r_reroute;
       job.warm_pcb = r_warm_pcb;
       job.refill_repair = !r_no_repair;
+      job.island_repair = r_island_repair;
       job.fill_planes = !r_no_fill_planes;
       job.view_freeze = !r_nofreeze;
       job.critical_via_given = r_crit_via->count() > 0;
