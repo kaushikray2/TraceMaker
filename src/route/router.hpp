@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Modifications Copyright (C) 2026 SiliconBrane Inc.
 // Modified 2026 as part of the SiliconBrane fork of TraceMaker:
-// stopped_by, early-stop controls and the paged NodeStore option.
+// stopped_by, early-stop controls and the --paged-nodes memory option.
 // The modifications are licensed under GPL-3.0-or-later, the same
 // terms as the original work. The original copyright notice above
 // remains in force for the original portions of this file.
@@ -21,8 +21,12 @@
 #include "model/board.hpp"
 #include "model/rules.hpp"
 #include "route/global_router.hpp"
+#include "route/route_guide.hpp"
+#include "route/xsignal.hpp"
 
 namespace tmk::route {
+
+struct FixedBoardData;
 
 // The copper of one routed connection, keyed by its two pads: what a later run can start from (RouterOptions::warm).
 struct ConnRoute {
@@ -76,7 +80,7 @@ struct RouterOptions {
   bool tie_deep = false;            // A* ties on f go to the state with the larger g (the deeper one) instead of the lower state index
   bool bend_states = true;          // direction in the A* state (exact bend costs) vs. parent-direction approximation
   int search_mem_mb = 4096;         // one search's state records at most (0 = no limit): a search over it runs with one direction state per point, then in a window drawn in to fit; a connection whose two ends alone need more is not searched (D199)
-  bool paged_nodes = false;         // --paged-nodes: the search's state records live in a sparse paged store (blocks of 2^16 records, allocated and cleared lazily per search generation) instead of one dense vector sized to the window, so a search's footprint follows the states it touches and the D199 degradations are not pre-empted by the window's worst case; search_mem_mb still bounds the store, at touch time, and a search that touches more state than the budget holds is not completed (D199's last step)
+  bool paged_nodes = false;         // --paged-nodes: search_mem_mb counts the states a search really writes (the state buffer is demand-zeroed, so only those take memory) instead of the window's worst case: the D199 degradations are not pre-empted by geometry, and a search that passes the budget is not completed (D199's last step)
   double heuristic_weight = 1.0;
   double long_weight = 0;        // D156: > 1: negotiated searches of connections at least long_weight_mm long use this heuristic weight (weighted A*); 0 = off
   double long_weight_mm = 100;
@@ -104,7 +108,7 @@ struct RouterOptions {
                                 // 2026-11-29, after the ruled-board arm and the #86 keep guard); 2.0 = the
                                 // hardcoded price it was, and slice 3's original default.
   bool allow_vias = true;
-  bool via_retry = false;       // D153 (M22 item 5): a search that stopped at its expansion cap is searched again at once with cheap vias and its busiest layer dearer
+  bool via_retry = false;       // D153 (M22 item 5): a strict search that hit its expansion cap or exact check is searched again at once with cheap vias and its busiest layer dearer
   double polish_fraction = 0;   // share of the budget reserved for rebuilding the open connections of the best state (doc 16)
   int polish_trials = 20;       // seeded orders tried per open connection in the polish
   int lns_open_trials = 0;      // regional rebuild of open connections: seeded orders tried per open connection (0 = off, doc 16 F4)
@@ -324,6 +328,12 @@ struct RouterOptions {
   };
   std::vector<Bus> buses;
   bool bus_first = false;  // the groups' connections before all others (after first_nets), also after restarts
+  // xSignal groups (cross-passive signal paths, route/xsignal.hpp): skew matching measures and tunes total length
+  // across all nets in each xSignal chain (tracks + via heights + passive body). Empty = off.
+  std::vector<XSignalGroup> xsignal_groups;
+  // Corridor route guides (route/route_guide.hpp): user-drawn corridors on KiCad user layers or
+  // CLI specs that steer matched nets/buses/classes inside a corridor (soft penalty or hard confinement). Empty = off.
+  std::vector<RouteGuide> route_guides;
   // Path guidance (doc 16 F1): a preferred path for a connection, found by matching its two pad centres. Cells off
   // the guide cost `guide_pen` pitches per lattice step in every search of that connection (a preference, never a
   // block), so a guide that does not pass the exact checks only costs search effort. `--guide FILE` fills it
@@ -396,6 +406,8 @@ struct RouterOptions {
   // Recording: every variant buffers its events and only the winning variant's are forwarded to `sink`
   // (each message gains a leading "t" field, seconds since that variant started).
   bool buffer_events = false;
+  // Shared immutable fixed-board obstacle data built once by route_portfolio and reused read-only across variants/rounds.
+  std::shared_ptr<const FixedBoardData> shared_fixed;
 };
 
 struct Connection {
@@ -469,6 +481,8 @@ struct RouteResult {
   int pair_retried = 0;  // pairs coupled by the wider retry (RouterOptions::pair_retry_leg)
   int pair_negotiated = 0;  // pairs coupled by the negotiated attempt (RouterOptions::pair_negotiate)
   int length_tuned = 0;
+  int xsignals_tuned = 0;        // xSignal groups brought within their skew limit
+  int route_guides_matched = 0;  // connections matched to a corridor route guide
   // Buses: connections routed as a lane of their group (leaders and the members that followed one), and connections
   // of a group routed otherwise ("left the bus"), in the state returned.
   int bus_lanes = 0, bus_left = 0;
@@ -494,6 +508,20 @@ struct RouteResult {
   // With cut_report: lines across the board that more nets must cross than tracks fit, and the tightest line.
   std::vector<CutLine> over_cuts;
   CutLine tightest_cut;
+  // Telemetry from the 3-D tile-graph global planner (doc 05 §19), populated when global routing or cut reporting runs.
+  struct GlobalStats {
+    bool ran = false;                          // true when global_route() ran
+    int tiles_x = 0, tiles_y = 0, layers = 0;  // tile grid dimensions
+    Coord tile = 0;                            // tile edge length (nm)
+    int overflow_edges = 0;                    // tile edges still over capacity after negotiation
+    long total_overflow = 0;                   // sum of excess demand across overflowed edges
+    int overflow_via_tiles = 0;                // tiles with more planned vias than free via sites
+    double seconds_capacity = 0;               // obstacle-sampling setup time (s)
+    double seconds_route = 0;                  // tile-graph routing and negotiation time (s)
+    // Tile utilisation histogram in eighths of capacity: <4, 4-5, 6-7, 8-11, >=12.
+    std::array<long, 5> util_hist{};
+  };
+  GlobalStats global_stats;
   double seconds = 0;
   WorkProfile work;
   Coord pitch = 0;

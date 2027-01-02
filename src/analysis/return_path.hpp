@@ -40,6 +40,10 @@ struct ReturnPathOptions {
   double warn_separation_mm = 1.0;
   bool refill = true;              // zones without fills are refilled first (the engine's refill, not KiCad's)
   bool refill_always = false;      // refill every zone: the fills in the file predate copper that was just routed
+  bool follow_xsignals = false;    // also include series-passive continuation nets (route/xsignal.hpp)
+  // Optional already-refilled board matching `b` (avoids repeating refill_zones when the caller just refilled it).
+  const model::Board* pre_refilled = nullptr;
+  int pre_refilled_zones = -1;
 };
 
 struct ReturnVoid {

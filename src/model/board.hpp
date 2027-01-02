@@ -103,6 +103,14 @@ struct Graphic {
   sexpr::NodeId node = sexpr::kNoNode;
 };
 
+// A line KiCad draws for a dimension on Edge.Cuts. It is no part of the board outline and nothing the router keeps clear of, but
+// KiCad's zone filler cuts fills back from it (doc 05 §90). Those on copper layers are copper without a net: Board::graphics.
+struct DimensionLine {
+  std::string layer;
+  Point a, b;
+  Coord width = 0;
+};
+
 struct Text {                // copper text is an obstacle; only position, layer and rough extent are kept
   std::string layer;
   std::string text;
@@ -211,6 +219,7 @@ struct Board {
   std::vector<Pad> pads;
   std::vector<Graphic> graphics;
   std::vector<Text> texts;
+  std::vector<DimensionLine> dimension_lines;
   std::vector<Track> tracks;
   std::vector<ArcTrack> arcs;
   std::vector<Via> vias;

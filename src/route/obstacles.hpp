@@ -9,6 +9,7 @@
 #pragma once
 // Obstacle model for routing: every copper item, hole, board edge and keepout, with exact legality tests that
 // use the DRC's rule engine, so the router and the DRC can never disagree about what is legal.
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -23,10 +24,17 @@
 
 namespace tmk::route {
 
+struct FixedBoardData;
+
 class Obstacles {
  public:
+  // Builds the immutable fixed-board obstacle structures (copper model, zone fill edge indices, frozen spatial
+  // grids, inside-board raster, apertures, keepouts, texts) once so portfolio variants can share them read-only.
+  static std::shared_ptr<const FixedBoardData> build_fixed(const model::Board& board, bool infer_graphic_nets);
+
   // `board` is the router's working copy; items added later must also be appended to it.
-  Obstacles(model::Board& board, const model::DesignRules& rules);
+  // Optional `shared_fixed` reuses prebuilt immutable fixed-board data across portfolio variants.
+  Obstacles(model::Board& board, const model::DesignRules& rules, std::shared_ptr<const FixedBoardData> shared_fixed = nullptr);
 
   // Legality of a probe shape. Result: 0 = free, 1 = only conflicts with rippable routed copper (owners are
   // appended to `owners` when given), 2 = blocked by fixed copper, holes, edges or keepouts.
@@ -76,6 +84,8 @@ class Obstacles {
                    bool via_hole = false, Coord hole_r = 0) const;
   // Maximum routed_state over `layers` for a via and its hole; layer-independent hole checks run once.
   int routed_via_state(const geom::Shape& s, model::LayerMask layers, model::NetId net, bool soft, Coord hole_r) const;
+  // Per-layer unfused reference for routed_via_state.
+  int routed_via_state_reference(const geom::Shape& s, model::LayerMask layers, model::NetId net, bool soft, Coord hole_r) const;
   // KiCad's diff-pair coupling for a new track of a pair net with a bounded gap (doc 05 §59): 0, 1 (a routed partner track; owners
   // appended) or 2. Part of segment_state; the search also asks it for each step of a net that coupling_net() names.
   int coupling_state(geom::Point a, geom::Point b, int layer, Coord width, model::NetId net, bool ignore_routed, std::vector<int>* owners) const;
@@ -92,13 +102,17 @@ class Obstacles {
   std::uint64_t routed_signature_in(const geom::Box& box) const;
 
   const drc::CopperModel& copper() const { return cm_; }
+  const drc::ZoneFills& zone_fills() const;
+  // Edge index of a zone fill item present at construction (or null if none).
+  const geom::PolygonIndex* zone_fill_index(int item) const;
   // Copper text as the model holds it: one estimated rectangle per line (copper index, rectangle).
-  const std::vector<std::pair<int, geom::Shape>>& copper_texts() const { return texts_; }
+  const std::vector<std::pair<int, geom::Shape>>& copper_texts() const;
   const drc::RuleEngine& rules() const { return *re_; }
-  index::UniformGrid& grid() { return *grid_; }
-  geom::Box bounds() const { return bounds_; }
+  // Frozen spatial grid of all initial (fixed) copper items; thread-safe read-only.
+  const index::UniformGrid& fixed_grid_all() const;
+  geom::Box bounds() const;
   // Board outline polygon (largest Edge.Cuts loop) when it could be assembled; empty otherwise.
-  const std::vector<geom::Point>& outline() const { return outline_; }
+  const std::vector<geom::Point>& outline() const;
   bool inside_board(geom::Point p, Coord margin) const;
   // Exact inside test against the outline and cut-outs: by the edges of the point's raster row, and the reference that
   // tests every edge (the two must agree; test "[geom][route]" inside board).
@@ -139,6 +153,27 @@ class Obstacles {
   // checks of one deliberate via in pad (the router's --via-in-pad).
   void set_vias_off_pads(bool on, Coord max_pad) { vias_off_pads_ = on; vias_off_pads_max_ = max_pad; }
   void set_pad_via_exempt(bool on) const { pad_via_exempt_ = on; }
+  // Marks routed connection owners (indexed by owner id, non-zero = unrippable) that soft/negotiated queries
+  // treat as blocked (2) instead of rippable (1). Null means all routed owners are rippable.
+  void set_unrippable(const std::vector<std::uint8_t>* owners) const { unrippable_ = owners; }
+  // Current unrippable-owner mask, or null when all routed owners are rippable.
+  const std::vector<std::uint8_t>* unrippable() const { return unrippable_; }
+  // RAII guard installing an unrippable-owner mask on an Obstacles instance for the current scope.
+  class ScopedUnrippable {
+   public:
+    // Sets `owners` as the active unrippable mask on `obs` until this guard leaves scope.
+    ScopedUnrippable(const Obstacles& obs, const std::vector<std::uint8_t>* owners) : obs_(obs), prev_(obs.unrippable()) {
+      obs_.set_unrippable(owners);
+    }
+    // Restores the previous unrippable-owner mask on `obs`.
+    ~ScopedUnrippable() { obs_.set_unrippable(prev_); }
+    ScopedUnrippable(const ScopedUnrippable&) = delete;
+    ScopedUnrippable& operator=(const ScopedUnrippable&) = delete;
+
+   private:
+    const Obstacles& obs_;
+    const std::vector<std::uint8_t>* prev_;
+  };
   // Reference path: test probes against every edge of a zone fill instead of the fill's edge index (the answers
   // are the same; tests/test_design_rules.cpp).
   void set_linear_zone_tests(bool on) { linear_zone_tests_ = on; }
@@ -180,62 +215,44 @@ class Obstacles {
 
   model::Board& b_;
   const model::DesignRules& r_;
+  std::shared_ptr<const FixedBoardData> fx_;  // immutable fixed-board grids, raster, fills, apertures, keepouts
   drc::CopperModel cm_;
   std::unique_ptr<drc::RuleEngine> re_;
-  std::unique_ptr<drc::ZoneFills> fills_;     // edge index of every zone fill present at construction
   bool linear_zone_tests_ = false;
-  std::unique_ptr<index::UniformGrid> grid_;   // copper items (fixed and routed)
-  std::unique_ptr<index::UniformGrid> rgrid_;  // routed copper items only
-  std::unique_ptr<index::UniformGrid> hgrid_;  // holes
-  std::unique_ptr<index::UniformGrid> egrid_;  // board-edge segments
-  std::vector<geom::Shape> edge_segs_;
-  geom::Box bounds_;
+  std::unique_ptr<index::UniformGrid> rgrid_;   // routed copper items only
+  std::unique_ptr<index::UniformGrid> rhgrid_;  // routed holes only
+  // Lazy per-instance overlay grids for unrippable routed items (owner < 0); null on almost all runs.
+  std::vector<std::unique_ptr<index::UniformGrid>> extra_fgrid_;
+  std::unique_ptr<index::UniformGrid> extra_fgrid_all_;
+  std::unique_ptr<index::UniformGrid> extra_fhgrid_;
+  std::vector<int> item_hole_;                  // copper item id -> hole id in cm_.holes (or -1) for O(1) removal
   Coord reach_ = 0;
-  std::vector<geom::Point> outline_;
-  std::vector<std::vector<geom::Point>> cutouts_;
-  // Inside-board raster: 0 outside, 1 inside, 2 boundary cell (exact test needed).
-  std::vector<std::uint8_t> inside_raster_;
-  int ir_w_ = 0, ir_h_ = 0;
-  Coord ir_cell_ = 250'000;
-  // Edges of each loop (outline first, then the cut-outs) by raster row: the exact test of a point in a boundary cell
-  // needs only the edges whose y-range meets the point's row (LeeChee_1800: 572 outline edges, 28% of the run before).
-  struct LoopBands {
-    std::vector<std::uint32_t> start;  // ir_h_ + 1 offsets into edges
-    std::vector<std::uint32_t> edges;  // edge indices, ascending within a row
-  };
-  std::vector<LoopBands> loop_bands_;
+  static constexpr int kIrShift = 18;  // 2^18 = 262,144 nm (~0.262 mm): turns inside_board/inside_exact division into a shift
+  static constexpr Coord ir_cell_ = Coord{1} << kIrShift;
 
   bool soft_zones_ = false;
   bool soft_mask_graphics_ = false;
   bool soft_copper_graphics_ = false;
+  bool has_unrippable_routed_ = false;
   bool soft_item(const drc::CopperItem& it) const {
     return soft_zones_ && it.kind == drc::ItemKind::Zone;
   }
   bool vias_off_pads_ = false;
   Coord vias_off_pads_max_ = 2'000'000;
   mutable bool pad_via_exempt_ = false;
+  mutable const std::vector<std::uint8_t>* unrippable_ = nullptr;
+  bool is_rippable(int owner) const {
+    return owner >= 0 && (!unrippable_ || static_cast<std::size_t>(owner) >= unrippable_->size() || (*unrippable_)[static_cast<std::size_t>(owner)] == 0);
+  }
   bool via_keeps_off(const drc::CopperItem& it) const;
-  std::vector<std::pair<geom::Shape, const model::Zone*>> keepouts_;
-  std::vector<geom::Shape> mask_open_[2];  // solder-mask openings drawn as graphics (front, back)
-  struct Aperture {
-    std::vector<geom::Shape> shapes;  // pad copper shape; the opening is this inflated by `margin`
-    Coord margin = 0;
-    model::NetId net = 0;
-    geom::Box box;
-    bool pad = false;      // a pad's opening (not one drawn as a graphic)
-    bool bridged = false;  // another net's pad copper already lies in the opening on this side (a card-edge finger behind another)
-  };
   bool soft_bridged_masks_ = false;
   bool soft_pad_masks_ = false;
-  std::vector<Aperture> apertures_[2];               // pad solder-mask openings per side
-  std::unique_ptr<index::UniformGrid> agrid_[2];
-  std::unique_ptr<index::UniformGrid> kgrid_;     // keepout polygons by bounding box (Stage 2B: indexed scans)
-  std::unique_ptr<index::UniformGrid> mgrid_[2];  // mask-opening graphics per side by bounding box
-  std::vector<std::pair<int, geom::Shape>> texts_;   // copper text boxes (copper index, rectangle)
   Coord via_mask_ = 0;
-  Coord max_hole_local_ = 0;                         // largest local (pad/footprint) clearance on a hole                               // mask expansion of untented vias (0 when tented)
+  Coord max_hole_local_ = 0;  // largest local (pad/footprint) clearance on a hole
   // Mask-opening and copper-text conflicts for new copper on `layer` (fixed obstacles only).
-  void aperture_codes(const geom::Shape& s, int layer, bool via_probe, const std::function<void(model::NetId)>& hit) const;
+  // Callback `hit(net)` returns true to stop scanning early.
+  template <class F>
+  void aperture_codes(const geom::Shape& s, int layer, bool via_probe, F&& hit) const;
 };
 
 // Filled area of zone fill items (nm^2), shoelace over each item's outline.

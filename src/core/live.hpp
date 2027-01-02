@@ -17,6 +17,8 @@
 #include <atomic>
 #include <string>
 
+#include "core/printf_format.hpp"
+
 namespace tmk::live {
 
 // One router's progress (a portfolio variant, by name), updated lock-free from the thread running it.
@@ -50,6 +52,6 @@ Progress progress();
 // Adds a line to the log tail (the last 200 lines are kept).
 void log(const std::string& line);
 // printf to stderr and the log tail.
-void eprintf(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
+void eprintf(const char* fmt, ...) TM_PRINTF_FORMAT(1, 2);
 
 }  // namespace tmk::live

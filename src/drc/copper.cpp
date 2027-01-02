@@ -512,6 +512,22 @@ void split_bare_layers(const model::Board& b, CopperModel& m) {
 
 }  // namespace
 
+bool exposed_thermal_pad(const model::Board& board, const model::Pad& pad, Coord min_size) {
+  if (pad.type != model::PadType::Smd || pad.footprint < 0 || pad.size_x < min_size || pad.size_y < min_size) return false;
+  auto area = [](const model::Pad& p) { return static_cast<double>(p.size_x) * static_cast<double>(p.size_y); };
+  std::vector<double> others;
+  for (const int pi : board.footprints[static_cast<std::size_t>(pad.footprint)].pads) {
+    const auto& o = board.pads[static_cast<std::size_t>(pi)];
+    if (&o == &pad || o.type != model::PadType::Smd || !(o.copper & pad.copper)) continue;
+    if (o.number == pad.number && !o.number.empty()) continue;  // another piece of the same pad
+    others.push_back(area(o));
+  }
+  if (others.size() < 3) return false;
+  const auto mid = others.begin() + static_cast<std::ptrdiff_t>(others.size() / 2);
+  std::nth_element(others.begin(), mid, others.end());
+  return area(pad) >= 2 * *mid;
+}
+
 std::vector<std::vector<model::Point>> edge_loops(const std::vector<geom::Shape>& edges, Coord tol, bool* all_closed) {
   auto near = [tol](Point a, Point c) { return std::llabs(a.x - c.x) < tol && std::llabs(a.y - c.y) < tol; };
   if (all_closed) *all_closed = true;

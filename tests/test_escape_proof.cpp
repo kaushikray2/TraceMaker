@@ -15,7 +15,7 @@
 // remains in force for the original portions of this file.
 
 #include <catch2/catch_test_macros.hpp>
-#include <unistd.h>
+#include "core/platform.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -72,7 +72,7 @@ Ring make_ring(double pitch, double via = 0.4) {
   p["obstacles"] = obstacles;
   p["connections"] = connections;
   const auto files = io::srj_to_kicad(io::read_srj(p.dump()));
-  const fs::path dir = fs::temp_directory_path() / ("tm_escape_proof_" + std::to_string(::getpid()));
+  const fs::path dir = fs::temp_directory_path() / ("tm_escape_proof_" + std::to_string(tmk::platform::current_pid()));
   fs::create_directories(dir);
   std::ofstream(dir / "b.kicad_pcb") << files.pcb;
   std::ofstream(dir / "b.kicad_pro") << files.pro;

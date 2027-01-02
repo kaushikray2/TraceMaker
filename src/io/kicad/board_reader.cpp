@@ -70,6 +70,7 @@ class Reader {
       else if (h == "zone") read_zone(c, -1);
       else if (h.starts_with("gr_") && h != "gr_text" && h != "gr_text_box") read_graphic(c, -1, Point{}, 0, false);
       else if (h == "gr_text") read_text(c, -1, Point{}, 0);
+      else if (h == "dimension") read_dimension(c);
     }
     mark_tuning_patterns(root);
     return std::move(b_);
@@ -491,14 +492,72 @@ class Reader {
     }
   }
 
+  // The extension lines and the crossbar of an aligned or orthogonal dimension (PCB_DIM_ALIGNED / PCB_DIM_ORTHOGONAL
+  // updateGeometry): on Edge.Cuts they cut zone fills, on a copper layer they and the text are copper. The crossbar is taken whole, also where KiCad leaves a gap for the text.
+  void read_dimension(NodeId g) {
+    model::DimensionLine ln;
+    if (NodeId l = d_.find(g, "layer"); l != kNoNode) ln.layer = d_.str_at(l, 1);
+    if (ln.layer != "Edge.Cuts" && b_.copper_index(ln.layer) < 0) return;
+    const bool copper = ln.layer != "Edge.Cuts";
+    if (const NodeId tx = d_.find(g, "gr_text"); copper && tx != kNoNode) read_text(tx, -1, Point{}, 0);
+    const NodeId ty = d_.find(g, "type"), ps = d_.find(g, "pts");
+    if (ty == kNoNode || ps == kNoNode) return;
+    const std::string type = d_.str_at(ty, 1);
+    std::vector<Point> p;
+    read_pts(ps, p, Point{}, 0);
+    if (p.size() != 2 || (type != "aligned" && type != "orthogonal")) {
+      if (copper) b_.warnings.push_back("a dimension of type '" + type + "' on " + ln.layer + " is not read: tracks may run over its lines");
+      return;
+    }
+    const Coord height = child_nm(g, "height");
+    Coord offset = 0, beyond = 0;
+    if (NodeId st = d_.find(g, "style"); st != kNoNode) {
+      ln.width = child_nm(st, "thickness");
+      offset = child_nm(st, "extension_offset");
+      beyond = child_nm(st, "extension_height");
+    }
+    auto along = [](double x, double y, Coord len) {  // VECTOR2I::Resize
+      const double n = std::hypot(x, y);
+      if (n == 0) return Point{};
+      return Point{static_cast<Coord>(std::llround(x / n * static_cast<double>(len))), static_cast<Coord>(std::llround(y / n * static_cast<double>(len)))};
+    };
+    Point bar0, bar1;
+    double ex, ey;  // direction of the first extension line
+    if (type == "aligned") {
+      ex = -static_cast<double>(p[1].y - p[0].y), ey = static_cast<double>(p[1].x - p[0].x);
+      if (height <= 0) ex = -ex, ey = -ey;
+      bar0 = p[0] + along(ex, ey, std::llabs(height));
+      bar1 = p[1] + along(ex, ey, std::llabs(height));
+    } else {
+      const NodeId o = d_.find(g, "orientation");
+      const bool vertical = o != kNoNode && d_.number_at(o, 1).value_or(0) != 0;
+      ex = vertical ? static_cast<double>(height) : 0, ey = vertical ? 0 : static_cast<double>(height);
+      bar0 = vertical ? Point{p[0].x + height, p[0].y} : Point{p[0].x, p[0].y + height};
+      bar1 = vertical ? Point{bar0.x, p[1].y} : Point{p[1].x, bar0.y};
+    }
+    auto add = [&](Point a, Point b) {
+      ln.a = a, ln.b = b;
+      if (!copper) return b_.dimension_lines.push_back(ln);
+      model::Graphic gr;
+      gr.layer = ln.layer, gr.a = a, gr.b = b, gr.width = ln.width;
+      b_.graphics.push_back(std::move(gr));
+    };
+    add(p[0] + along(ex, ey, offset), p[0] + along(ex, ey, std::llabs(height) + beyond));
+    const double fx = type == "aligned" ? ex : static_cast<double>(bar1.x - p[1].x), fy = type == "aligned" ? ey : static_cast<double>(bar1.y - p[1].y);
+    add(p[1] + along(fx, fy, offset), p[1] + along(fx, fy, std::llround(std::hypot(static_cast<double>(bar1.x - p[1].x), static_cast<double>(bar1.y - p[1].y))) + beyond));
+    add(bar0, bar1);
+  }
+
   void read_graphic(NodeId g, int fi, Point origin, double angle, bool local) {
     model::Graphic gr;
     gr.node = g;
     gr.footprint = fi;
     if (NodeId l = d_.find(g, "layer"); l != kNoNode) gr.layer = d_.str_at(l, 1);
-    // Keep only layers that matter for routing and placement.
+    // Keep only layers that matter for routing, placement, and board-level user-layer route guides.
+    const bool user_layer = fi < 0 && (gr.layer.starts_with("User.") || gr.layer == "Dwgs.User" ||
+                                       gr.layer == "Cmts.User" || gr.layer == "Eco1.User" || gr.layer == "Eco2.User");
     const bool keep = gr.layer == "Edge.Cuts" || b_.copper_index(gr.layer) >= 0 || gr.layer.ends_with(".CrtYd") ||
-                      gr.layer == "Margin" || gr.layer == "F.Mask" || gr.layer == "B.Mask";
+                      gr.layer == "Margin" || gr.layer == "F.Mask" || gr.layer == "B.Mask" || user_layer;
     if (!keep) return;
     const std::string_view h = d_.head(g);
     const std::string_view kind = h.substr(3);  // after "gr_" / "fp_"
@@ -570,8 +629,10 @@ class Reader {
     model::Text tx;
     tx.footprint = fi;
     if (NodeId l = d_.find(t, "layer"); l != kNoNode) tx.layer = d_.str_at(l, 1);
-    // Copper text is an obstacle; text on a solder-mask layer opens the mask (PCBench MySensorIRBlaster, FRM16).
-    if (b_.copper_index(tx.layer) < 0 && tx.layer != "F.Mask" && tx.layer != "B.Mask") return;
+    // Copper text is an obstacle; mask text opens the mask; board-level user-layer text carries route-guide labels.
+    const bool user_layer = fi < 0 && (tx.layer.starts_with("User.") || tx.layer == "Dwgs.User" ||
+                                       tx.layer == "Cmts.User" || tx.layer == "Eco1.User" || tx.layer == "Eco2.User");
+    if (b_.copper_index(tx.layer) < 0 && tx.layer != "F.Mask" && tx.layer != "B.Mask" && !user_layer) return;
     const bool fp_text = d_.head(t) == "fp_text";
     tx.text = d_.str_at(t, fp_text ? 2 : 1);
     Point p{};

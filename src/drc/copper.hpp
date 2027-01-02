@@ -57,6 +57,9 @@ struct CopperModel {
 
 // Pad copper shape in absolute coordinates.
 std::vector<geom::Shape> pad_shapes(const model::Pad& pad);
+// An exposed thermal pad: a surface pad at least `min_size` wide and high with three or more other surface pads of its footprint
+// on its side, and at least twice the area of the middle one of them. The two equal pads of a key switch socket are not.
+bool exposed_thermal_pad(const model::Board& board, const model::Pad& pad, Coord min_size);
 
 CopperModel build_copper(const model::Board& b);
 

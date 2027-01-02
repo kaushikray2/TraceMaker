@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -18,6 +19,7 @@
 #include <set>
 #include <string>
 #include <tuple>
+#include <unordered_set>
 
 namespace tmk::route {
 
@@ -176,15 +178,24 @@ LegalizeResult legalize_routes(const model::Board& board, const model::DesignRul
   std::size_t n_cut_nodes = 0;
   const std::size_t known = px.size();
   if (!cuts.empty()) {
+    std::vector<std::vector<int>> net_nodes(board.nets.size() + 1);
+    for (std::size_t k = 0; k < known; ++k) {
+      const model::NetId nn = node_net[k];
+      if (nn >= 0 && static_cast<std::size_t>(nn) < net_nodes.size()) net_nodes[static_cast<std::size_t>(nn)].push_back(static_cast<int>(k));
+    }
     for (const auto& c : cuts) {
       const double ax = px[static_cast<std::size_t>(c.seg.a)], ay = py[static_cast<std::size_t>(c.seg.a)];
       const double bx = px[static_cast<std::size_t>(c.seg.b)], by = py[static_cast<std::size_t>(c.seg.b)];
       std::vector<std::pair<double, int>> anchors{{0.0, c.seg.a}, {1.0, c.seg.b}};
-      for (std::size_t k = 0; k < known; ++k) {
-        if (node_net[k] != c.seg.net || static_cast<int>(k) == c.seg.a || static_cast<int>(k) == c.seg.b) continue;
-        const double t = seg_param(px[k], py[k], ax, ay, bx, by);
-        if (t <= 1e-9 || t >= 1 - 1e-9) continue;
-        if (std::hypot(px[k] - (ax + t * (bx - ax)), py[k] - (ay + t * (by - ay))) < 1e-3) anchors.emplace_back(t, static_cast<int>(k));
+      if (c.seg.net >= 0 && static_cast<std::size_t>(c.seg.net) < net_nodes.size()) {
+        for (const int ki : net_nodes[static_cast<std::size_t>(c.seg.net)]) {
+          if (ki == c.seg.a || ki == c.seg.b) continue;
+          const auto k = static_cast<std::size_t>(ki);
+          const double t = seg_param(px[k], py[k], ax, ay, bx, by);
+          if (t <= 1e-9 || t >= 1 - 1e-9) continue;
+          const double dx = px[k] - (ax + t * (bx - ax)), dy = py[k] - (ay + t * (by - ay));
+          if (dx * dx + dy * dy < 1e-6) anchors.emplace_back(t, ki);
+        }
       }
       std::sort(anchors.begin(), anchors.end());
       std::vector<int> chain;
@@ -240,15 +251,20 @@ LegalizeResult legalize_routes(const model::Board& board, const model::DesignRul
   auto inside_outline = [&](double x, double y, double m) {
     if (outline.size() < 3) return true;
     bool in = false;
-    double dmin = 1e30;
+    const double m2 = m * m;
     for (std::size_t i = 0, j = outline.size() - 1; i < outline.size(); j = i++) {
       const auto [x1, y1] = outline[j];
       const auto [x2, y2] = outline[i];
       if (((y1 > y) != (y2 > y)) && (x < (x2 - x1) * (y - y1) / (y2 - y1) + x1)) in = !in;
-      const double t = seg_param(x, y, x1, y1, x2, y2);
-      dmin = std::min(dmin, std::hypot(x - (x1 + t * (x2 - x1)), y - (y1 + t * (y2 - y1))));
+      const double xlo = x1 < x2 ? x1 : x2, xhi = x1 < x2 ? x2 : x1;
+      const double ylo = y1 < y2 ? y1 : y2, yhi = y1 < y2 ? y2 : y1;
+      if (x + m > xlo && x - m < xhi && y + m > ylo && y - m < yhi) {
+        const double t = seg_param(x, y, x1, y1, x2, y2);
+        const double ex = x - (x1 + t * (x2 - x1)), ey = y - (y1 + t * (y2 - y1));
+        if (ex * ex + ey * ey < m2) return false;
+      }
     }
-    return in && dmin >= m;
+    return in;
   };
 
   // --- candidate pairs ------------------------------------------------------------------------------------------------
@@ -263,10 +279,19 @@ LegalizeResult legalize_routes(const model::Board& board, const model::DesignRul
     char type;  // 's' segment, 'v' via, 'p' pad
     int idx;
   };
-  std::map<std::pair<int, int>, std::vector<Item>> grid;
+  struct BoxItem {
+    Item it;
+    int gx0, gy0, gx1, gy1;
+  };
+  std::vector<BoxItem> box_items;
+  box_items.reserve(segs.size() + vias.size() + pads.size());
+  int min_gx = INT32_MAX, max_gx = INT32_MIN, min_gy = INT32_MAX, max_gy = INT32_MIN;
   auto put = [&](Item it, double x0, double y0, double x1, double y1) {
-    for (int gx = static_cast<int>(std::floor(x0 / kCell)); gx <= static_cast<int>(std::floor(x1 / kCell)); ++gx)
-      for (int gy = static_cast<int>(std::floor(y0 / kCell)); gy <= static_cast<int>(std::floor(y1 / kCell)); ++gy) grid[{gx, gy}].push_back(it);
+    const int gx0 = static_cast<int>(std::floor(x0 / kCell)), gx1 = static_cast<int>(std::floor(x1 / kCell));
+    const int gy0 = static_cast<int>(std::floor(y0 / kCell)), gy1 = static_cast<int>(std::floor(y1 / kCell));
+    min_gx = std::min(min_gx, gx0); max_gx = std::max(max_gx, gx1);
+    min_gy = std::min(min_gy, gy0); max_gy = std::max(max_gy, gy1);
+    box_items.push_back({it, gx0, gy0, gx1, gy1});
   };
   for (std::size_t i = 0; i < segs.size(); ++i) {
     const auto& s = segs[i];
@@ -283,17 +308,40 @@ LegalizeResult legalize_routes(const model::Board& board, const model::DesignRul
     put({'p', static_cast<int>(i)}, pads[i].cx - pads[i].bx - reach / 2, pads[i].cy - pads[i].by - reach / 2, pads[i].cx + pads[i].bx + reach / 2,
         pads[i].cy + pads[i].by + reach / 2);
 
+  // Flat 2D grid indexed (gx - min_gx) * gy_n + (gy - min_gy) preserves the exact (gx, gy) iteration order
+  // of std::map<pair<int,int>, vector<Item>> without red-black tree overhead.
+  const std::size_t gx_n = box_items.empty() ? 0 : static_cast<std::size_t>(max_gx - min_gx) + 1;
+  const std::size_t gy_n = box_items.empty() ? 0 : static_cast<std::size_t>(max_gy - min_gy) + 1;
+  const bool flat_ok = gx_n > 0 && gy_n > 0 && gx_n <= 10'000 && gy_n <= 10'000 && gx_n * gy_n <= 4'000'000;
+  std::vector<std::vector<Item>> flat_grid;
+  std::map<std::pair<int, int>, std::vector<Item>> fallback_grid;
+  if (flat_ok) {
+    flat_grid.resize(gx_n * gy_n);
+    for (const auto& bi : box_items)
+      for (int gx = bi.gx0; gx <= bi.gx1; ++gx) {
+        const std::size_t base = static_cast<std::size_t>(gx - min_gx) * gy_n;
+        for (int gy = bi.gy0; gy <= bi.gy1; ++gy) flat_grid[base + static_cast<std::size_t>(gy - min_gy)].push_back(bi.it);
+      }
+  } else {
+    for (const auto& bi : box_items)
+      for (int gx = bi.gx0; gx <= bi.gx1; ++gx)
+        for (int gy = bi.gy0; gy <= bi.gy1; ++gy) fallback_grid[{gx, gy}].push_back(bi.it);
+  }
+
   std::vector<Con> cons;
-  std::set<std::tuple<char, int, char, int>> seen;
+  std::unordered_set<std::uint64_t> seen;
+  seen.reserve(box_items.size() * 8);
+  auto type_code = [](char c) -> std::uint64_t { return c == 'p' ? 0u : c == 's' ? 1u : 2u; };
   auto add_seg_point = [&](int point_node, const SegI& s, double req) { cons.push_back({Kind::PointSeg, point_node, s.a, s.b, 0, 0, req}); };
   auto layer_in = [](int layer, int top, int bottom) { return layer >= top && layer <= bottom; };
-  for (const auto& [cell, items] : grid) {
-    (void)cell;
+  auto process_cell = [&](const std::vector<Item>& items) {
     for (std::size_t x = 0; x < items.size(); ++x)
       for (std::size_t y = x + 1; y < items.size(); ++y) {
         Item p = items[x], q = items[y];
         if (p.type > q.type) std::swap(p, q);  // order 'p' < 's' < 'v'
-        if (!seen.insert({p.type, p.idx, q.type, q.idx}).second) continue;
+        const std::uint64_t key = (type_code(p.type) << 62) | (static_cast<std::uint64_t>(p.idx) << 32) |
+                                  (type_code(q.type) << 30) | static_cast<std::uint64_t>(q.idx);
+        if (!seen.insert(key).second) continue;
         if (p.type == 's' && q.type == 's') {
           const auto& s = segs[static_cast<std::size_t>(p.idx)];
           const auto& t = segs[static_cast<std::size_t>(q.idx)];
@@ -342,6 +390,15 @@ LegalizeResult legalize_routes(const model::Board& board, const model::DesignRul
           cons.push_back({Kind::PointPad, v.node, -1, p.idx, 0, 0, std::max(clearance(v.net, pd.net), pd.clearance) + via_extra + margin + v.r});
         }
       }
+  };
+  if (flat_ok) {
+    for (const auto& items : flat_grid)
+      if (items.size() > 1) process_cell(items);
+  } else {
+    for (const auto& [cell, items] : fallback_grid) {
+      (void)cell;
+      if (items.size() > 1) process_cell(items);
+    }
   }
   // A constraint between two fixed things does nothing; drop those with no movable node.
   cons.erase(std::remove_if(cons.begin(), cons.end(),
@@ -380,116 +437,197 @@ LegalizeResult legalize_routes(const model::Board& board, const model::DesignRul
   }
 
   // --- evaluation and projection --------------------------------------------------------------------------------------
-  // Distance of a constraint's node to its feature and the unit vector away from it; false when degenerate.
+  // Distance of a constraint's node to its feature and the unit vector away from it; returns false when
+  // degenerate or when the distance is already >= `limit` (squared-distance reject skips sqrt on non-violated pairs).
   struct Geo {
     double d, nx, ny, t;
   };
-  auto eval = [&](const Con& c, Geo& g) {
+  auto eval_within = [&](const Con& c, double limit, Geo& g) {
     switch (c.kind) {
       case Kind::PointSeg: {
         const auto a = static_cast<std::size_t>(c.b), b = static_cast<std::size_t>(c.c), p = static_cast<std::size_t>(c.a);
-        const double t = seg_param(px[p], py[p], px[a], py[a], px[b], py[b]);
-        const double fx = px[a] + t * (px[b] - px[a]), fy = py[a] + t * (py[b] - py[a]);
-        const double ex = px[p] - fx, ey = py[p] - fy, d = std::hypot(ex, ey);
-        if (d < 1e-9) return false;
+        const double x = px[p], y = py[p], ax = px[a], ay = py[a], bx = px[b], by = py[b];
+        if (limit > 0) {
+          const double xlo = ax < bx ? ax : bx, xhi = ax < bx ? bx : ax;
+          if (x + limit <= xlo || x - limit >= xhi) return false;
+          const double ylo = ay < by ? ay : by, yhi = ay < by ? by : ay;
+          if (y + limit <= ylo || y - limit >= yhi) return false;
+        }
+        const double t = seg_param(x, y, ax, ay, bx, by);
+        const double fx = ax + t * (bx - ax), fy = ay + t * (by - ay);
+        const double ex = x - fx, ey = y - fy;
+        const double d2 = ex * ex + ey * ey;
+        if (limit > 0 && d2 >= limit * limit) return false;
+        const double d = std::sqrt(d2);
+        if (d < 1e-9 || d >= limit) return false;
         g = {d, ex / d, ey / d, t};
         return true;
       }
       case Kind::PointPoint: {
         const auto a = static_cast<std::size_t>(c.a), b = static_cast<std::size_t>(c.b);
-        const double ex = px[a] - px[b], ey = py[a] - py[b], d = std::hypot(ex, ey);
-        if (d < 1e-9) return false;
+        const double ex = px[a] - px[b], ey = py[a] - py[b];
+        if (limit > 0 && (std::fabs(ex) >= limit || std::fabs(ey) >= limit)) return false;
+        const double d2 = ex * ex + ey * ey;
+        if (limit > 0 && d2 >= limit * limit) return false;
+        const double d = std::sqrt(d2);
+        if (d < 1e-9 || d >= limit) return false;
         g = {d, ex / d, ey / d, 0};
         return true;
       }
       case Kind::PointPad: {
         const auto p = static_cast<std::size_t>(c.a);
         const auto& pd = pads[static_cast<std::size_t>(c.c)];
-        double ex, ey, d;
-        if (pd.circle) {
-          ex = px[p] - pd.cx;
-          ey = py[p] - pd.cy;
-          d = std::hypot(ex, ey);
-          if (d < 1e-9) return false;
-          g = {d - pd.hx, ex / d, ey / d, 0};
-          return true;
-        }
-        // In the pad's frame: the nearest point of the rectangle, and the offset to it turned back onto the board.
         const double dx = px[p] - pd.cx, dy = py[p] - pd.cy;
-        const double lx = pd.ca * dx + pd.sa * dy, ly = -pd.sa * dx + pd.ca * dy;
-        const double fx = lx - std::clamp(lx, -pd.hx, pd.hx), fy = ly - std::clamp(ly, -pd.hy, pd.hy);
-        ex = pd.ca * fx - pd.sa * fy;
-        ey = pd.sa * fx + pd.ca * fy;
-        d = std::hypot(ex, ey);
-        if (d < 1e-9) return false;
-        g = {d - pd.rr, ex / d, ey / d, 0};
+        if (limit > 0 && (std::fabs(dx) >= pd.bx + limit || std::fabs(dy) >= pd.by + limit)) return false;
+        double ex, ey, pad_r;
+        if (pd.circle) {
+          ex = dx;
+          ey = dy;
+          pad_r = pd.hx;
+        } else {
+          // In the pad's frame: the nearest point of the rectangle, and the offset to it turned back onto the board.
+          const double lx = pd.ca * dx + pd.sa * dy, ly = -pd.sa * dx + pd.ca * dy;
+          const double fx = lx - std::clamp(lx, -pd.hx, pd.hx), fy = ly - std::clamp(ly, -pd.hy, pd.hy);
+          ex = pd.ca * fx - pd.sa * fy;
+          ey = pd.sa * fx + pd.ca * fy;
+          pad_r = pd.rr;
+        }
+        const double lim_raw = limit + pad_r;
+        const double d2 = ex * ex + ey * ey;
+        if (lim_raw <= 0 || d2 >= lim_raw * lim_raw) return false;
+        const double d = std::sqrt(d2);
+        if (d < 1e-9 || d - pad_r >= limit) return false;
+        g = {d - pad_r, ex / d, ey / d, 0};
         return true;
       }
       case Kind::CornerSeg: {
         const auto a = static_cast<std::size_t>(c.b), b = static_cast<std::size_t>(c.c);
-        const double t = seg_param(c.qx, c.qy, px[a], py[a], px[b], py[b]);
-        const double fx = px[a] + t * (px[b] - px[a]), fy = py[a] + t * (py[b] - py[a]);
-        const double ex = fx - c.qx, ey = fy - c.qy, d = std::hypot(ex, ey);
-        if (d < 1e-9) return false;
+        const double ax = px[a], ay = py[a], bx = px[b], by = py[b];
+        if (limit > 0) {
+          const double xlo = ax < bx ? ax : bx, xhi = ax < bx ? bx : ax;
+          if (c.qx + limit <= xlo || c.qx - limit >= xhi) return false;
+          const double ylo = ay < by ? ay : by, yhi = ay < by ? by : ay;
+          if (c.qy + limit <= ylo || c.qy - limit >= yhi) return false;
+        }
+        const double t = seg_param(c.qx, c.qy, ax, ay, bx, by);
+        const double fx = ax + t * (bx - ax), fy = ay + t * (by - ay);
+        const double ex = fx - c.qx, ey = fy - c.qy;
+        const double d2 = ex * ex + ey * ey;
+        if (limit > 0 && d2 >= limit * limit) return false;
+        const double d = std::sqrt(d2);
+        if (d < 1e-9 || d >= limit) return false;
         g = {d, ex / d, ey / d, t};  // normal points from the corner to the segment
         return true;
       }
     }
     return false;
   };
+  // Build CSR mapping each movable node -> constraints referencing it, and drive sweeps with a 64-bit
+  // dirty bitset so clean constraints are skipped 64 at a time while preserving exact ascending evaluation order.
+  std::vector<std::uint32_t> node_off(n + 1, 0);
+  auto count_node = [&](int idx) {
+    if (idx >= 0 && !fixed[static_cast<std::size_t>(idx)]) ++node_off[static_cast<std::size_t>(idx) + 1];
+  };
+  for (const auto& c : cons) {
+    switch (c.kind) {
+      case Kind::PointSeg: count_node(c.a); count_node(c.b); count_node(c.c); break;
+      case Kind::PointPoint: count_node(c.a); count_node(c.b); break;
+      case Kind::PointPad: count_node(c.a); break;
+      case Kind::CornerSeg: count_node(c.b); count_node(c.c); break;
+    }
+  }
+  for (std::size_t i = 1; i <= n; ++i) node_off[i] += node_off[i - 1];
+  std::vector<std::uint32_t> node_adj(node_off[n]);
+  std::vector<std::uint32_t> cur_pos = node_off;
+  auto push_node = [&](int idx, std::uint32_t ci) {
+    if (idx >= 0 && !fixed[static_cast<std::size_t>(idx)]) node_adj[cur_pos[static_cast<std::size_t>(idx)]++] = ci;
+  };
+  for (std::size_t ci = 0; ci < cons.size(); ++ci) {
+    const auto& c = cons[ci];
+    const auto uci = static_cast<std::uint32_t>(ci);
+    switch (c.kind) {
+      case Kind::PointSeg: push_node(c.a, uci); push_node(c.b, uci); push_node(c.c, uci); break;
+      case Kind::PointPoint: push_node(c.a, uci); push_node(c.b, uci); break;
+      case Kind::PointPad: push_node(c.a, uci); break;
+      case Kind::CornerSeg: push_node(c.b, uci); push_node(c.c, uci); break;
+    }
+  }
+  const std::size_t nwords = (cons.size() + 63) >> 6;
+  std::vector<std::uint64_t> dirty_bits(nwords, ~std::uint64_t{0});
+  std::vector<std::uint64_t> next_dirty(nwords, 0);
+  if (nwords > 0 && (cons.size() & 63) != 0)
+    dirty_bits[nwords - 1] = (std::uint64_t{1} << (cons.size() & 63)) - 1;
+  std::size_t active_ci = 0;
   auto move_node = [&](int i, double dx, double dy) {
     const auto k = static_cast<std::size_t>(i);
     if (fixed[k]) return;
     const double nx = std::clamp(px[k] + dx, lox[k], hix[k]), ny = std::clamp(py[k] + dy, loy[k], hiy[k]);
     if (!outline.empty() && (nx != px[k] || ny != py[k]) && !inside_outline(nx, ny, half[k] + edge)) return;
-    px[k] = nx;
-    py[k] = ny;
+    if (nx != px[k] || ny != py[k]) {
+      px[k] = nx;
+      py[k] = ny;
+      const std::uint32_t a = node_off[k], b = node_off[k + 1];
+      for (std::uint32_t p = a; p < b; ++p) {
+        const std::size_t cj = node_adj[p];
+        if (cj > active_ci) dirty_bits[cj >> 6] |= (std::uint64_t{1} << (cj & 63));
+        else next_dirty[cj >> 6] |= (std::uint64_t{1} << (cj & 63));
+      }
+    }
   };
   auto violated = [&](const Con& c) {
     Geo g{};
-    return eval(c, g) && g.d < c.req - margin - 1e-9;
+    return eval_within(c, c.req - margin - 1e-9, g);
   };
   for (const auto& c : cons) res.pairs_before += violated(c) ? 1 : 0;
 
   for (int sweep = 0; sweep < opt.sweeps; ++sweep) {
     double worst = 0;
-    for (const auto& c : cons) {
-      Geo g{};
-      if (!eval(c, g) || g.d >= c.req) continue;
-      const double miss = c.req - g.d;
-      worst = std::max(worst, miss);
-      auto weight = [&](int i) { return i >= 0 && !fixed[static_cast<std::size_t>(i)] ? 1.0 : 0.0; };
-      switch (c.kind) {
-        case Kind::PointSeg: {
-          const double wp = weight(c.a), wa = weight(c.b) * (1 - g.t) * (1 - g.t), wb = weight(c.c) * g.t * g.t, den = wp + wa + wb;
-          if (den == 0) break;
-          const double lam = miss / den;
-          if (wp > 0) move_node(c.a, g.nx * lam, g.ny * lam);
-          if (wa > 0) move_node(c.b, -g.nx * lam * (1 - g.t), -g.ny * lam * (1 - g.t));
-          if (wb > 0) move_node(c.c, -g.nx * lam * g.t, -g.ny * lam * g.t);
-          break;
-        }
-        case Kind::PointPoint: {
-          const double wa = weight(c.a), wb = weight(c.b), den = wa + wb;
-          if (den == 0) break;
-          const double lam = miss / den;
-          if (wa > 0) move_node(c.a, g.nx * lam, g.ny * lam);
-          if (wb > 0) move_node(c.b, -g.nx * lam, -g.ny * lam);
-          break;
-        }
-        case Kind::PointPad:
-          if (weight(c.a) > 0) move_node(c.a, g.nx * miss, g.ny * miss);
-          break;
-        case Kind::CornerSeg: {
-          const double wa = weight(c.b) * (1 - g.t) * (1 - g.t), wb = weight(c.c) * g.t * g.t, den = wa + wb;
-          if (den == 0) break;
-          const double lam = miss / den;
-          if (wa > 0) move_node(c.b, g.nx * lam * (1 - g.t), g.ny * lam * (1 - g.t));
-          if (wb > 0) move_node(c.c, g.nx * lam * g.t, g.ny * lam * g.t);
-          break;
+    for (std::size_t w = 0; w < nwords; ++w) {
+      while (dirty_bits[w] != 0) {
+        const int bit = std::countr_zero(dirty_bits[w]);
+        dirty_bits[w] &= ~(std::uint64_t{1} << bit);
+        const std::size_t ci = (w << 6) + static_cast<std::size_t>(bit);
+        const auto& c = cons[ci];
+        Geo g{};
+        if (!eval_within(c, c.req, g)) continue;
+        next_dirty[w] |= (std::uint64_t{1} << bit);
+        active_ci = ci;
+        const double miss = c.req - g.d;
+        worst = std::max(worst, miss);
+        auto weight = [&](int i) { return i >= 0 && !fixed[static_cast<std::size_t>(i)] ? 1.0 : 0.0; };
+        switch (c.kind) {
+          case Kind::PointSeg: {
+            const double wp = weight(c.a), wa = weight(c.b) * (1 - g.t) * (1 - g.t), wb = weight(c.c) * g.t * g.t, den = wp + wa + wb;
+            if (den == 0) break;
+            const double lam = miss / den;
+            if (wp > 0) move_node(c.a, g.nx * lam, g.ny * lam);
+            if (wa > 0) move_node(c.b, -g.nx * lam * (1 - g.t), -g.ny * lam * (1 - g.t));
+            if (wb > 0) move_node(c.c, -g.nx * lam * g.t, -g.ny * lam * g.t);
+            break;
+          }
+          case Kind::PointPoint: {
+            const double wa = weight(c.a), wb = weight(c.b), den = wa + wb;
+            if (den == 0) break;
+            const double lam = miss / den;
+            if (wa > 0) move_node(c.a, g.nx * lam, g.ny * lam);
+            if (wb > 0) move_node(c.b, -g.nx * lam, -g.ny * lam);
+            break;
+          }
+          case Kind::PointPad:
+            if (weight(c.a) > 0) move_node(c.a, g.nx * miss, g.ny * miss);
+            break;
+          case Kind::CornerSeg: {
+            const double wa = weight(c.b) * (1 - g.t) * (1 - g.t), wb = weight(c.c) * g.t * g.t, den = wa + wb;
+            if (den == 0) break;
+            const double lam = miss / den;
+            if (wa > 0) move_node(c.b, g.nx * lam * (1 - g.t), g.ny * lam * (1 - g.t));
+            if (wb > 0) move_node(c.c, g.nx * lam * g.t, g.ny * lam * g.t);
+            break;
+          }
         }
       }
     }
+    dirty_bits.swap(next_dirty);
     res.sweeps_used = sweep + 1;
     if (worst <= margin) break;  // everything within the margin of its target: the next sweeps would only chase it
   }
@@ -505,7 +643,7 @@ LegalizeResult legalize_routes(const model::Board& board, const model::DesignRul
       std::pair<int, double> t{0, 0.0};
       for (const auto& c : cons) {
         Geo g{};
-        if (eval(c, g) && g.d < c.req - margin - 1e-9) {
+        if (eval_within(c, c.req - margin - 1e-9, g)) {
           ++t.first;
           t.second = std::max(t.second, c.req - margin - g.d);
         }
@@ -536,7 +674,7 @@ LegalizeResult legalize_routes(const model::Board& board, const model::DesignRul
         terms.clear();
         for (const auto& c : cons) {
           Geo g{};
-          if (!eval(c, g) || g.d - c.req >= kNear) continue;
+          if (!eval_within(c, c.req + kNear, g)) continue;
           const int first = static_cast<int>(terms.size());
           auto add = [&](int i, double gx, double gy) {
             if (i >= 0 && !fixed[static_cast<std::size_t>(i)] && (gx != 0 || gy != 0)) terms.push_back({i, gx, gy});
@@ -627,9 +765,14 @@ LegalizeResult legalize_routes(const model::Board& board, const model::DesignRul
   // that left the copper by less than its half width still connects; resetting those cost routes (D159).
   auto in_pad = [&](const PadI& pd, double x, double y, double grow) {
     const double dx = x - pd.cx, dy = y - pd.cy;
-    if (pd.circle) return std::hypot(dx, dy) <= pd.hx + grow + 1e-6;
+    if (pd.circle) {
+      const double r = pd.hx + grow + 1e-6;
+      return dx * dx + dy * dy <= r * r;
+    }
     const double lx = pd.ca * dx + pd.sa * dy, ly = -pd.sa * dx + pd.ca * dy;
-    return std::hypot(lx - std::clamp(lx, -pd.hx, pd.hx), ly - std::clamp(ly, -pd.hy, pd.hy)) <= pd.rr + grow + 1e-6;
+    const double ux = lx - std::clamp(lx, -pd.hx, pd.hx), uy = ly - std::clamp(ly, -pd.hy, pd.hy);
+    const double r = pd.rr + grow + 1e-6;
+    return ux * ux + uy * uy <= r * r;
   };
   for (std::size_t i = 0; i < n; ++i) {
     if (own_pad[i] < 0 || fixed[i]) continue;
@@ -663,7 +806,7 @@ LegalizeResult legalize_routes(const model::Board& board, const model::DesignRul
   if (const char* e = std::getenv("TM_DEBUG_LEGALIZE"); e && e[0] == '2')  // list what is left
     for (const auto& c : cons) {
       Geo g{};
-      if (!eval(c, g) || g.d >= c.req - margin - 1e-9) continue;
+      if (!eval_within(c, c.req - margin - 1e-9, g)) continue;
       const int node_i = c.kind == Kind::CornerSeg ? c.b : c.a;
       const auto k = static_cast<std::size_t>(node_i);
       std::fprintf(stderr, "  left: kind %d at (%.3f, %.3f) net %d: %.4f of %.4f mm; fixed:%d%d%d\n", static_cast<int>(c.kind), px[k], py[k], node_net[k],

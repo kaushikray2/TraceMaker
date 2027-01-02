@@ -17,6 +17,7 @@ find_package(CLI11 CONFIG REQUIRED)
 add_executable(tracemaker-place place_main.cpp)
 target_link_libraries(tracemaker-place PRIVATE tm::place tm::crules tm::io tm::route CLI11::CLI11 nlohmann_json::nlohmann_json)
 tm_set_warnings(tracemaker-place)
+tm_check_cpu(tracemaker-place)
 
 if(TM_BUILD_TESTS)
   find_package(Catch2 3 REQUIRED)

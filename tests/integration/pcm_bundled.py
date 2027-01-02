@@ -15,6 +15,8 @@ import sys
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+from make_pcm_package import default_platform  # noqa: E402  (the platform the package is marked for)
 
 
 def main() -> int:
@@ -32,18 +34,20 @@ def main() -> int:
     bad = []
     if r.returncode != 0:
         bad.append("validate_pcm.py: " + (r.stdout + r.stderr)[-300:])
+    ext = ".exe" if sys.platform == "win32" else ""
+    tm_bin, place_bin = f"plugins/bin/tracemaker{ext}", f"plugins/bin/tracemaker-place{ext}"
     with zipfile.ZipFile(pkg) as z:
         names = set(z.namelist())
-        for need in ("plugins/bin/tracemaker", "plugins/bin/tracemaker-place", "plugins/share/tracemaker/viewer/index.html", "plugins/share/tracemaker/viewer/assets/app.js"):
+        for need in (tm_bin, place_bin, "plugins/share/tracemaker/viewer/index.html", "plugins/share/tracemaker/viewer/assets/app.js"):
             if need not in names:
                 bad.append(f"missing {need}")
         if "plugins/share/tracemaker/viewer/assets/app.js.map" in names:
             bad.append("a source map was bundled")
-        for exe in ("plugins/bin/tracemaker", "plugins/bin/tracemaker-place"):
+        for exe in (tm_bin, place_bin):
             if exe in names and not (z.getinfo(exe).external_attr >> 16) & 0o111:
                 bad.append(f"{exe} has no executable bit")
-        if json.loads(z.read("metadata.json"))["versions"][0].get("platforms") != ["linux"]:
-            bad.append("the package is not marked for linux")
+        if json.loads(z.read("metadata.json"))["versions"][0].get("platforms") != [default_platform()]:
+            bad.append(f"the package is not marked for {default_platform()}, the platform that built it")
     for b in bad:
         print("FAIL:", b)
     if not bad:

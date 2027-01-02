@@ -138,6 +138,9 @@ struct RouteJob {
   std::string stuck_report_out;   // --stuck-report FILE: write the stuck report (of the run the advisor saw, else the final one)
   // With soft zones: refill the zones after routing and route what the refill left unconnected (doc 05 §36).
   bool refill_repair = true;
+  // With soft zones and the repair windows on: connections still open after the refill repair (pads in pour islands) get the repair
+  // windows on the refilled board in the same run (doc 18 §23 H5, D202). Off by default (--island-repair) until its gate is met.
+  bool island_repair = false;
   // The relax rescue (doc 05 §68, D160): connections left open by the plain run are tried again with --relax on a budget of its own
   // (--time again, and --work again with a work budget); the better result is kept. --no-rescue turns it off.
   bool rescue = true;
@@ -164,6 +167,23 @@ struct RouteJob {
   std::vector<std::string> buses;
   bool detect_buses = false;
   double bus_skew_mm = 0;
+  // xSignals (cross-passive pin-to-pin paths, route/xsignal.hpp): stitch nets across two-pin series passives
+  // (R/C/L/FB) for end-to-end skew matching and return-path audits.
+  bool xsignals = false;
+  std::vector<std::string> xsignal_groups;  // "NAME=PATTERN" (--xsignal-group, repeatable)
+  double xsignal_skew_mm = 0;               // skew limit in mm for --xsignal-group / stitched --xsignals (0 = bus skew or none)
+  // Corridor Route Guides (route/route_guide.hpp): corridors drawn on KiCad user layers (`guide:...`)
+  // or passed via `--route-guide`.
+  bool route_guides = false;
+  std::vector<std::string> route_guide_specs;
+  // Pre-route Pin & Gate Swapping (passes/pin_swap.hpp): untangle ratsnest crossings before routing.
+  std::vector<std::string> swap_pins;       // "REF:P1,P2,..." (--swap-pins, repeatable)
+  std::string swap_pins_file;               // JSON or CSV file (--swap-pins-file)
+  bool auto_swap_passives = false;          // flip non-polarized 2-pin R/C/L/FB if it reduces crossings/length
+  std::string swap_report_out;              // optional JSON back-annotation file (--swap-report)
+  // Routing Neck-Down Max-Length constraint (mm; 0 = off): split long necked tracks at this distance so their
+  // body widens back to class width, and flag any contiguous necked run still longer than this.
+  double max_neck_mm = 0;
   // After-route passes (doc 05 §39), all off by default. Each changes the new copper only through the router's
   // exact check and is kept only if no net has more unconnected items with it than without (rule 4).
   // --widen-power: new tracks narrower than their net class width go back up to it where there is room; nets with
@@ -179,10 +199,42 @@ struct RouteJob {
   bool octilinear = false;
   double octilinear_min_leg = 0.5;  // --octilinear-min-leg: shortest leg, in track widths (0 = any); 0.5 measured (bench/records/m23-e3)
   bool optimize_copper = false;  // --optimize-copper (issue #67, Phase 4A): post-route via-jog collapse and collinear merge, judged like the other passes (distinct from the router clean-up behind --no-optimize)
+  // --gloss: post-route via reduction (redundant via pairs & THT-pad vias), jog straightening, and lateral channel centering.
+  bool gloss = false;
+  // --centerline-stubs (doc 18 G5): before routing, emit DRC-clean exact centerline escape stubs for tight fine-pitch SMD pads.
+  bool centerline_stubs = false;
+  // --replicate-channels (doc 18 C4): detect isomorphic repeated sub-circuits, route one template channel first, and replicate DRC-clean copper.
+  bool replicate_channels = false;
+  // --crosstalk-audit (doc 18 B4): report non-pair parallel runs closer than 3W for longer than crosstalk_max_mm.
+  bool crosstalk_audit = false;
+  double crosstalk_max_mm = 5.0;
+  // --fab-preset NAME: raise design rules to at least this fab house's DFM capability floor (e.g. jlcpcb-2l, pcbway-std, oshpark-4l).
+  std::string fab_preset;
+  // Current-aware power integrity: --net-current "PATTERN=AMPS", IPC-2221 sizing at temp_rise_c, and parallel power via arrays.
+  std::vector<std::string> net_currents;
+  double temp_rise_c = 10.0;
+  bool power_vias = false;
+  double via_current_a = 1.0;
+  // 11 PCB layout rules (#101-#111): unified audit & automated passes.
+  bool layout_audit = false;
+  bool decap_vias = false;
+  bool edge_via_fence = false;
+  double edge_fence_pitch_mm = 5.0;
+  bool thermal_vias = false;
   // --stitch-vias: "planes" (vias of a plane's net on a grid where its fills overlap on two or more layers),
   // "return" (a plane via near each via of the signals that need a reference plane: component rules of kind
   // reference_plane, and --stitch-return "PATTERN=PLANE_NET"), or "all". Empty = off.
   std::string stitch_vias;
+  // --rf-nets auto|PATTERN[,PATTERN] (doc 18 §23 H4/H8, D202): RF nets are routed first, at their class width (no neck-down),
+  // with no vias and no track on an inner layer. auto: the nets of a class whose name says RF (RF*, *RF*, ANT*, *50R, *50OHM).
+  std::string rf_nets;
+  // --thermal-lanes (doc 18 §23 H7, D202): before routing, each pad a pour of its net joins with thermal reliefs keeps
+  // min_resolved_spokes of its spoke corridors free of other nets' tracks and vias (the corridors with the most room).
+  bool thermal_lanes = false;
+  // --pour-after LAYERS (D202): the routing pass sees no fill on these copper layers, so a pad there reaches its net's plane on
+  // another layer by its own via instead of counting as joined through a pour that later tracks may cut into pockets. The board
+  // keeps the zones; the refill, the refill repair and the island repair see them as KiCad will fill them.
+  std::string pour_after;
   double stitch_pitch_mm = 0;      // 0 = the catalogue's stitch_via_within_mm
   double stitch_distance_mm = 0;   // 0 = the rule's stitch_via_mm, else the catalogue value
   std::vector<std::string> stitch_returns;

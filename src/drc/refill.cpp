@@ -172,7 +172,8 @@ class Filler {
     RefillResult res;
     res.board = b_;
     const int layers = b_.copper_count();
-    fills_.assign(b_.zones.size(), std::vector<Rings>(static_cast<std::size_t>(layers)));
+    fills_.assign(b_.zones.size(), std::vector<std::vector<geom::Polygon>>(static_cast<std::size_t>(layers)));
+    fractured_.assign(b_.zones.size(), std::vector<Rings>(static_cast<std::size_t>(layers)));
     // Zones to fill on each layer, highest priority first: a zone knocks out the fills of higher-priority zones of
     // other nets, so those are filled before it (ZONE_FILLER::Fill's dependency order).
     std::vector<std::vector<int>> order(static_cast<std::size_t>(layers));
@@ -197,16 +198,22 @@ class Filler {
     // (zone, layer) either way, so the outcome does not depend on the schedule.
     parallel::SecondaryScope claim(layers);
     const int allowance = claim.count() < 0 ? layers : claim.count();
+    auto fill_layer = [this, &order](int l) {
+      for (const int z : order[static_cast<std::size_t>(l)]) {
+        auto polys = fill(z, l);
+        Rings fracs;
+        fracs.reserve(polys.size());
+        for (const auto& poly : polys) fracs.push_back(geom::fracture(poly));
+        fills_[static_cast<std::size_t>(z)][static_cast<std::size_t>(l)] = std::move(polys);
+        fractured_[static_cast<std::size_t>(z)][static_cast<std::size_t>(l)] = std::move(fracs);
+      }
+    };
     if (allowance <= 1) {
-      for (int l = 0; l < layers; ++l)
-        for (const int z : order[static_cast<std::size_t>(l)])
-          fills_[static_cast<std::size_t>(z)][static_cast<std::size_t>(l)] = fill(z, l);
+      for (int l = 0; l < layers; ++l) fill_layer(l);
     } else {
       std::vector<std::future<void>> tasks;
       for (int l = 0; l < layers; ++l) {
-        tasks.push_back(std::async(std::launch::async, [this, l, &order] {
-          for (const int z : order[static_cast<std::size_t>(l)]) fills_[static_cast<std::size_t>(z)][static_cast<std::size_t>(l)] = fill(z, l);
-        }));
+        tasks.push_back(std::async(std::launch::async, fill_layer, l));
         if (static_cast<int>(tasks.size()) >= allowance) {
           for (auto& t : tasks) t.get();
           tasks.clear();
@@ -225,7 +232,7 @@ class Filler {
       if (!refilled[z]) continue;
       zone.fills.clear();
       for (int l = 0; l < layers; ++l)
-        for (const auto& poly : geom::polygons(fills_[z][static_cast<std::size_t>(l)])) zone.fills.emplace_back(l, geom::fracture(poly));
+        for (auto& ring : fractured_[z][static_cast<std::size_t>(l)]) zone.fills.emplace_back(l, std::move(ring));
     }
     res.islands_removed = remove_islands(res.board, refilled);
     res.warnings = std::move(warnings_);
@@ -258,7 +265,7 @@ class Filler {
     return it;
   }
 
-  Rings fill(int z, int layer) const {
+  std::vector<geom::Polygon> fill(int z, int layer) const {
     const auto& zone = b_.zones[static_cast<std::size_t>(z)];
     const model::LayerMask lb = model::layer_bit(layer);
     const CopperItem zit = zone_item(z, layer);
@@ -298,7 +305,14 @@ class Filler {
       if (c == ZoneConnect::Thermal) {
         if (pi == pad_item_.end()) continue;
         const auto& shapes = cm_.items[static_cast<std::size_t>(pi->second)].shapes;
-        if (geom::intersect(shapes_rings(shapes, 0), fill).empty()) continue;
+        // Fast containment check avoids a full Clipper2::intersect when the pad already lies inside `fill`.
+        bool hits = false;
+        for (const auto& sh : shapes)
+          if (!sh.pts.empty() && geom::contains(fill, sh.pts[0])) {
+            hits = true;
+            break;
+          }
+        if (!hits && geom::intersect(shapes_rings(shapes, 0), fill).empty()) continue;
         thermal_pads.push_back(static_cast<int>(i));
         append(relief, shapes_rings(shapes, thermal_gap(pad, zone)));
       } else if (c == ZoneConnect::None) {
@@ -365,6 +379,11 @@ class Filler {
         for (const auto* list : {&cm_.edges, &cm_.margins})
           for (const auto& e : *list)
             if (e.box.intersects(zbox)) append(holes, geom::shape_rings(e, gap + kExtraMargin, kMaxError));
+      // Dimension lines on Edge.Cuts likewise, with their line width.
+      for (const auto& dl : b_.dimension_lines) {
+        const auto s = geom::Shape::segment(dl.a, dl.b, dl.width / 2);
+        if (gap >= 0 && s.box.inflated(gap + kExtraMargin).intersects(zbox)) append(holes, geom::shape_rings(s, gap + kExtraMargin, kMaxError));
+      }
     }
     // Keep-outs that forbid pours, at their outline; higher-priority zones of other nets, at clearance from
     // their new fill.
@@ -377,8 +396,14 @@ class Filler {
         continue;
       }
       if (other.teardrop || other.net == zone.net || !higher_priority(other, zone)) continue;
-      const Rings& of = fills_[o][static_cast<std::size_t>(layer)];
-      if (of.empty() || !rings_box(of).intersects(zbox)) continue;
+      const auto& of_polys = fills_[o][static_cast<std::size_t>(layer)];
+      if (of_polys.empty()) continue;
+      Rings of;
+      for (const auto& poly : of_polys) {
+        of.push_back(poly.outer);
+        for (const auto& h : poly.holes) of.push_back(h);
+      }
+      if (!rings_box(of).intersects(zbox)) continue;
       const Coord gap = std::max<Coord>(0, re_.clearance(zit, zone_item(static_cast<int>(o), layer), layer));
       append(holes, geom::offset(of, gap + kExtraMargin + kMaxError, geom::Corners::Round, kMaxError));
     }
@@ -390,43 +415,154 @@ class Filler {
     std::vector<Spoke> sp;
     for (const int i : thermal_pads) spokes(b_.pads[static_cast<std::size_t>(i)], zone, sp);
     if (!sp.empty()) {
-      Rings test = geom::subtract(fill, holes);
+      Rings sub = geom::subtract(fill, holes);
+      auto ring_hit = [](const Ring& r, Point p) -> int {  // 0 = out, 1 = strictly in, 2 = on boundary
+        const std::size_t n = r.size();
+        bool in = false;
+        for (std::size_t i = 0, j = n - 1; i < n; j = i++) {
+          const Point a = r[j], b = r[i];
+          if ((a.y > p.y && b.y > p.y) || (a.y < p.y && b.y < p.y)) continue;
+          const Coord xmin = std::min(a.x, b.x), xmax = std::max(a.x, b.x);
+          if (a.y == b.y) {
+            if (p.x >= xmin && p.x <= xmax) return 2;
+            continue;
+          }
+          if (p.x > xmax) continue;
+          const bool straddle = (a.y > p.y) != (b.y > p.y);
+          if (p.x < xmin) {
+            if (straddle) in = !in;
+            continue;
+          }
+          const auto o = geom::orient(a, b, p);
+          if (o == 0) return 2;
+          if (straddle && ((b.y > a.y) ? (o > 0) : (o < 0))) in = !in;
+        }
+        return in ? 1 : 0;
+      };
+      std::vector<std::uint8_t> sp_in_test(sp.size(), 0);
       if (prune) {
-        test = geom::offset(test, -(half_min - kMinWidthEpsilon), geom::Corners::Chamfer, kMaxError);
-        test = geom::offset(test, half_min - kMinWidthEpsilon, geom::Corners::Chamfer, kMaxError);
+        // Morphological opening test is strictly local: edges further than 4*d from a spoke test point
+        // cannot affect whether offset(offset(sub, -d), +d) contains that point. Clip `sub` to a local
+        // box per spoke cluster (margin 6*d + 200 um) instead of offsetting the entire pour twice.
+        const Coord d = half_min - kMinWidthEpsilon;
+        const Coord margin = 6 * d + 200'000;
+        std::vector<geom::Box> sub_boxes(sub.size());
+        for (std::size_t ri = 0; ri < sub.size(); ++ri)
+          for (const auto& p : sub[ri]) sub_boxes[ri].add(p);
+        for (std::size_t s0 = 0; s0 < sp.size(); ) {
+          geom::Box cbox;
+          cbox.add(sp[s0].test);
+          std::size_t s1 = s0 + 1;
+          while (s1 < sp.size() && s1 - s0 < 4) {
+            const Point p = sp[s1].test;
+            if (std::abs(p.x - sp[s0].test.x) > 4'000'000 || std::abs(p.y - sp[s0].test.y) > 4'000'000) break;
+            cbox.add(p);
+            ++s1;
+          }
+          const geom::Box clip_box = cbox.inflated(margin);
+          Rings local;
+          for (std::size_t ri = 0; ri < sub.size(); ++ri)
+            if (sub_boxes[ri].intersects(clip_box)) local.push_back(sub[ri]);
+          if (!local.empty()) {
+            local = geom::rect_clip(local, clip_box);
+            if (!local.empty()) {
+              local = geom::offset(local, -d, geom::Corners::Chamfer, kMaxError);
+              if (!local.empty()) {
+                local = geom::offset(local, d, geom::Corners::Chamfer, kMaxError);
+                std::vector<geom::Box> lboxes(local.size());
+                std::vector<int> lsign(local.size(), 0);
+                for (std::size_t ri = 0; ri < local.size(); ++ri) {
+                  if (local[ri].size() < 3) continue;
+                  for (const auto& p : local[ri]) lboxes[ri].add(p);
+                  lsign[ri] = geom::area(local[ri]) > 0 ? 1 : -1;
+                }
+                for (std::size_t s = s0; s < s1; ++s) {
+                  const Point pt = sp[s].test;
+                  int winding = 0;
+                  bool on_b = false;
+                  for (std::size_t ri = 0; ri < local.size(); ++ri) {
+                    if (lsign[ri] == 0) continue;
+                    const auto& tb = lboxes[ri];
+                    if (pt.x < tb.x0 || pt.x > tb.x1 || pt.y < tb.y0 || pt.y > tb.y1) continue;
+                    const int h = ring_hit(local[ri], pt);
+                    if (h == 2) { on_b = true; break; }
+                    if (h == 1) winding += lsign[ri];
+                  }
+                  if (on_b || winding > 0) sp_in_test[s] = 1;
+                }
+              }
+            }
+          }
+          s0 = s1;
+        }
+      } else {
+        std::vector<geom::Box> test_boxes(sub.size());
+        std::vector<int> test_sign(sub.size(), 0);
+        for (std::size_t ri = 0; ri < sub.size(); ++ri) {
+          if (sub[ri].size() < 3) continue;
+          for (const auto& p : sub[ri]) test_boxes[ri].add(p);
+          test_sign[ri] = geom::area(sub[ri]) > 0 ? 1 : -1;
+        }
+        for (std::size_t s = 0; s < sp.size(); ++s) {
+          const Point pt = sp[s].test;
+          int winding = 0;
+          bool on_b = false;
+          for (std::size_t ri = 0; ri < sub.size(); ++ri) {
+            if (test_sign[ri] == 0) continue;
+            const auto& tb = test_boxes[ri];
+            if (pt.x < tb.x0 || pt.x > tb.x1 || pt.y < tb.y0 || pt.y > tb.y1) continue;
+            const int h = ring_hit(sub[ri], pt);
+            if (h == 2) { on_b = true; break; }
+            if (h == 1) winding += test_sign[ri];
+          }
+          if (on_b || winding > 0) sp_in_test[s] = 1;
+        }
       }
+      std::vector<geom::Box> sp_boxes(sp.size());
+      for (std::size_t s = 0; s < sp.size(); ++s)
+        for (const auto& p : sp[s].ring) sp_boxes[s].add(p);
       Rings keep;
       for (std::size_t s = 0; s < sp.size(); ++s) {
-        bool ok = geom::contains(test, sp[s].test);
-        for (std::size_t o = 0; !ok && o < sp.size(); ++o)
-          ok = o != s && geom::contains({sp[o].ring}, sp[s].test) && geom::contains({sp[s].ring}, sp[o].test);
+        bool ok = sp_in_test[s] != 0;
+        for (std::size_t o = 0; !ok && o < sp.size(); ++o) {
+          if (o == s) continue;
+          const auto& ob = sp_boxes[o];
+          const Point pt = sp[s].test;
+          if (pt.x < ob.x0 || pt.x > ob.x1 || pt.y < ob.y0 || pt.y > ob.y1) continue;
+          const auto& sb = sp_boxes[s];
+          const Point po = sp[o].test;
+          if (po.x < sb.x0 || po.x > sb.x1 || po.y < sb.y0 || po.y > sb.y1) continue;
+          ok = ring_hit(sp[o].ring, pt) != 0 && ring_hit(sp[s].ring, po) != 0;
+        }
         if (ok) keep.push_back(sp[s].ring);
       }
       if (!keep.empty()) {
         keep.insert(keep.begin(), fill.begin(), fill.end());
         fill = geom::unite(keep);
+        fill = geom::subtract(fill, holes);
+      } else {
+        fill = std::move(sub);
       }
+    } else {
+      fill = geom::subtract(fill, holes);
     }
-    fill = geom::subtract(fill, holes);
-
     // Minimum width: deflate, drop blobs narrower than min_thickness on both axes, re-inflate.
     if (prune) {
-      fill = geom::offset(fill, -(half_min - kMinWidthEpsilon), geom::Corners::Chamfer, kMaxError);
+      const Coord d = half_min - kMinWidthEpsilon;
       Rings kept;
-      for (auto& poly : geom::polygons(fill)) {
+      for (auto& poly : geom::offset_polygons(fill, -d, geom::Corners::Chamfer, kMaxError)) {
         geom::Box ob;
         for (const auto& p : poly.outer) ob.add(p);
         if (std::max(ob.x1 - ob.x0, ob.y1 - ob.y0) < zone.min_thickness) continue;
         kept.push_back(std::move(poly.outer));
         append(kept, std::move(poly.holes));
       }
-      fill = geom::offset(kept, half_min - kMinWidthEpsilon, geom::Corners::Round, kMaxError);
+      fill = geom::offset(kept, d, geom::Corners::Round, kMaxError);
     }
     // Trim what re-inflating added outside the zone, into clearances, and into thermal pads' holes.
     for (const int i : thermal_pads)
       if (const auto hi = pad_hole_.find(i); hi != pad_hole_.end())
         append(holes, geom::shape_rings(cm_.holes[static_cast<std::size_t>(hi->second)].shape, 0, kMaxError));
-    fill = geom::subtract(geom::intersect(fill, extents), holes);
     // Same-net zones of explicitly higher priority own their area (subtractHigherPriorityZones).
     Rings owned;
     for (std::size_t o = 0; o < b_.zones.size(); ++o) {
@@ -434,6 +570,8 @@ class Filler {
       if (static_cast<int>(o) == z || other.rule_area || other.teardrop || other.net != zone.net || !(other.copper & lb)) continue;
       if (other.priority > zone.priority) append(owned, outline_rings(other));
     }
+    if (owned.empty() && !zone.hatched) return geom::subtract_polygons(geom::intersect(fill, extents), holes);
+    fill = geom::subtract(geom::intersect(fill, extents), holes);
     if (!owned.empty()) fill = geom::subtract(fill, owned);
     // Hatched fills are not modelled. The stored hatch is kept only where the solid fill for the current copper
     // still is: copper the refill would knock out must not carry a connection (rule 6: be conservative). A
@@ -444,7 +582,7 @@ class Filler {
         if (l == layer && pts.size() >= 3) stored.push_back(pts);
       fill = geom::intersect(fill, geom::unite(stored));
     }
-    return fill;
+    return geom::polygons(fill);
   }
 
   // Islands whose cluster holds no pad (CN_CLUSTER::IsOrphaned), removed per zone and layer by island_removal_mode,
@@ -454,8 +592,9 @@ class Filler {
     geom::Box all;
     for (const auto& it : cm.items) all.add(it.box);
     if (all.empty()) return 0;
-    index::UniformGrid grid(all.inflated(1), 1'000'000, cm.items.size());
+    index::UniformGrid grid(all.inflated(1), 1'048'576, cm.items.size());
     for (std::size_t i = 0; i < cm.items.size(); ++i) grid.insert(static_cast<int>(i), cm.items[i].box);
+    grid.freeze();
     const ZoneFills fills(cm);
     const Connectivity con = compute_connectivity(out, cm, grid, true, &fills);
     std::set<int> with_pad;
@@ -506,7 +645,8 @@ class Filler {
   std::map<int, int> pad_item_, pad_hole_;  // pad index -> copper item / hole
   Rings board_;
   Coord worst_ = 0;
-  std::vector<std::vector<Rings>> fills_;  // by zone, by layer
+  std::vector<std::vector<std::vector<geom::Polygon>>> fills_;  // by zone, by layer
+  std::vector<std::vector<Rings>> fractured_;  // fractured rings per (zone, layer)
   std::vector<std::string> warnings_;
 };
 
@@ -614,14 +754,15 @@ namespace {
 
 // Points where two closed rings cross (SHAPE_LINE_CHAIN::Intersect with aExcludeColinearAndTouching): proper
 // crossings only, each rounded to the nanometre; `near` limits the first ring's edges to those meeting that box.
-std::vector<Point> crossings(const Ring& a, const Ring& b, const geom::Box& near) {
+// When `idx` is provided, only edges in `idx` overlapping `near` are scanned (exact same set of crossings).
+std::vector<Point> crossings(const Ring& a, const Ring& b, const geom::Box& near, const geom::PolygonIndex* idx = nullptr) {
   std::vector<Point> out;
-  for (std::size_t i = 0; i < a.size(); ++i) {
+  auto test_edge = [&](std::size_t i) {
     const Point p = a[i], q = a[(i + 1) % a.size()];
     geom::Box eb;
     eb.add(p);
     eb.add(q);
-    if (!eb.intersects(near)) continue;
+    if (!eb.intersects(near)) return;
     for (std::size_t j = 0; j < b.size(); ++j) {
       const Point c = b[j], d = b[(j + 1) % b.size()];
       const auto o1 = geom::orient(p, q, c), o2 = geom::orient(p, q, d), o3 = geom::orient(c, d, p), o4 = geom::orient(c, d, q);
@@ -629,6 +770,13 @@ std::vector<Point> crossings(const Ring& a, const Ring& b, const geom::Box& near
       const long double t = static_cast<long double>(o3) / static_cast<long double>(o3 - o4);
       out.push_back({geom::kiround(static_cast<double>(p.x + t * (q.x - p.x))), geom::kiround(static_cast<double>(p.y + t * (q.y - p.y)))});
     }
+  };
+  if (idx) {
+    std::vector<int> edges;
+    idx->edges_in(near, edges);
+    for (const int ei : edges) test_edge(static_cast<std::size_t>(ei));
+  } else {
+    for (std::size_t i = 0; i < a.size(); ++i) test_edge(i);
   }
   return out;
 }
@@ -643,8 +791,11 @@ std::vector<StarvedThermal> starved_thermals(const model::Board& b, const model:
   geom::Box all;
   for (const auto& it : cm.items) all.add(it.box);
   if (all.empty()) return out;
-  index::UniformGrid grid(all.inflated(1), 1'000'000, cm.items.size());
-  for (std::size_t i = 0; i < cm.items.size(); ++i) grid.insert(static_cast<int>(i), cm.items[i].box);
+  // zones_touching only inspects ItemKind::Zone items, so indexing zones alone avoids scanning every track/pad.
+  index::UniformGrid zgrid(all.inflated(1), 1'048'576, cm.items.size());
+  for (std::size_t i = 0; i < cm.items.size(); ++i)
+    if (cm.items[i].kind == ItemKind::Zone) zgrid.insert(static_cast<int>(i), cm.items[i].box);
+  zgrid.freeze();
   const ZoneFills zf(cm);
   // Items each fill polygon touches directly (CN_ZONE_LAYER::HasSingleConnection counts its graph neighbours): items of
   // its net, and items of any net that can change net; other zones' fills of the net that overlap it.
@@ -656,23 +807,52 @@ std::vector<StarvedThermal> starved_thermals(const model::Board& b, const model:
     if (it.kind != ItemKind::Zone && !in_item_graph(it)) continue;
     std::set<int> hit;
     for (const auto& s : it.shapes)
-      for (const int z : zones_touching(cm, zf, grid, s, it.layers, 1))  // touching counts, as SHAPE::Collide at 0
+      for (const int z : zones_touching(cm, zf, zgrid, s, it.layers, 1))  // touching counts, as SHAPE::Collide at 0
         if (z != static_cast<int>(i) && (cm.items[static_cast<std::size_t>(z)].net == it.net || (it.kind != ItemKind::Zone && can_change_net(it)))) hit.insert(z);
     for (const int z : hit) ++touching[static_cast<std::size_t>(z)];
   }
+  // Pre-group zones and tracks by net, and cache fill bounding boxes, so each pad checks only nearby same-net fills/tracks.
+  std::vector<std::vector<std::size_t>> zones_by_net(b.nets.size());
+  for (std::size_t zi = 0; zi < b.zones.size(); ++zi) {
+    const auto& z = b.zones[zi];
+    if (!z.rule_area && !z.teardrop && z.net > 0 && !z.fills.empty() && static_cast<std::size_t>(z.net) < zones_by_net.size())
+      zones_by_net[static_cast<std::size_t>(z.net)].push_back(zi);
+  }
+  std::vector<std::vector<std::size_t>> tracks_by_net(b.nets.size());
+  std::vector<geom::Box> track_boxes(b.tracks.size());
+  for (std::size_t ti = 0; ti < b.tracks.size(); ++ti) {
+    const auto& t = b.tracks[ti];
+    track_boxes[ti] = geom::Shape::segment(t.a, t.b, t.width / 2).box;
+    if (t.net > 0 && static_cast<std::size_t>(t.net) < tracks_by_net.size())
+      tracks_by_net[static_cast<std::size_t>(t.net)].push_back(ti);
+  }
   for (std::size_t pi = 0; pi < b.pads.size(); ++pi) {
     const auto& pad = b.pads[pi];
-    if (pad.net <= 0) continue;
-    for (std::size_t zi = 0; zi < b.zones.size(); ++zi) {
+    if (pad.net <= 0 || static_cast<std::size_t>(pad.net) >= zones_by_net.size() || zones_by_net[static_cast<std::size_t>(pad.net)].empty()) continue;
+    const auto pad_copper = pad_shapes(pad);
+    geom::Box pad_box;
+    for (const auto& ps : pad_copper) pad_box.add(ps.box);
+    for (const std::size_t zi : zones_by_net[static_cast<std::size_t>(pad.net)]) {
       const auto& zone = b.zones[zi];
-      if (zone.rule_area || zone.teardrop || zone.net != pad.net || zone.fills.empty()) continue;
       if (zone_connection(b, pad, zone) != ZoneConnect::Thermal) continue;
+      const Coord tgap = thermal_gap(pad, zone);
+      const geom::Box pad_near = pad_box.inflated(tgap / 2 + 100'000);
       for (int layer = 0; layer < b.copper_count(); ++layer) {
         const model::LayerMask lb = model::layer_bit(layer);
         if (!(pad.copper & lb) || !(zone.copper & lb)) continue;
+        // Skip Clipper2 offset/unite when no fill of this zone on this layer overlaps the pad's thermal box.
+        bool any_near = false;
+        for (std::size_t k = 0; k < zone.fills.size(); ++k) {
+          if (zone.fills[k].first != layer || zone.fills[k].second.size() < 3) continue;
+          const auto f = fill_item.find({static_cast<int>(zi), static_cast<int>(k)});
+          if (f == fill_item.end() || cm.items[static_cast<std::size_t>(f->second)].box.intersects(pad_near)) {
+            any_near = true;
+            break;
+          }
+        }
+        if (!any_near) continue;
         // The pad grown by half its thermal gap: every spoke crosses this outline twice.
-        const auto pad_copper = pad_shapes(pad);
-        const Rings grown = geom::unite(shapes_rings(pad_copper, thermal_gap(pad, zone) / 2));
+        const Rings grown = geom::unite(shapes_rings(pad_copper, tgap / 2));
         if (grown.empty()) continue;
         const Ring& outline = grown.front();
         const geom::Box near = rings_box({outline});
@@ -680,11 +860,17 @@ std::vector<StarvedThermal> starved_thermals(const model::Board& b, const model:
         for (std::size_t k = 0; k < zone.fills.size(); ++k) {
           const auto& [l, pts] = zone.fills[k];
           if (l != layer || pts.size() < 3) continue;
-          auto xs = crossings(pts, outline, near);
+          const auto f = fill_item.find({static_cast<int>(zi), static_cast<int>(k)});
+          const geom::PolygonIndex* pidx = nullptr;
+          if (f != fill_item.end()) {
+            const auto fi = static_cast<std::size_t>(f->second);
+            if (!cm.items[fi].box.intersects(near)) continue;
+            if (fi < zf.slot.size() && zf.slot[fi] >= 0) pidx = &zf.index[static_cast<std::size_t>(zf.slot[fi])];
+          }
+          auto xs = crossings(pts, outline, near, pidx);
           std::sort(xs.begin(), xs.end(), [](Point a, Point c) { return std::pair(a.x, a.y) < std::pair(c.x, c.y); });
           xs.erase(std::unique(xs.begin(), xs.end()), xs.end());
           if (xs.size() < 2) continue;
-          const auto f = fill_item.find({static_cast<int>(zi), static_cast<int>(k)});
           const bool single = f != fill_item.end() && touching[static_cast<std::size_t>(f->second)] == 1;
           (single ? island : spokes_ok) += static_cast<int>(xs.size() / 2);
         }
@@ -692,8 +878,11 @@ std::vector<StarvedThermal> starved_thermals(const model::Board& b, const model:
         if (spokes_ok < min_spokes) {
           // Tracks of the net from inside the outline into the fill are spokes too. KiCad takes every track connected
           // to the pad, on any layer, and tests only its far end against this layer's fill.
-          for (const auto& t : b.tracks) {
-            if (t.net != pad.net || !(pad.copper & model::layer_bit(t.layer))) continue;
+          const geom::Box pbox1 = pad_box.inflated(1);
+          for (const std::size_t ti : tracks_by_net[static_cast<std::size_t>(pad.net)]) {
+            if (!track_boxes[ti].intersects(pbox1)) continue;
+            const auto& t = b.tracks[ti];
+            if (!(pad.copper & model::layer_bit(t.layer))) continue;
             const auto seg = geom::Shape::segment(t.a, t.b, t.width / 2);
             if (std::none_of(pad_copper.begin(), pad_copper.end(), [&](const geom::Shape& ps) { return geom::closer_than(seg, ps, 1); })) continue;
             const bool a_in = geom::point_in_polygon(t.a, outline), b_in = geom::point_in_polygon(t.b, outline);

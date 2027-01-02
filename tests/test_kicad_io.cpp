@@ -13,6 +13,7 @@
 
 #include "drc/connectivity.hpp"
 #include "io/kicad/board_editor.hpp"
+#include "io/kicad/netlist_reader.hpp"
 #include "io/kicad/board_reader.hpp"
 
 namespace fs = std::filesystem;
@@ -185,6 +186,49 @@ TEST_CASE("reading an edited document gives the edited board", "[kicad][io]") {
   CHECK(from_doc.footprints.front().pos == from_text.footprints.front().pos);
   REQUIRE(from_doc.pads.size() == from_text.pads.size());
   for (std::size_t i = 0; i < from_doc.pads.size(); ++i) CHECK(from_doc.pads[i].pos == from_text.pads[i].pos);
+}
+
+TEST_CASE("D202: a footprint's own zone moves and rotates with it; other text is untouched", "[kicad][io][m28]") {
+  const std::string text = R"((kicad_pcb (version 20240108) (generator "pcbnew")
+  (layers (0 "F.Cu" signal) (31 "B.Cu" signal) (44 "Edge.Cuts" user))
+  (net 0 "") (net 1 "A")
+  (footprint "U" (layer "F.Cu") (at 10 20)
+    (property "Reference" "U1" (at 0 0) (layer "F.SilkS"))
+    (pad "1" smd rect (at 1 0) (size 1 1) (layers "F.Cu") (net 1 "A"))
+    (zone (layer "F.Cu") (hatch edge 0.5) (keepout (tracks not_allowed) (vias not_allowed) (pads allowed) (copperpour not_allowed) (footprints allowed))
+      (polygon (pts (xy 11 20) (xy 12 20) (xy 12 21))))
+  )
+  (zone (net 0) (net_name "") (layer "F.Cu") (hatch edge 0.5) (polygon (pts (xy 0 0) (xy 1 0) (xy 1 1))))
+)
+)";
+  tmk::io::LoadedBoard l2;
+  l2.doc = tmk::sexpr::Document::parse(text);
+  l2.board = tmk::io::read_board(l2.doc);
+  tmk::io::BoardEditor ed(l2);
+  // To (30, 40), rotated 90 degrees: a local offset (dx, dy) becomes (dy, -dx) (KiCad y-down, counter-clockwise).
+  ed.move_footprint(0, {30'000'000, 40'000'000}, 90.0);
+  const auto b = tmk::io::read_board(l2.doc);
+  const auto out = l2.doc.write();
+  CHECK(out.find("(xy 30 39) (xy 30 38) (xy 31 38)") != std::string::npos);
+  CHECK(out.find("(polygon (pts (xy 0 0) (xy 1 0) (xy 1 1)))") != std::string::npos);  // the board's own zone stays
+  // The pad and the zone keep their relation: pad 1 sits at local (1, 0), as does the zone's first point.
+  CHECK(b.pads.front().pos == tmk::model::Point{30'000'000, 39'000'000});
+}
+
+TEST_CASE("D202: a netlist's pin types fill the pads that have none", "[kicad][io][m28]") {
+  tmk::model::Board b;
+  b.footprints.resize(1);
+  b.footprints[0].reference = "U3";
+  b.pads.resize(2);
+  b.pads[0].footprint = b.pads[1].footprint = 0;
+  b.pads[0].number = "24";
+  b.pads[1].number = "25";
+  b.pads[1].pintype = "passive";  // the board's own value wins
+  tmk::model::Netlist nl;
+  nl.nets.push_back({"MODEM_IO_1V8", "Default", {{"U3", "24", "LDO_OUT_24", "power_out"}, {"U3", "25", "GND", "power_in"}}});
+  CHECK(tmk::io::apply_pin_types(b, nl) == 1);
+  CHECK(b.pads[0].pintype == "power_out");
+  CHECK(b.pads[1].pintype == "passive");
 }
 
 TEST_CASE("stackup: layers, sublayers, permittivity and copper mapping are read; text is untouched", "[kicad][io][stackup]") {
@@ -514,4 +558,112 @@ TEST_CASE("generated ids do not repeat the ids of a board written with the same 
   auto lb3 = board_from_text(text);
   tmk::io::BoardEditor ed3(lb3, 1);
   CHECK(lb.doc.write().find(ed3.next_uuid()) != std::string::npos);
+}
+
+TEST_CASE("KiCad 11 footprint (transform ...) is read, moved, and flipped losslessly", "[kicad][io][editor]") {
+  const std::string text =
+      "(kicad_pcb\n"
+      "\t(version 20261031)\n"
+      "\t(generator \"pcbnew\")\n"
+      "\t(generator_version \"11.0\")\n"
+      "\t(layers\n"
+      "\t\t(0 \"F.Cu\" signal)\n"
+      "\t\t(2 \"B.Cu\" signal)\n"
+      "\t\t(25 \"Edge.Cuts\" user)\n"
+      "\t)\n"
+      "\t(net 0 \"\")\n"
+      "\t(net 1 \"SIG\")\n"
+      "\t(footprint \"Resistor_SMD:R_0603\"\n"
+      "\t\t(layer \"F.Cu\")\n"
+      "\t\t(transform\n"
+      "\t\t\t(translate 10 20)\n"
+      "\t\t\t(rotate 90)\n"
+      "\t\t\t(scale 1 1)\n"
+      "\t\t)\n"
+      "\t\t(property \"Reference\" \"R1\" (at 0 -1.5 90) (layer \"F.SilkS\")\n"
+      "\t\t\t(effects (font (size 1 1) (thickness 0.15))))\n"
+      "\t\t(fp_line (start -1 2) (end 1 2) (stroke (width 0.12) (type solid)) (layer \"F.SilkS\"))\n"
+      "\t\t(pad \"1\" smd rect (at -0.8 0 90) (size 0.8 0.9) (layers \"F.Cu\" \"F.Mask\") (net \"SIG\"))\n"
+      "\t\t(zone (layer \"F.Cu\") (hatch edge 0.5)\n"
+      "\t\t\t(keepout (tracks not_allowed) (vias not_allowed) (pads allowed) (copperpour not_allowed) (footprints allowed))\n"
+      "\t\t\t(polygon (pts (xy 10 19) (xy 11 19) (xy 11 20))))\n"
+      "\t)\n"
+      ")\n";
+
+  // 1. Read + lossless round-trip.
+  auto lb = board_from_text(text);
+  CHECK(lb.doc.write() == text);
+  CHECK(lb.board.warnings.empty());
+  REQUIRE(lb.board.footprints.size() == 1);
+  CHECK(lb.board.footprints[0].pos == tmk::model::Point{10'000'000, 20'000'000});
+  CHECK(angle_diff(lb.board.footprints[0].angle, 90.0) < 1e-6);
+  REQUIRE(lb.board.pads.size() == 1);
+  // Local (-0.8, 0) rotated 90 deg CCW in KiCad y-down -> (0, +0.8), so board pos is (10, 20.8).
+  CHECK(lb.board.pads[0].pos == tmk::model::Point{10'000'000, 20'800'000});
+
+  // 2. Move + rotate: updates (translate ...) and (rotate ...) in-place, preserves (scale 1 1), adds no (at ...).
+  {
+    auto lm = board_from_text(text);
+    tmk::io::BoardEditor(lm).move_footprint(0, {30'000'000, 40'000'000}, 180.0);
+    const std::string out = lm.doc.write();
+    CHECK(has(out, "(translate 30 40)"));
+    CHECK(has(out, "(rotate 180)"));
+    CHECK(has(out, "(scale 1 1)"));
+    CHECK(out.find("\t\t(at ") == std::string::npos);
+    const auto moved = tmk::io::read_board(lm.doc);
+    CHECK(moved.footprints[0].pos == tmk::model::Point{30'000'000, 40'000'000});
+    CHECK(angle_diff(moved.footprints[0].angle, 180.0) < 1e-6);
+    // Local (-0.8, 0) rotated 180 deg -> (+0.8, 0), so board pos is (30.8, 40).
+    CHECK(moved.pads[0].pos == tmk::model::Point{30'800'000, 40'000'000});
+  }
+
+  // 3. Flip: supported on unit scale (for flippable footprints without child zones), updates (transform ...) in-place.
+  const std::string flip_text =
+      "(kicad_pcb\n"
+      "\t(version 20261031)\n"
+      "\t(generator \"pcbnew\")\n"
+      "\t(generator_version \"11.0\")\n"
+      "\t(layers\n"
+      "\t\t(0 \"F.Cu\" signal)\n"
+      "\t\t(2 \"B.Cu\" signal)\n"
+      "\t\t(25 \"Edge.Cuts\" user)\n"
+      "\t)\n"
+      "\t(net 0 \"\")\n"
+      "\t(net 1 \"SIG\")\n"
+      "\t(footprint \"Resistor_SMD:R_0603\"\n"
+      "\t\t(layer \"F.Cu\")\n"
+      "\t\t(transform\n"
+      "\t\t\t(translate 10 20)\n"
+      "\t\t\t(rotate 90)\n"
+      "\t\t\t(scale 1 1)\n"
+      "\t\t)\n"
+      "\t\t(property \"Reference\" \"R1\" (at 0 -1.5 90) (layer \"F.SilkS\")\n"
+      "\t\t\t(effects (font (size 1 1) (thickness 0.15))))\n"
+      "\t\t(fp_line (start -1 2) (end 1 2) (stroke (width 0.12) (type solid)) (layer \"F.SilkS\"))\n"
+      "\t\t(pad \"1\" smd rect (at -0.8 0 90) (size 0.8 0.9) (layers \"F.Cu\" \"F.Mask\") (net \"SIG\"))\n"
+      "\t)\n"
+      ")\n";
+  {
+    auto lf = board_from_text(flip_text);
+    std::string why;
+    REQUIRE(tmk::io::flip_supported(lf, 0, &why));
+    tmk::io::BoardEditor(lf).flip_footprint(0, {10'000'000, 20'000'000}, 270.0);
+    const std::string out = lf.doc.write();
+    CHECK(has(out, "(layer \"B.Cu\")"));
+    CHECK(has(out, "(translate 10 20)"));
+    CHECK(has(out, "(rotate 270)"));
+    CHECK(has(out, "(scale 1 1)"));
+    CHECK(has(out, "(fp_line (start -1 -2) (end 1 -2)"));
+    const auto flipped = tmk::io::read_board(lf.doc);
+    CHECK(flipped.footprints[0].back);
+    CHECK(flipped.footprints[0].pos == tmk::model::Point{10'000'000, 20'000'000});
+    CHECK(angle_diff(flipped.footprints[0].angle, 270.0) < 1e-6);
+  }
+
+  // 4. A scaled footprint is refused by the reader (its pads would be read at the wrong place and size).
+  {
+    std::string scaled = flip_text;
+    scaled.replace(scaled.find("(scale 1 1)"), 11, "(scale 2 1)");
+    CHECK_THROWS(board_from_text(scaled));
+  }
 }

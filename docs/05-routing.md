@@ -162,7 +162,7 @@ them (KiCad 8+ generates teardrops itself; TraceMaker leaves them to KiCad by de
 | Plane-aware routing of all-SMD boards: soft zone fills, untouched planes as via targets, vias kept off small pads, via in pad for inner balls, first nets (2026-10-07) | Done, opt-in (D65–D69). See §26 | `obstacles.cpp`, `plan`, `pad_cells`, `search`, `commit` |
 | GPU cost-to-go fields as the heuristic (never used to prune) | Done | `gpu/field_cuda.cu`, `build_field` |
 | Portfolio of 8 variants on a thread pool, early stop when one is complete (wall-clock mode), 2x pitch for two variants on large boards; with `--work` all 8 run at any `--threads` and the winner is chosen by a total order ending in the variant index, so the output is bit-identical across thread counts (D47) | Done | `route_portfolio` |
-| Global routing (CPU): tile graph (8 pitches), cut-based edge capacities, via capacity per tile, net-shared edges, integer costs, negotiated congestion; corridors (`--global`, `--global-confine`) and congestion map (`--global-congestion`) | Built, off by default: measured three times on hard boards, corridors cost completion and the map is neutral (§13, §16, §19). No GPU version: routing the tile graph takes 0.02–0.5 s | `route/global_router.cpp` |
+| Global routing (CPU): tile graph (8 pitches), cut-based edge capacities, via capacity per tile, net-shared edges, integer costs, negotiated congestion; selectable via `--router-mode=global\|global-confine\|global-congestion` (legacy `--global`, `--global-confine`, `--global-congestion`) with `global_plan` telemetry | Built, off by default (`--router-mode=astar`): measured on hard boards and `quick`, corridors cost completion and the map is neutral (§13, §16, §19). No GPU version: routing the tile graph takes 0.02–0.5 s | `route/global_router.cpp` |
 | Clean-up (section 8): via-saving re-routes, region rip-up around vias, path smoothing | Done | `optimize_vias`, `lns_vias`, `smooth_paths` |
 | Escape planning (section 3), version 1 (M9, 2026-10-04) | Partly done: escape corridors (opt-in), feasibility analysis, via neck-down, dead pins. Version 2 (2026-10-05): min-cost-flow channel and layer assignment for deep arrays, opt-in (`--escape-flow`), measured below version 1. Not built: NC fallback, escape templates. See §12, §14 | `route/escape.{hpp,cpp}`, `router.cpp` |
 | Differential pairs (version 2, M12): coupled pair search with coupled vias, breakout/fan-in legs, re-coupling after rip-up, enclosed-pin check; length tuning (custom `length` rules) and skew tuning (custom `skew` rules, `--pair-skew-mm`) | Done, opt-in (`--diff-pairs`, D50). Not built: pair twists, pairs ending on routed copper, pair-aware global routing. See §15 | `route/router.cpp` (`route_pair`, `tune_skew`), `route/diff_pair.{hpp,cpp}` |
@@ -3822,7 +3822,7 @@ congestion and at least 11.5 crossings per connection (`kTwoLayerCrossings`), th
 The threshold comes from the router's count on all 200 srj20 boards. The eight boards above it (11.8-14.6) were never routed clean on two
 layers. The highest board that has been routed clean is at 11.0 (`bench/records/m26/f9`). The routing is unchanged.
 
-## 88. Closing the last gaps (`tracemaker close`, 2026-12-29, D201)
+## 88. Closing the last gaps (`tracemaker close`, 2026-12-29, D301)
 
 **Problem.** The router's lattice is about a quarter of width plus clearance, 0.1 mm on a usual board. A way between two fine-pitch tracks
 that is legal, or misses the rules by a few um, does not show on it, so the connection stays open.
@@ -3848,3 +3848,148 @@ out of time on the fullest boards. Most of what stays open has no way within 0.1
 
 **Not closed on purpose.** zl2brg's last pin sits in a solder-mask window its connector draws over several pins. KiCad allows the track by
 clearance but counts seven more solder-mask bridges, so the router's rule to keep out of such windows stands.
+
+## 89. Router fixes taken over from upstream (2027-01-01)
+
+Upstream TraceMaker (DingoOz/TraceMaker) went on after our fork point `d34cbd0`. These are the bugs it fixed that our router still had,
+ported one by one. Merging the whole of it conflicts in 25 files.
+
+- **Tracks that may not be lifted block the search** (upstream `19f7246c`). The pass that may go through other nets' tracks used to go
+  through fixed, locked and matched ones too, and the attempt was then thrown away.
+- **Remembered failures do not share a key.** The layer number and the option bits overlapped in the key, so one failed attempt could make
+  the router skip a different one. In `cache_profile` this had hidden a legal way through the slot for the narrowed net. Attempts cut short
+  by the work limit or the cap are no longer remembered as impossible.
+- **Exact fit as a last resort.** From the third pass on, and for pin escapes, a place that meets the rule with no margin to spare can be
+  used.
+- **The retry with smaller vias** runs only where a smaller via can help.
+- **Stall check and blocked steps** (upstream `9793ff6f`): the run ends on a pass without progress also when earlier passes lifted tracks,
+  and only the failing step of a segment is blocked afterwards. Neither changed a board below.
+- **Copper joined to a pad is a start and an end** (upstream `77007d23`, its issue 97), not only the pad itself.
+- **Fills saved by KiCad do not block like tracks** (its issue 98). They are refilled at the end. `--no-fill-planes` keeps them fixed. A run
+  that asks for `--soft-zones` itself, as the AI Router's always does, is unchanged.
+
+**Measured**, `--deterministic --seed 1`, KiCad 10.0.9 with zones refilled, same host; off = this build with the fixes switched off by a
+test switch that is not in the source (the same totals as v1.0.0 at 5M and 12M, a few boards differ by one):
+
+| Development boards | Work | Connections open | Complete | DRC errors | Vias | Time |
+|---|---|---|---|---|---|---|
+| 22 unrouted, off | 5M | 121 | 8 | 1176 | 1212 | 816 s |
+| 22 unrouted, with the fixes | 5M | 123 | 9 | 1178 | 1206 | 896 s |
+| 22 unrouted, off | 12M | 88 | 8 | 1171 | 1301 | 1180 s |
+| 22 unrouted, with the fixes | 12M | 95 | 10 | 1175 | 1267 | 1371 s |
+| 22 unrouted, off | 40M | 75 | 9 | 1168 | 1375 | 2722 s |
+| 22 unrouted, with the fixes | 40M | **72** | **11** | 1173 | 1310 | 3059 s |
+| 33 finished with gaps, `--route-open-only`, off | 3M | 187 | 2 | 1835 | 3139 | 3524 s |
+| 33 finished with gaps, `--route-open-only`, with the fixes | 3M | **171** | **6** | 1830 | 3127 | 3423 s |
+
+- At 12M the loss is one very full board, RWeick (26 to 37 open), and comes from the key: the router now makes attempts it used to skip
+  and runs out of work sooner. At 40M RWeick has 20 against 19.
+- At 40M jamesturton is worse (9 to 12 open). It is the only board that loses more than one connection there.
+- The added errors are pads with too few thermal spokes (64 to 69 at 40M, 145 to 148 in the finishing runs). There is no new clearance,
+  short or hole error.
+- The 5M and 12M "with the fixes" rows are build `570a8087` itself.
+
+## 90. Upstream merged up to `22b9eeea` (2027-01-01)
+
+After the fixes of §89 the rest of upstream's work was merged: its speed-ups, its options and its part library. GPU, macOS and Windows code
+came along with the merge. GPU and macOS are given up in this fork; a native Windows build is planned but not built or tested here yet. Every option below is off unless asked for.
+
+**Speed.** The same search in a third of the time: 22 unrouted boards at 5M work took 896 s before and 303 s after, with the same totals
+(123 open, 1178 errors, 1206 vias, 9 complete). 19 boards are byte for byte the same. Three (Seborah, juniper, screwbreaker) differ in the order of
+equal choices, because upstream `1e856a5a` changed a grid cell from 1.0 to 1.048576 mm. With the old cell they are the same too. Peak memory fell
+as well: ANYB0DY 4748 to 1244 MB, homerow 768 to 346 MB, mathias 585 to 374 MB. Placement takes 212 s where it took 493 s (22 boards,
+effort 3).
+
+The merged engine against the one of §89, `--deterministic --seed 1`, KiCad 10.0.9 with zones refilled, same host:
+
+| 22 unrouted development boards | Work | Connections open | Complete | DRC errors | Vias | Time |
+|---|---|---|---|---|---|---|
+| §89 | 5M | 123 | 9 | 1178 | 1206 | 896 s |
+| merged | 5M | 123 | 9 | 1178 | 1206 | **300 s** |
+| §89 | 40M | 72 | 11 | 1173 | 1310 | 3059 s |
+| merged | 40M | 72 | 11 | 1173 | 1310 | **1103 s** |
+| upstream 0.13.0 itself | 40M | 80 | 9 | 1174 | 1414 | 1202 s |
+
+**Needs AVX2, BMI2 and FMA** (`TM_X86_V3`). x86-64 builds need AVX2, BMI2 and FMA: Intel Core from 2013 and AMD Ryzen, but not the Pentium, Celeron and Atom of many later years, nor a virtual machine that hides them. Such a build says so and stops
+(`src/core/cpu_check.cpp`, tried with an emulated Nehalem). Build with `-DTM_X86_V3=OFF` there.
+
+**Faults found in trials of each option alone** (KiCad 10.0.9), and fixed here:
+
+- Dimension lines on Edge.Cuts or copper cut KiCad's zone fills. The reader dropped them, so the refill covered a corner that KiCad leaves
+  bare and "no net got worse" was judged on copper that is not there (ThePurpleOne).
+- `--auto-swap-passives` put different nets on pads of neighbours that touch. Such flips are refused now.
+- `--edge-via-fence` kept vias that meet no ground copper. A via stays only if it lies in a fill of its net on two layers.
+- `--thermal-vias` and `layout-audit` took key switch sockets for thermal pads (138 on one keyboard board, 527 vias).
+- `silk` looked at the box of the board, not at its outline, and put references over cut-outs.
+- `dfm` and `layout-audit` read the fills of before the route on boards routed with `--soft-zones`: `--refill-zones` is new.
+- Modules whose keepout bars other parts stayed beside the board (D302).
+
+**What each option does**, alone against the base, 22 unrouted boards, `--route-open-only`, 5M work, KiCad 10.0.9. Errors are changes against
+the base. The repaired options were measured again after the fixes.
+
+| Option | Open (base 66) | Boards better / worse | Errors | Vias (base 1344) | Use |
+|---|---|---|---|---|---|
+| `--stitch-vias islands` | 61 | 2 / 0 | 0 | 1349 | **Good:** ties cut-off ground pieces, no board worse |
+| `--decap-vias` | 64 | 2 / 0 | -4 | 1387 | **Good:** ground vias at decoupling capacitors |
+| `--pour-after B.Cu` | 61 | 2 / 2 | -8 | 1402 | Two-layer boards with a ground pour |
+| `--stitch-vias planes` | 64 | 1 / 1 | 0 | 1718 | Many more vias |
+| `--auto-swap-passives` | 53 | 4 / 2 | -11 | 1501 | Changes the netlist, see below |
+| `--thermal-vias` | 65 | 1 / 0 | 0 | 1469 | **Good** where the pad needs cooling; vias in a pad may need filling |
+| `--edge-via-fence` | 66 | 0 / 0 | 0 | 1551 | Shielding only |
+| `--thermal-lanes` | 42 against 47 on 18 boards | 3 / 1 | -10 | | Two to three times the time; one board did not finish in 400 s, three were not run |
+| `--component-rules on` | 65 | 2 / 3 | -5 | 1324 | No clear gain |
+| `--fab-preset jlcpcb-2l` | 69 | 0 / 2 | -2 | 1336 | Holds the maker's limits |
+| `--gloss`, `--centerline-stubs`, `--replicate-channels`, `--max-neck-mm 3`, `--crosstalk-audit` | 66 | 0 / 0 | 0 | 1343 to 1348 | No change here |
+
+- Finishing 33 boards with gaps (`--route-open-only`, 3M) gives the same as §89 too: 171 open, 6 complete, 1465 s instead of 3424 s.
+- Most of the gain in this table sits in a few full boards, and a single run moves those by several connections either way. Only an option
+  with no board worse is called good.
+- **Length matching through series resistors** (`--xsignals`, `--xsignal-group NAME=PATTERN,...`): on juniper, USB through its two series
+  resistors went from 1.74 to 0.20 mm difference (limit 0.5), with the same open connections and errors.
+- **Current** (`--net-current`, `--widen-power`, `--power-vias`): four boards, no new error, one connection fewer open in all. On juniper the
+  widening was taken back because it cost a connection. The log names sites that stay short of vias.
+- **Part flips and the schematic.** A flip changes which net a pad has, so the schematic must follow: write `--swap-report` and run
+  `tracemaker backannotate`. Tried on KiCad's demos `pic_programmer` and `interf_u`: KiCad's parity check agrees afterwards, except that an
+  automatic net name such as `Net-(R15-Pad1)` names the other pin until "Update PCB from Schematic". Close the schematic editor first.
+- **Capacitor tied to a pin** (`--rules-override` with `{"bind": {"C1": "U2.8"}}`): 28 of 31 ties to a far pin brought the capacitor nearer,
+  most from 10 to 60 mm to under 5 mm.
+- `--decap-hold` is not recommended: the mean distance from capacitor to supply pin grew from 5.5 to 7.1 mm on 22 boards (193 capacitors).
+  `--rf-nets auto` changed nothing, as no board has an RF class.
+- `silk` on 22 boards: 69 silkscreen findings fewer, none more.
+- `--repair` is part of `--route-open-only` already and is refused together with it.
+- **Routing guides** (`--route-guides`, `--route-guide`) on upstream's six-layer demo board: 61 % of the guided net's length lies in the
+  corridor without them, 87 % with them, 94 % with `:hard`. Pin swaps there took the vias of the GPIO bus from 5 to 0, and
+  `--xsignals` held the difference through the series parts at 0.25 mm (limit 1.0). All nine settings tried end with nothing open and no error.
+- **`--max-neck-mm`** widens tracks again after a narrow passage: nothing to do on that demo; on sfast_ovc 93 tracks (148 mm), no new error.
+- **`tracemaker build`** (place, route, silkscreen in one command): Seborah passes; juniper ends with nothing open and the kinds of error it
+  has by hand; mathias cannot be placed. The global corridor modes are worse than the default here (73 and 76 open against 66).
+
+**Placement behaves differently** in two ways. Parts with a keepout of their own are moved (D302; before, they stayed), and a fixed part that
+lies off the board gives exit code 2. The offline part library feeds the placer's component rules, which are on ("soft") by default;
+`--component-rules off` leaves both out. `dfm` and `layout-audit --strict` also answer 2 when they find something.
+
+**A review by a second reader** before the merge ran the new options together and on awkward inputs. With the new options off nothing differed.
+It found these faults, all confirmed, fixed and kept in `tests/integration/swaps_and_copies.py`:
+
+- `--centerline-stubs` or `--replicate-channels` with the repair stage (`--route-open-only`) crashed when the repair lifted copper of this run:
+  its index was looked up in the input's tracks.
+- A part was flipped although a track of its net ran through the pad: only track ends were looked at. That was a short the run did not report.
+- `backannotate` changed labels on nets that also had a sheet pin, a power symbol, a second label or a label of another kind, and in sheets
+  used more than once. It now turns two-pin parts where it can, changes labels only where the pin has nothing else, leaves the rest with the
+  reason and exit code 3, and replaces the files only when all are written. Parts drawn in several units are read unit by unit.
+- `--replicate-channels` copied to a channel on the other side of the board, onto nets that had copper, and onto nets of `--skip-net`.
+  `--centerline-stubs` drew stubs on those nets as well.
+- `--finish --swap-report` wrote the report of the last step, often empty, instead of that of the board it kept.
+- Dimensions drawn on a copper layer are copper for KiCad; tracks ran over them (also before the merge). Their lines and text are kept clear now.
+- `build -o` took the input's own folder and overwrote the board. It refuses that now.
+- `nan` or huge numbers in `--route-guide`, `--outline` and `--max-neck-mm` ended in a crash or were taken. They are refused.
+- `--decap-vias` set vias with no ground copper on another layer. They need a fill there now.
+- On a processor without AVX2 the programs died on an illegal instruction. They say what is missing now.
+
+With the options off, the 22 unrouted boards (5M) and the 33 boards to finish (3M) are byte for byte the same after these fixes. The rows
+for `--decap-vias`, `--auto-swap-passives`, `--centerline-stubs` and `--replicate-channels` above were measured again: only the vias of
+`--decap-vias` changed (1398 before). The new test also passes under the address and undefined-behaviour checkers. KiCad's own count is not
+steady on one of the 33 boards: the same file of ZLPLL gives 70 or 78 errors (solder-mask bridges) from one check to the next.
+
+**Open.** `--centerline-stubs` gives its test the lattice pitch of `--pitch-um`, which is 0 unless it is set, so it finds only pads
+with almost no room. The pitch in use would find more; not changed, because it is not measured.
