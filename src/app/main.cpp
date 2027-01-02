@@ -2029,8 +2029,17 @@ static int run_main(int argc, char** argv) {
   build_cmd->add_option("--outline", [&bo](const std::vector<std::string>& v) {
     const auto x = v.front().find('x');
     if (x == std::string::npos) return false;
-    bo.outline_w = std::stod(v.front().substr(0, x));
-    bo.outline_h = std::stod(v.front().substr(x + 1));
+    auto mm = [](const std::string& s) {
+      std::size_t used = 0;
+      double d = 0;
+      try {
+        d = std::stod(s, &used);
+      } catch (const std::exception&) {
+      }
+      return used == s.size() && d > 0 && d <= 10'000 ? d : 0;  // 0 refuses it (nan compares false)
+    };
+    bo.outline_w = mm(v.front().substr(0, x));
+    bo.outline_h = mm(v.front().substr(x + 1));
     return bo.outline_w > 0 && bo.outline_h > 0;
   }, "Add an Edge.Cuts rectangle WxH mm centred on --centre (the board must have no outline yet)");
   build_cmd->add_option("--centre", bo.centre, "With --outline: the footprint whose origin is the board's centre (locked)");
@@ -2116,7 +2125,7 @@ static int run_main(int argc, char** argv) {
   bool t_jobs = false;
   tui->add_flag("--jobs", t_jobs, "Open on the jobs screen: this user's route runs, what each has left, its options and what to change on a rerun");
 
-  auto* backann_cmd = app.add_subcommand("backannotate", "Back-annotate pin swaps from --swap-report JSON into KiCad schematic (.kicad_sch) files losslessly");
+  auto* backann_cmd = app.add_subcommand("backannotate", "Back-annotate pin swaps from --swap-report JSON into KiCad schematic (.kicad_sch) files losslessly; exit code 3 when a swap was left for you to make by hand");
   std::string ba_report;
   std::vector<std::string> ba_schs;
   bool ba_dry_run = false, ba_json = false;
@@ -2300,7 +2309,7 @@ static int run_main(int argc, char** argv) {
         for (const auto& s : r.applied) std::printf("  applied: %s\n", s.c_str());
         for (const auto& s : r.skipped) std::printf("  skipped: %s\n", s.c_str());
       }
-      return 0;
+      return r.skipped.empty() ? 0 : 3;  // 3: a swap is not in the schematic yet
     }
     if (*dfm_cmd) {
       if (dfm_list) {

@@ -493,17 +493,22 @@ class Reader {
   }
 
   // The extension lines and the crossbar of an aligned or orthogonal dimension (PCB_DIM_ALIGNED / PCB_DIM_ORTHOGONAL
-  // updateGeometry), kept where they can cut a zone fill. The crossbar is taken whole, also where KiCad leaves a gap for the text.
+  // updateGeometry): on Edge.Cuts they cut zone fills, on a copper layer they and the text are copper. The crossbar is taken whole, also where KiCad leaves a gap for the text.
   void read_dimension(NodeId g) {
     model::DimensionLine ln;
     if (NodeId l = d_.find(g, "layer"); l != kNoNode) ln.layer = d_.str_at(l, 1);
     if (ln.layer != "Edge.Cuts" && b_.copper_index(ln.layer) < 0) return;
+    const bool copper = ln.layer != "Edge.Cuts";
+    if (const NodeId tx = d_.find(g, "gr_text"); copper && tx != kNoNode) read_text(tx, -1, Point{}, 0);
     const NodeId ty = d_.find(g, "type"), ps = d_.find(g, "pts");
     if (ty == kNoNode || ps == kNoNode) return;
     const std::string type = d_.str_at(ty, 1);
     std::vector<Point> p;
     read_pts(ps, p, Point{}, 0);
-    if (p.size() != 2 || (type != "aligned" && type != "orthogonal")) return;
+    if (p.size() != 2 || (type != "aligned" && type != "orthogonal")) {
+      if (copper) b_.warnings.push_back("a dimension of type '" + type + "' on " + ln.layer + " is not read: tracks may run over its lines");
+      return;
+    }
     const Coord height = child_nm(g, "height");
     Coord offset = 0, beyond = 0;
     if (NodeId st = d_.find(g, "style"); st != kNoNode) {
@@ -532,7 +537,10 @@ class Reader {
     }
     auto add = [&](Point a, Point b) {
       ln.a = a, ln.b = b;
-      b_.dimension_lines.push_back(ln);
+      if (!copper) return b_.dimension_lines.push_back(ln);
+      model::Graphic gr;
+      gr.layer = ln.layer, gr.a = a, gr.b = b, gr.width = ln.width;
+      b_.graphics.push_back(std::move(gr));
     };
     add(p[0] + along(ex, ey, offset), p[0] + along(ex, ey, std::llabs(height) + beyond));
     const double fx = type == "aligned" ? ex : static_cast<double>(bar1.x - p[1].x), fy = type == "aligned" ? ey : static_cast<double>(bar1.y - p[1].y);

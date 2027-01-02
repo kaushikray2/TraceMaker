@@ -3892,7 +3892,7 @@ test switch that is not in the source (the same totals as v1.0.0 at 5M and 12M, 
 ## 90. Upstream merged up to `22b9eeea` (2027-01-01)
 
 After the fixes of §89 the rest of upstream's work was merged: its speed-ups, its options and its part library. GPU, macOS and Windows code
-came along with the merge but is not built or looked after here. Every option below is off unless asked for.
+came along with the merge. GPU and macOS are given up in this fork; a native Windows build is planned but not built or tested here yet. Every option below is off unless asked for.
 
 **Speed.** The same search in a third of the time: 22 unrouted boards at 5M work took 896 s before and 303 s after, with the same totals
 (123 open, 1178 errors, 1206 vias, 9 complete). 19 boards are byte for byte the same. Three (Seborah, juniper, screwbreaker) differ in the order of
@@ -3910,7 +3910,8 @@ The merged engine against the one of §89, `--deterministic --seed 1`, KiCad 10.
 | merged | 40M | 72 | 11 | 1173 | 1310 | **1103 s** |
 | upstream 0.13.0 itself | 40M | 80 | 9 | 1174 | 1414 | 1202 s |
 
-**Needs a 2013 or newer CPU.** x86-64 builds now use AVX2 (`TM_X86_V3`). Build with `-DTM_X86_V3=OFF` for an older one.
+**Needs AVX2, BMI2 and FMA** (`TM_X86_V3`). x86-64 builds need AVX2, BMI2 and FMA: Intel Core from 2013 and AMD Ryzen, but not the Pentium, Celeron and Atom of many later years, nor a virtual machine that hides them. Such a build says so and stops
+(`src/core/cpu_check.cpp`, tried with an emulated Nehalem). Build with `-DTM_X86_V3=OFF` there.
 
 **Faults found in trials of each option alone** (KiCad 10.0.9), and fixed here:
 
@@ -3956,3 +3957,34 @@ the base. The repaired options were measured again after the fixes.
   `--rf-nets auto` changed nothing, as no board has an RF class.
 - `silk` on 22 boards: 69 silkscreen findings fewer, none more.
 - `--repair` is part of `--route-open-only` already and is refused together with it.
+- **Routing guides** (`--route-guides`, `--route-guide`) on upstream's six-layer demo board: 61 % of the guided net's length lies in the
+  corridor without them, 87 % with them, 94 % with `:hard`. Pin swaps there took the vias of the GPIO bus from 5 to 0, and
+  `--xsignals` held the difference through the series parts at 0.25 mm (limit 1.0). All nine settings tried end with nothing open and no error.
+- **`--max-neck-mm`** widens tracks again after a narrow passage: nothing to do on that demo; on sfast_ovc 93 tracks (148 mm), no new error.
+- **`tracemaker build`** (place, route, silkscreen in one command): Seborah passes; juniper ends with nothing open and the kinds of error it
+  has by hand; mathias cannot be placed. The global corridor modes are worse than the default here (73 and 76 open against 66).
+
+**Placement behaves differently** in two ways. Parts with a keepout of their own are moved (D302; before, they stayed), and a fixed part that
+lies off the board gives exit code 2. The offline part library feeds the placer's component rules, which are on ("soft") by default;
+`--component-rules off` leaves both out. `dfm` and `layout-audit --strict` also answer 2 when they find something.
+
+**A review by a second reader** before the merge ran the new options together and on awkward inputs. With the new options off nothing differed.
+It found these faults, all confirmed, fixed and kept in `tests/integration/swaps_and_copies.py`:
+
+- `--centerline-stubs` or `--replicate-channels` with the repair stage (`--route-open-only`) crashed when the repair lifted copper of this run:
+  its index was looked up in the input's tracks.
+- A part was flipped although a track of its net ran through the pad: only track ends were looked at. That was a short the run did not report.
+- `backannotate` changed labels on nets that also had a sheet pin, a power symbol, a second label or a label of another kind, and in sheets
+  used more than once. It now turns two-pin parts where it can, changes labels only where the pin has nothing else, leaves the rest with the
+  reason and exit code 3, and replaces the files only when all are written. Parts drawn in several units are read unit by unit.
+- `--replicate-channels` copied to a channel on the other side of the board, onto nets that had copper, and onto nets of `--skip-net`.
+  `--centerline-stubs` drew stubs on those nets as well.
+- `--finish --swap-report` wrote the report of the last step, often empty, instead of that of the board it kept.
+- Dimensions drawn on a copper layer are copper for KiCad; tracks ran over them (also before the merge). Their lines and text are kept clear now.
+- `build -o` took the input's own folder and overwrote the board. It refuses that now.
+- `nan` or huge numbers in `--route-guide`, `--outline` and `--max-neck-mm` ended in a crash or were taken. They are refused.
+- `--decap-vias` set vias with no ground copper on another layer. They need a fill there now.
+- On a processor without AVX2 the programs died on an illegal instruction. They say what is missing now.
+
+**Open.** `--centerline-stubs` gives its test the lattice pitch of `--pitch-um`, which is 0 unless it is set, so it finds only pads
+with almost no room. The pitch in use would find more; not changed, because it is not measured.

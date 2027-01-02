@@ -141,31 +141,34 @@ RatsnestMetrics evaluate_ratsnest(const Board& b, const std::vector<std::vector<
   return m;
 }
 
-// Pads that already touch pre-routed tracks, arcs, or vias must not be swapped.
-std::vector<std::uint8_t> find_locked_pads(const Board& b) {
+// Pads that already touch pre-routed tracks, arcs, or vias must not be swapped, nor those with copper of their net closer than
+// `gap`: with another net on the pad that copper would be a short or a clearance error.
+std::vector<std::uint8_t> find_locked_pads(const Board& b, Coord gap) {
   std::vector<std::uint8_t> locked(b.pads.size(), 0);
   if (b.tracks.empty() && b.arcs.empty() && b.vias.empty()) return locked;
   for (std::size_t pi = 0; pi < b.pads.size(); ++pi) {
     const auto& p = b.pads[pi];
     if (p.net <= 0) continue;
-    const Coord rad = std::max(p.size_x, p.size_y) / 2 + 50'000;
-    auto near = [&](Point q) { return std::llabs(q.x - p.pos.x) <= rad && std::llabs(q.y - p.pos.y) <= rad; };
+    const auto shapes = drc::pad_shapes(p);
+    auto near = [&](const geom::Shape& s) {
+      return std::any_of(shapes.begin(), shapes.end(), [&](const geom::Shape& q) { return geom::closer_than(q, s, std::max<Coord>(gap, 50'000)); });
+    };
     for (const auto& t : b.tracks) {
-      if (t.net == p.net && (p.copper & model::layer_bit(t.layer)) && (near(t.a) || near(t.b))) {
+      if (t.net == p.net && (p.copper & model::layer_bit(t.layer)) && near(geom::Shape::segment(t.a, t.b, t.width / 2))) {
         locked[pi] = 1;
         break;
       }
     }
     if (locked[pi]) continue;
     for (const auto& a : b.arcs) {
-      if (a.net == p.net && (p.copper & model::layer_bit(a.layer)) && (near(a.a) || near(a.b))) {
+      if (a.net == p.net && (p.copper & model::layer_bit(a.layer)) && near(geom::Shape::polyline(geom::arc_points(a.a, a.mid, a.b, 1000), a.width / 2))) {
         locked[pi] = 1;
         break;
       }
     }
     if (locked[pi]) continue;
     for (const auto& v : b.vias) {
-      if (v.net == p.net && near(v.pos)) {
+      if (v.net == p.net && near(geom::Shape::point(v.pos, v.size / 2))) {
         locked[pi] = 1;
         break;
       }
@@ -286,7 +289,7 @@ PinSwapResult optimize_pin_swaps(Board& board, const PinSwapOptions& opt) {
   for (std::size_t fi = 0; fi < board.footprints.size(); ++fi)
     fp_by_ref[board.footprints[fi].reference] = static_cast<int>(fi);
 
-  const std::vector<std::uint8_t> locked = find_locked_pads(board);
+  const std::vector<std::uint8_t> locked = find_locked_pads(board, opt.pad_gap);
 
   // Resolve each group to board pad indices.
   struct ResolvedGroup {

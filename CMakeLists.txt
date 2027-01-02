@@ -103,6 +103,14 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
     string(REPLACE "-O2" "-O3" CMAKE_OBJCXX_FLAGS_RELWITHDEBINFO "${CMAKE_OBJCXX_FLAGS_RELWITHDEBINFO}")
   endif()
 endif()
+# A program built for x86-64-v3 says so on an older processor (src/core/cpu_check.cpp); that file is compiled for any x86-64.
+function(tm_check_cpu target)
+  if(TM_X86_V3 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$" AND NOT CMAKE_CXX_FLAGS MATCHES "-march=|-fsanitize=" AND CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo)$")
+    set(file ${PROJECT_SOURCE_DIR}/src/core/cpu_check.cpp)
+    target_sources(${target} PRIVATE ${file})
+    set_source_files_properties(${file} PROPERTIES COMPILE_OPTIONS "-march=x86-64;-fno-lto")
+  endif()
+endfunction()
 if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize=")
   if(TM_X86_V3 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$"
      AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang"

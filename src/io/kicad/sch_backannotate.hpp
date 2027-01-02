@@ -3,11 +3,13 @@
 // Lossless KiCad schematic (.kicad_sch) back-annotation for pre-route pin swaps.
 // Reads a `--swap-report` JSON file (or explicit swap entries) and updates matching KiCad 6-10
 // `.kicad_sch` files in place using tmk::sexpr::Document, keeping untouched text byte-identical:
-//   - Multi-pin symbols whose swapped pins connect to unambiguous net labels (directly or via
-//     non-branching wire stubs): swaps the label text in place.
 //   - Two-pin symmetric passives (pins at opposite offsets around the symbol origin): rotates
 //     the symbol by 180 degrees in place so wires stay attached without moving.
-//   - Ambiguous or directly wired multi-pin nets: skipped cleanly with an explanation.
+//   - Other symbols whose two swapped pins each have one net label of the same kind, wired to
+//     nothing else on the sheet: swaps the label texts in place.
+//   - Everything else is skipped with the reason, nothing is guessed: other pins, sheet pins, bus
+//     entries or net class flags on the net, labels of different kinds, a sheet used more than once.
+// The files are replaced only when all of them have been written.
 #include <string>
 #include <vector>
 

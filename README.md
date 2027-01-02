@@ -37,10 +37,10 @@ The number does not mean that the "1.0" targets in [`docs/01-requirements.md`](d
 
 Upstream's later work is merged in (to `22b9eeea`, [doc 05 §89 and §90](docs/05-routing.md)):
 
-- **About three times as fast** for the same routing, with less memory. x86-64 builds need AVX2 (a 2013 or newer CPU); build with `-DTM_X86_V3=OFF` for an older one.
+- **About three times as fast** for the same routing, with less memory. x86-64 builds need AVX2, BMI2 and FMA: Intel Core from 2013 and AMD Ryzen, but not the Pentium, Celeron and Atom of many later years, nor a virtual machine that hides them. Such a build says so and stops; build with `-DTM_X86_V3=OFF` there.
 - **New options, all off by default**: see [Layout extras](#layout-extras-off-by-default).
-- **An offline library** of 8,731 parts taken from KiCad's libraries fills in missing pin names and datasheet limits.
-- **Antenna modules** with an area of their own are placed, and other parts stay out of it.
+- **An offline library** of 8,731 parts taken from KiCad's libraries fills in missing pin names and datasheet limits. The placer uses it unless told not to (`--component-rules`); routing does not.
+- **Antenna modules** with an area of their own are placed, and other parts stay out of it. Before, they stayed where they were.
 
 ### Headline Scorecard
 
@@ -61,7 +61,7 @@ Upstream's later work is merged in (to `22b9eeea`, [doc 05 §89 and §90](docs/0
 
 ## Platform & Architecture Focus
 
-- **Primary target:** **Linux x86_64 (CPU-only, C++20)** — Ubuntu 24.04+ / 26.04, Debian 13+, or current Fedora (`glibc >= 2.38` for prebuilt binaries; GCC 13–15 for source builds). Windows 10/11 users can run Linux builds inside WSL2 (Ubuntu 24.04+).
+- **Primary target:** **Linux x86_64 (CPU-only, C++20)** — Ubuntu 24.04+ / 26.04, Debian 13+, or current Fedora (`glibc >= 2.38` for prebuilt binaries; GCC 13–15 for source builds). Windows 10/11 users can run Linux builds inside WSL2 (Ubuntu 24.04+). A native Windows build is planned: the code is in the tree, but not built or tested here yet.
 - **Why CPU-only:** Autorouting runtime is dominated by sequential A\* graph expansion, exact geometric clearance checks, and PathFinder negotiation rather than dense SIMD field sweeps. GPU (CUDA) and Apple Silicon (Metal) sources remain dormant in `src/gpu/` (`TM_ENABLE_CUDA=OFF` in the `cpu-only` preset) and are not part of active development.
 
 ---

@@ -167,7 +167,7 @@ Status (2026-11-29): DONE - inventory written to docs/pivot-inventory.md (paths 
 - Keep `upstream-fork-base` and PR DingoOz/TraceMaker#96.
 - Offer upstream any generic fixes (determinism, correctness). Programme-specific features stay in the fork.
 - **Port upstream's bug fixes (owner, 2027-01-01).** Status (2027-01-01): DONE, not merged - branch `upstream-fixes` (doc 05 §89). Not in the v1.0.0 draft.
-- **Port upstream's speed-ups and options (owner, 2027-01-01).** Status (2027-01-01): DONE, not merged - branch `upstream-merge`, which contains `upstream-fixes`, holds upstream up to `22b9eeea` (doc 05 §90, D302). Routing takes a third of the time with the same totals. All new options are off by default. GPU, macOS and Windows code came along with the merge and is not built or looked after. The AI Router cannot use any of it before an engine release and a new pin.
+- **Port upstream's speed-ups and options (owner, 2027-01-01).** Status (2027-01-01): DONE, not merged - branch `upstream-merge`, which contains `upstream-fixes`, holds upstream up to `22b9eeea` (doc 05 §90, D302). Routing takes a third of the time with the same totals. All new options are off by default. GPU and macOS code came along with the merge and is given up here; a native Windows build is planned (owner, 2027-01-01) and not started. The AI Router cannot use any of it before an engine release and a new pin.
 
 ## Tracking
 - This file is `docs/programme-plan.md`. The root `plan.md` was removed at phase-4-end: it collided with upstream's `PLAN.md` on case-insensitive filesystems (a pointer file collides exactly as much as a full one); readers are pointed here from `README.md`.

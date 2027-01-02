@@ -110,6 +110,9 @@ set_tests_properties(route_rule_warnings PROPERTIES LABELS "route;integration" T
 # `tracemaker build` (doc 18 §23 H9, D202): setup, place, route and silkscreen of a parked board in one command; deterministic.
 add_test(NAME build_cmd COMMAND python3 ${PROJECT_SOURCE_DIR}/tests/integration/build_cmd.py $<TARGET_FILE:tracemaker> ${CMAKE_BINARY_DIR}/integration/build_cmd)
 set_tests_properties(build_cmd PROPERTIES LABELS "route;place;integration" TIMEOUT 600)
+# Pin swaps, copied channels, stubs, dimensions on copper and schematic back-annotation: the cases of the port review (doc 05 §90).
+add_test(NAME swaps_and_copies COMMAND python3 ${PROJECT_SOURCE_DIR}/tests/integration/swaps_and_copies.py $<TARGET_FILE:tracemaker> ${CMAKE_BINARY_DIR}/integration/swaps_and_copies)
+set_tests_properties(swaps_and_copies PROPERTIES LABELS "route;integration" TIMEOUT 300)
 # The options screen and `route --config` (D89): scripted keys, a pseudo-terminal session, file against typed options.
 add_test(NAME tui_options COMMAND python3 ${PROJECT_SOURCE_DIR}/tests/integration/tui_options.py $<TARGET_FILE:tracemaker> ${CMAKE_BINARY_DIR}/integration/tui_options)
 set_tests_properties(tui_options PROPERTIES LABELS "integration" TIMEOUT 300)

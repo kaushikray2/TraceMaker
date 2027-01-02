@@ -83,7 +83,8 @@ SUBCOMMANDS:
   tui                         Choose the route options on a terminal screen, then run, print or
                               save them
   backannotate                Back-annotate pin swaps from --swap-report JSON into KiCad
-                              schematic (.kicad_sch) files losslessly
+                              schematic (.kicad_sch) files losslessly; exit code 3 when a swap
+                              was left for you to make by hand
   dfm                         Audit a board against a fab-house DFM capability preset (JLCPCB,
                               PCBWay, OSH Park, Eurocircuits)
   layout-audit                Audit a KiCad PCB against all 11 PCB layout rules (#101-#111)
@@ -1515,7 +1516,8 @@ OPTIONS:
 
 ```text
 Back-annotate pin swaps from --swap-report JSON into KiCad schematic
-(.kicad_sch) files losslessly
+(.kicad_sch) files losslessly; exit code 3 when a swap was left for you to make
+by hand
 
 
 tracemaker backannotate [OPTIONS] swap_report schematics...

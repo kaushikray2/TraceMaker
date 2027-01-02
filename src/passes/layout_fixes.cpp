@@ -79,6 +79,19 @@ DecapViaResult add_decap_gnd_vias(const model::Board& board, const model::Design
     obs.add_via(static_cast<int>(w.vias.size()) - 1, 0);
   }
 
+  // A via helps only where it meets its net's fill on another layer: without one it is a hole that joins nothing.
+  const model::Board filled = drc::refill_zones(w, rules).board;
+  auto meets_plane = [](const model::Board& b, model::Point at, model::NetId net, int from) {
+    for (const auto& z : b.zones) {
+      if (z.rule_area || z.net != net) continue;
+      for (const auto& [l, pts] : z.fills)
+        if (l != from && geom::point_in_polygon(at, pts)) return true;
+    }
+    return false;
+  };
+  std::vector<int> added;  // for each via put on, the layer of its stub
+  const std::size_t first_t = tracks.size(), first_v = vias.size();
+
   const model::LayerMask all_copper = (model::LayerMask{1} << board.copper_count()) - 1;
   constexpr int kDx[8] = {1, 0, -1, 0, 1, -1, -1, 1};
   constexpr int kDy[8] = {0, 1, 0, -1, 1, 1, -1, -1};
@@ -135,6 +148,7 @@ DecapViaResult add_decap_gnd_vias(const model::Board& board, const model::Design
         const Coord dy = (dir < 4) ? kDy[dir] * r : static_cast<Coord>(std::llround(static_cast<double>(kDy[dir] * r) * 0.70710678));
         const model::Point cand{gnd_pad->pos.x + dx, gnd_pad->pos.y + dy};
         if (point_in_any_keepout(board, cand)) continue;
+        if (!meets_plane(filled, cand, gnd_pad->net, layer)) continue;
         if (!obs.via_ok(cand, via_d, via_dr, gnd_pad->net, 0)) continue;
         if (!obs.segment_ok(gnd_pad->pos, cand, layer, stub_w, gnd_pad->net)) continue;
 
@@ -161,10 +175,30 @@ DecapViaResult add_decap_gnd_vias(const model::Board& board, const model::Design
         obs.add_track(static_cast<int>(w.tracks.size()) - 1, 0);
         tracks.push_back(st);
         ++res.stubs_added;
+        added.push_back(layer);
         placed = true;
       }
     }
   }
+  // The stubs and vias themselves cut other fills: those left without their plane go again, with their stub.
+  while (!added.empty()) {
+    model::Board now = board;
+    now.tracks.insert(now.tracks.end(), tracks.begin(), tracks.end());
+    now.vias.insert(now.vias.end(), vias.begin(), vias.end());
+    now = drc::refill_zones(now, rules).board;
+    std::size_t kept = 0;
+    for (std::size_t i = 0; i < added.size(); ++i) {
+      if (!meets_plane(now, vias[first_v + i].pos, vias[first_v + i].net, added[i])) continue;
+      vias[first_v + kept] = vias[first_v + i];
+      tracks[first_t + kept] = tracks[first_t + i];
+      added[kept++] = added[i];
+    }
+    if (kept == added.size()) break;
+    added.resize(kept);
+    vias.resize(first_v + kept);
+    tracks.resize(first_t + kept);
+  }
+  res.vias_added = res.stubs_added = static_cast<int>(added.size());
   return res;
 }
 

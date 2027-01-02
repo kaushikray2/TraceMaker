@@ -21,6 +21,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <regex>
 #include <map>
 #include <memory>
@@ -825,7 +826,7 @@ RouteJobResult run_route_job(RouteJob job) {
   std::vector<passes::StitchOptions::ReturnNet> stitch_returns;
   if (job.power_width_mm < 0 || job.power_width_mm > 20) throw std::invalid_argument("--power-width: expected a width in millimetres (0 to 20)");
   if (job.power_width_mm > 0) job.widen_power = true;  // routed wide first, then topped up where room is left
-  if (job.max_neck_mm < 0) throw std::invalid_argument("--max-neck-mm: expected a length >= 0");
+  if (!(job.max_neck_mm >= 0) || !std::isfinite(job.max_neck_mm)) throw std::invalid_argument("--max-neck-mm: expected a length >= 0");
   if (job.max_neck_mm > 0) job.widen_power = true;     // neck-down max-length runs through widen_tracks()
   // "PATTERN=VALUE": the nets whose name matches the pattern (KiCad wildcards), and the text after the last '='.
   auto pattern_nets = [&](const std::string& opt_name, const std::string& entry, std::string& value) {
@@ -1151,6 +1152,13 @@ RouteJobResult run_route_job(RouteJob job) {
       sf << pin_swap_summary.dump(2) << '\n';
     }
   }
+  // Nets the job leaves alone by --only-net / --skip-net.
+  auto net_matches = [](const std::vector<std::string>& pats, const std::string& net_name) {
+    return std::any_of(pats.begin(), pats.end(), [&](const std::string& p) { return p == net_name || model::pattern_match(p, net_name); });
+  };
+  auto job_skips = [&](const std::string& net_name) {
+    return (!job.only_nets.empty() && !net_matches(job.only_nets, net_name)) || net_matches(job.skip_nets, net_name);
+  };
   // Pre-route generated copper (--centerline-stubs, --replicate-channels): added to a mutable copy of
   // route_board so the router treats it as connected copper, and merged into res.tracks/res.vias afterwards.
   const model::Board* orig_route_board = route_board;
@@ -1165,6 +1173,7 @@ RouteJobResult run_route_job(RouteJob job) {
       cso.soft_zones = opt.soft_zones;
       const auto csr = route::plan_centerline_stubs(with_pre, rules, cso);
       for (const auto& t : csr.stubs) {
+        if (job_skips(with_pre.nets[static_cast<std::size_t>(t.net)].name)) continue;
         with_pre.tracks.push_back(t);
         pre_tracks.push_back(t);
       }
@@ -1173,15 +1182,23 @@ RouteJobResult run_route_job(RouteJob job) {
     if (job.replicate_channels) {
       passes::MultiChannelOptions mco;
       mco.soft_zones = opt.soft_zones;
-      const auto groups = passes::detect_repeated_channels(with_pre, mco);
+      auto groups = passes::detect_repeated_channels(with_pre, mco);
+      // Nets that get no copied copper: those the job leaves alone (--only-net, --skip-net), and those the board has copper for.
+      std::set<model::NetId> keep;
+      for (const auto& n : lb.board.nets)
+        if (job_skips(n.name) || std::find(opt.skip_nets.begin(), opt.skip_nets.end(), n.name) != opt.skip_nets.end()) keep.insert(n.id);
+      for (const auto& t : lb.board.tracks) keep.insert(t.net);
+      for (const auto& a : lb.board.arcs) keep.insert(a.net);
+      for (const auto& v : lb.board.vias) keep.insert(v.net);
+      for (auto& g : groups)
+        for (auto& r : g.replicas) std::erase_if(r.net_map, [&](const auto& m) { return keep.count(m.second) > 0; });
       if (!groups.empty()) {
         std::set<model::NetId> tmpl_nets;
         for (const auto& g : groups) tmpl_nets.insert(g.template_local_nets.begin(), g.template_local_nets.end());
-        route::RouterOptions topt = opt;
+        route::RouterOptions topt = opt;  // with the nets the job leaves alone
         topt.sink = nullptr;
-        topt.skip_nets.clear();
         for (std::size_t ni = 1; ni < with_pre.nets.size(); ++ni) {
-          if (!tmpl_nets.count(static_cast<model::NetId>(ni))) topt.skip_nets.push_back(with_pre.nets[ni].name);
+          if (!tmpl_nets.count(static_cast<model::NetId>(ni)) || job_skips(with_pre.nets[ni].name)) topt.skip_nets.push_back(with_pre.nets[ni].name);
         }
         route::Router tr(with_pre, rules, topt);
         const auto tres = tr.run();
@@ -1402,9 +1419,6 @@ RouteJobResult run_route_job(RouteJob job) {
   }
   // --only-net / --skip-net patterns (staged routing, issue #56): resolved here into the names the router skips.
   if (!job.only_nets.empty() || !job.skip_nets.empty()) {
-    auto matches = [](const std::vector<std::string>& pats, const std::string& net_name) {
-      return std::any_of(pats.begin(), pats.end(), [&](const std::string& p) { return p == net_name || model::pattern_match(p, net_name); });
-    };
     for (const auto* pats : {&job.only_nets, &job.skip_nets})
       for (const auto& p : *pats)
         if (std::none_of(lb.board.nets.begin(), lb.board.nets.end(), [&](const model::Net& n) { return n.id > 0 && (p == n.name || model::pattern_match(p, n.name)); }))
@@ -1412,7 +1426,7 @@ RouteJobResult run_route_job(RouteJob job) {
     int skipped = 0;
     for (const auto& n : lb.board.nets) {
       if (n.id <= 0 || n.name.empty()) continue;
-      const bool skip = (!job.only_nets.empty() && !matches(job.only_nets, n.name)) || matches(job.skip_nets, n.name);
+      const bool skip = job_skips(n.name);
       if (skip && std::find(opt.skip_nets.begin(), opt.skip_nets.end(), n.name) == opt.skip_nets.end()) opt.skip_nets.push_back(n.name), ++skipped;
     }
     log(fmt("nets: %d of %zu left unrouted by --only-net / --skip-net", skipped, lb.board.nets.size() > 0 ? lb.board.nets.size() - 1 : 0));
@@ -1840,6 +1854,41 @@ RouteJobResult run_route_job(RouteJob job) {
   std::optional<model::Board> board_before_repair;  // the input as read, for the report's DRC "before" when the repair lifted some of it
   nlohmann::json removed_items;                      // the input's tracks and vias the repair lifted, in the --emit-items layout
   route::RouteResult gone_input;                     // the same copper as items
+  // Takes copper off the board the run was given: indices (ascending) into route_board's tracks and vias. Those of the input come
+  // first and have the same indices in lb.board, with_rules and with_pre; they leave the document and are named for --emit-items
+  // (the KiCad plugin removes them from the open board in the same commit). Those after them are stubs and copied channels (with_pre).
+  auto take_off_base = [&](const std::vector<int>& ts, const std::vector<int>& vs) {
+    const auto nt = static_cast<int>(lb.board.tracks.size()), nv = static_cast<int>(lb.board.vias.size());
+    auto erase_at = [](auto& items, const std::vector<int>& at, int from, int to) {
+      for (auto it = at.rbegin(); it != at.rend(); ++it)
+        if (*it >= from && *it < to) items.erase(items.begin() + (*it - from));
+    };
+    for (const int i : ts)
+      if (i < nt) {
+        const auto& t = lb.board.tracks[static_cast<std::size_t>(i)];
+        gone_input.tracks.push_back(t);
+        if (t.node != sexpr::kNoNode) lb.doc.remove(t.node);
+      }
+    for (const int i : vs)
+      if (i < nv) {
+        const auto& v = lb.board.vias[static_cast<std::size_t>(i)];
+        gone_input.vias.push_back(v);
+        if (v.node != sexpr::kNoNode) lb.doc.remove(v.node);
+      }
+    removed_items = items_json(lb.board, gone_input);
+    erase_at(pre_tracks, ts, nt, std::numeric_limits<int>::max());
+    erase_at(pre_vias, vs, nv, std::numeric_limits<int>::max());
+    if (route_board == &with_pre) {
+      erase_at(with_pre.tracks, ts, 0, std::numeric_limits<int>::max());
+      erase_at(with_pre.vias, vs, 0, std::numeric_limits<int>::max());
+    }
+    if (orig_route_board == &with_rules) {
+      erase_at(with_rules.tracks, ts, 0, nt);
+      erase_at(with_rules.vias, vs, 0, nv);
+    }
+    erase_at(lb.board.tracks, ts, 0, nt);
+    erase_at(lb.board.vias, vs, 0, nv);
+  };
   int islands_cut = 0;                               // groups of copper that joined no pad after the run, taken off (D198)
   // Issue 82: the stages below rewrite the result copper; the viewer still holds the items the run
   // announced. When the result carries their ids (RouteResult::track_ids / via_ids), a stage that keeps
@@ -1934,22 +1983,7 @@ RouteJobResult run_route_job(RouteJob job) {
     repair_summary = rep.summary();
     if (rep.changed) {
       board_before_repair = lb.board;
-      // The lifted copper of the input, for --emit-items (the KiCad plugin removes it from the open board in the same commit).
-      for (const int i : rep.ripped_tracks) gone_input.tracks.push_back(lb.board.tracks[static_cast<std::size_t>(i)]);
-      for (const int i : rep.ripped_vias) gone_input.vias.push_back(lb.board.vias[static_cast<std::size_t>(i)]);
-      removed_items = items_json(lb.board, gone_input);
-      // The lifted copper of the input leaves the document and the models (route_board is lb.board or a copy of it with rule areas
-      // added, so their track and via indices agree).
-      model::Board* models[2] = {&lb.board, route_board == &with_rules ? &with_rules : nullptr};
-      for (const int i : rep.ripped_tracks)
-        if (lb.board.tracks[static_cast<std::size_t>(i)].node != sexpr::kNoNode) lb.doc.remove(lb.board.tracks[static_cast<std::size_t>(i)].node);
-      for (const int i : rep.ripped_vias)
-        if (lb.board.vias[static_cast<std::size_t>(i)].node != sexpr::kNoNode) lb.doc.remove(lb.board.vias[static_cast<std::size_t>(i)].node);
-      for (model::Board* m : models) {
-        if (!m) continue;
-        for (auto it = rep.ripped_tracks.rbegin(); it != rep.ripped_tracks.rend(); ++it) m->tracks.erase(m->tracks.begin() + *it);
-        for (auto it = rep.ripped_vias.rbegin(); it != rep.ripped_vias.rend(); ++it) m->vias.erase(m->vias.begin() + *it);
-      }
+      take_off_base(rep.ripped_tracks, rep.ripped_vias);
       res.tracks = rep.tracks;
       res.vias = rep.vias;
       res.track_ids.clear();  // issue 82: repair rebuilt the copper (its attempts never streamed), so the
@@ -1968,25 +2002,14 @@ RouteJobResult run_route_job(RouteJob job) {
   // rung of `route --finish`. The router counts pads and calls the board complete; KiCad reports the piece as unconnected.
   if (!job.keep_islands) {
     const model::Board& before = board_before_repair ? *board_before_repair : lb.board;
-    const auto cut = passes::padless_islands(before, lb.board, res.tracks, res.vias);
+    // With copper made before the route (stubs, copied channels) that copper counts too: a route may end on it.
+    const auto cut = passes::padless_islands(before, route_board == &with_pre ? with_pre : lb.board, res.tracks, res.vias);
     if (cut.any()) {
       islands_cut = cut.islands;
       std::size_t new_gone = 0;
       if (!cut.base_tracks.empty() || !cut.base_vias.empty()) {
         if (!board_before_repair) board_before_repair = lb.board;
-        for (const int i : cut.base_tracks) gone_input.tracks.push_back(lb.board.tracks[static_cast<std::size_t>(i)]);
-        for (const int i : cut.base_vias) gone_input.vias.push_back(lb.board.vias[static_cast<std::size_t>(i)]);
-        removed_items = items_json(lb.board, gone_input);
-        model::Board* models[2] = {&lb.board, route_board == &with_rules ? &with_rules : nullptr};
-        for (const int i : cut.base_tracks)
-          if (lb.board.tracks[static_cast<std::size_t>(i)].node != sexpr::kNoNode) lb.doc.remove(lb.board.tracks[static_cast<std::size_t>(i)].node);
-        for (const int i : cut.base_vias)
-          if (lb.board.vias[static_cast<std::size_t>(i)].node != sexpr::kNoNode) lb.doc.remove(lb.board.vias[static_cast<std::size_t>(i)].node);
-        for (model::Board* m : models) {
-          if (!m) continue;
-          for (auto it = cut.base_tracks.rbegin(); it != cut.base_tracks.rend(); ++it) m->tracks.erase(m->tracks.begin() + *it);
-          for (auto it = cut.base_vias.rbegin(); it != cut.base_vias.rend(); ++it) m->vias.erase(m->vias.begin() + *it);
-        }
+        take_off_base(cut.base_tracks, cut.base_vias);
       }
       std::vector<model::Track> kt;
       std::vector<model::Via> kv;
@@ -2427,7 +2450,7 @@ RouteJobResult run_route_job(RouteJob job) {
   // number went up.
   nlohmann::json widen_summary, stitch_summary, octilinear_summary, optimize_summary, gloss_summary, power_via_summary, crosstalk_summary,
       decap_via_summary, edge_fence_summary, thermal_via_summary, layout_audit_summary;
-  if (!pre_tracks.empty() || !pre_vias.empty()) {
+  if (route_board == &with_pre) {
     // Restore original route_board and include pre-route copper in res.tracks/res.vias for post-route passes and output.
     route_board = orig_route_board;
     res.tracks.insert(res.tracks.begin(), pre_tracks.begin(), pre_tracks.end());
@@ -3727,6 +3750,13 @@ RouteJobResult run_finish(RouteJob job, std::vector<int> extra_layers, bool mask
     if (add > 0) rungs.push_back({fmt("fitted rules%s, %d copper layers", masks_rung ? ", pad mask openings open to tracks" : "", layers0 + add), true, layers0 + add, masks_rung});
   if (chains_rung && !extra_layers.empty()) rungs.push_back({"rip-up chains", false, 0, false, false, true});
 
+  auto no_swaps = [](RouteJob& j) {
+    j.swap_pins.clear();
+    j.swap_pins_file.clear();
+    j.auto_swap_passives = false;
+    j.swap_report_out.clear();
+  };
+  nlohmann::json swaps;  // the pin swaps of the best board: made by the rung that started from the board as given
   nlohmann::json rows = nlohmann::json::array();
   std::optional<RouteJobResult> best;
   std::string best_tmp;
@@ -3748,6 +3778,7 @@ RouteJobResult run_finish(RouteJob job, std::vector<int> extra_layers, bool mask
     pj.out = proof_out;
     pj.json_out.clear();
     pj.items_out.clear();
+    no_swaps(pj);
     pj.hold = false;
     pj.reroute = false;
     pj.warm_pcb.clear();
@@ -3859,8 +3890,10 @@ RouteJobResult run_finish(RouteJob job, std::vector<int> extra_layers, bool mask
     j.json_out.clear();
     j.items_out.clear();
     j.hold = false;
+    j.swap_report_out.clear();  // written once, at the end, for the board that was kept
     if (best && !rg.fresh) {
       j.in = best_tmp;
+      no_swaps(j);              // the board of the rung before carries its swaps already
       j.reroute = false;  // what the rungs before routed stays
       j.reroute_nets.clear();    // the scoped strip was consumed on the original board (issue 46)
       j.reroute_window.clear();
@@ -3914,6 +3947,7 @@ RouteJobResult run_finish(RouteJob job, std::vector<int> extra_layers, bool mask
       log(fmt("finish: rung %zu (%s): %d open%s", k + 1, rg.name.c_str(), open, kept ? "" : " (no better: discarded)"));
     const std::string tmp = tmp_of(static_cast<int>(k));
     if (kept) {
+      if (!best || rg.fresh) swaps = r.summary.value("pin_swaps", nlohmann::json());
       remove_tmp(best_tmp);
       best = std::move(r);
       best_tmp = tmp;
@@ -4106,6 +4140,7 @@ RouteJobResult run_finish(RouteJob job, std::vector<int> extra_layers, bool mask
         j.out = tmp;
         j.json_out.clear();
         j.items_out.clear();
+        no_swaps(j);
         j.hold = false;
         j.reroute = false;
         j.reroute_nets.clear();    // the heal routes the ripped board as it stands (issue 46)
@@ -4224,6 +4259,12 @@ RouteJobResult run_finish(RouteJob job, std::vector<int> extra_layers, bool mask
     log("finish: walled_in omitted from the summary: no wall proof of the final board could be computed");
   best->summary["run"]["output"] = final_out;
   best->summary["run"]["input"] = job.in;
+  if (!swaps.is_null()) best->summary["pin_swaps"] = swaps;
+  if (!job.swap_report_out.empty()) {
+    std::ofstream sf(job.swap_report_out);
+    if (!sf) throw std::runtime_error("cannot write --swap-report file: " + job.swap_report_out);
+    sf << (swaps.is_null() ? nlohmann::json{{"swaps", nlohmann::json::array()}} : swaps).dump(2) << '\n';
+  }
   if (!final_items.empty()) std::ofstream(final_items) << best->items.dump();
   if (!final_json.empty()) std::ofstream(final_json) << best->summary.dump(1);
   return std::move(*best);

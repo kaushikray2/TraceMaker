@@ -68,11 +68,18 @@ def provenance(version: str) -> str:
     return f"repository: https://github.com/kaushikray2/TraceMaker\ntag: {tag}\ncommit: {commit}{dirty}\nbuilt: scripts/make_release.py, preset dist (CPU only)\n"
 
 
+CPU_NOTE = (
+    "They need a processor with AVX2, BMI2 and FMA: Intel Core from 2013 and AMD Ryzen have them, many Pentium, Celeron and Atom\n"
+    "processors and some virtual machines do not. The programs say so when they start.\n"
+)
+
+
 def install_text(version: str, glibc: str, os_name: str, arch: str) -> str:
     if os_name == "linux":
         runtime_note = (
             f"Nothing else is needed: the programs carry their own C++ runtime, SQLite and zstd. "
             f"They need glibc {glibc} or newer; `ldd --version` shows yours.\n"
+            f"{CPU_NOTE if arch in ('x86_64', 'amd64') else ''}"
             f"Tried: Ubuntu 24.04, Debian 13 and the current Fedora run them; Debian 12 (glibc 2.36) does not."
         )
         path_cmd = '  export PATH="$PWD/bin:$PATH"'

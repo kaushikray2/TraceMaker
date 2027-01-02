@@ -33,7 +33,7 @@ Point rotate_delta(Coord dx, Coord dy, int rot_deg) {
 
 std::string fp_sig(const model::Board& b, int fi) {
   const auto& fp = b.footprints[static_cast<std::size_t>(fi)];
-  return fp.lib_id + "#" + std::to_string(fp.pads.size());
+  return fp.lib_id + "#" + std::to_string(fp.pads.size()) + (fp.back ? "#back" : "#front");  // copied copper stays on its layers
 }
 
 }  // namespace
@@ -196,17 +196,20 @@ std::vector<ChannelGroup> detect_repeated_channels(const model::Board& board, co
           for (std::size_t k = 0; k < tmpl.size() && net_ok; ++k) {
             const auto& ft = board.footprints[static_cast<std::size_t>(tmpl[k])];
             const auto& fr = board.footprints[static_cast<std::size_t>(rep.footprints[k])];
-            std::map<std::string, NetId> rpad_net;
-            for (const int pi : fr.pads) rpad_net[board.pads[static_cast<std::size_t>(pi)].number] = board.pads[static_cast<std::size_t>(pi)].net;
             for (const int pi : ft.pads) {
               const auto& p = board.pads[static_cast<std::size_t>(pi)];
               if (!tmpl_local.count(p.net)) continue;
-              const auto it = rpad_net.find(p.number);
-              if (it == rpad_net.end() || it->second <= 0 || it->second == p.net) {
+              // The same pad of the replica: number, copper layers and place, so that the copied tracks end on it.
+              const Point at = transform_channel_point(rep, p.pos);
+              NetId rn = 0;
+              for (const int qi : fr.pads) {
+                const auto& q = board.pads[static_cast<std::size_t>(qi)];
+                if (q.number == p.number && q.copper == p.copper && std::llabs(q.pos.x - at.x) <= opt.pos_tol && std::llabs(q.pos.y - at.y) <= opt.pos_tol) rn = q.net;
+              }
+              if (rn <= 0 || rn == p.net) {
                 net_ok = false;
                 break;
               }
-              const NetId rn = it->second;
               if ((fwd.count(p.net) && fwd[p.net] != rn) || (rev.count(rn) && rev[rn] != p.net)) {
                 net_ok = false;
                 break;

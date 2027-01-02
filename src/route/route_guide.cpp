@@ -38,7 +38,7 @@ std::string lower_ascii(std::string_view s) {
 
 double parse_double_strict(std::string_view s, const char* what) {
   const auto v = parse_double(s);
-  if (!v) throw std::runtime_error(std::string("invalid ") + what + ": '" + std::string(s) + "'");
+  if (!v || !std::isfinite(*v) || std::fabs(*v) > 10'000) throw std::runtime_error(std::string("invalid ") + what + ": '" + std::string(s) + "'");
   return *v;
 }
 

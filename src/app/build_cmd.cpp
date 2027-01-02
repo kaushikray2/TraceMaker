@@ -170,6 +170,8 @@ int cmd_build(const BuildOptions& o) {
     setup["planes"] = pl;
   }
   const fs::path d1 = out / "1-setup", d2 = out / "2-place", d3 = out / "3-route";
+  if (fs::weakly_canonical(out) == fs::weakly_canonical(in.parent_path().empty() ? fs::path(".") : in.parent_path()))
+    throw std::invalid_argument("build: --output is the folder of the input board, which the result would overwrite; give another folder");
   for (const auto& d : {d1, d2, d3, out}) stage_dir(in, d);
   const fs::path b1 = d1 / (stem + ".kicad_pcb"), b2 = d2 / (stem + ".kicad_pcb"), b3 = d3 / (stem + ".kicad_pcb"), b4 = out / (stem + ".kicad_pcb");
   doc.save(b1.string());

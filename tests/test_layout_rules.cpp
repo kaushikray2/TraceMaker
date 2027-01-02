@@ -238,6 +238,18 @@ TEST_CASE("automated decap vias, edge via fence, and thermal via arrays are DRC-
   };
   std::vector<model::Via> vias;
 
+  // No copper of GND on the other layer yet: a via would join nothing, so none is set.
+  auto no_tracks = tracks;
+  auto no_vias = vias;
+  CHECK(passes::add_decap_gnd_vias(b, rules, no_tracks, no_vias).vias_added == 0);
+  CHECK(no_tracks.size() == tracks.size());
+  CHECK(no_vias.empty());
+  model::Zone plane;
+  plane.net = gnd;
+  plane.copper = model::layer_bit(1);
+  plane.outline = {{{0, 0}, {mm_to_nm(30), 0}, {mm_to_nm(30), mm_to_nm(25)}, {0, mm_to_nm(25)}}};
+  b.zones.push_back(plane);
+
   const auto dv = passes::add_decap_gnd_vias(b, rules, tracks, vias);
   CHECK(dv.decaps_found == 1);
   CHECK(dv.vias_added == 1);
