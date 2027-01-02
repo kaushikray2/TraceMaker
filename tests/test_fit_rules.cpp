@@ -402,25 +402,28 @@ TEST_CASE("route --finish guard_walls: a connection that only the refill opens i
   // With soft zones the run as given counts the GND pair routed through the stored pour; the refill then splits the pour on
   // the S track and the pair is open. The router names no open connection, so the wall proof used to be skipped, and the next
   // keep decision read a price nobody had proved. `ringed`: a closed S track around that pad (R1.1 or R2.1; 0: none) walls it in (no fill
-  // fits between them, no via either), so the kept board's price is one walled pin.
-  const int ringed = GENERATE(0, 1, 2);
+  // fits between them, no via either), so the kept board's price is one walled pin. 3: a wider ring around R1.1 and S copper under it: the
+  // refill leaves a piece of the plane inside the ring, which touches the pin and leads nowhere.
+  const int ringed = GENERATE(0, 1, 2, 3);
   CAPTURE(ringed);
   TempDir d;
   const fs::path p = d.dir / "pour.kicad_pcb", out = d.dir / "out.kicad_pcb";
   std::string board = pour_split_board();
   if (ringed) {
-    const std::string l = ringed == 1 ? "4.1" : "24.1", r = ringed == 1 ? "5.9" : "25.9";
-    const std::string seg[4] = {"(start " + l + " 9.1) (end " + r + " 9.1)", "(start " + r + " 9.1) (end " + r + " 10.9)",
-                                "(start " + r + " 10.9) (end " + l + " 10.9)", "(start " + l + " 10.9) (end " + l + " 9.1)"};
+    const std::string l = ringed == 1 ? "4.1" : ringed == 2 ? "24.1" : "3", r = ringed == 1 ? "5.9" : ringed == 2 ? "25.9" : "7";
+    const std::string t = ringed == 3 ? "8" : "9.1", u = ringed == 3 ? "12" : "10.9";
+    const std::string seg[4] = {"(start " + l + " " + t + ") (end " + r + " " + t + ")", "(start " + r + " " + t + ") (end " + r + " " + u + ")",
+                                "(start " + r + " " + u + ") (end " + l + " " + u + ")", "(start " + l + " " + u + ") (end " + l + " " + t + ")"};
     std::string ring;
     for (const auto& s : seg) ring += "  (segment " + s + " (width 0.3) (layer \"F.Cu\") (net 2))\n";
+    if (ringed == 3) ring += "  (segment (start 5 8) (end 5 12) (width 6) (layer \"B.Cu\") (net 2))\n";
     board.insert(board.rfind(')'), ring);
   }
   std::ofstream(p) << board;
   const auto lb = io::read_board_file(p.string());
   REQUIRE(lb.board.zones.size() == 1);
   REQUIRE(lb.board.zones[0].fills.size() == 1);  // the stored fill the rung trusts
-  REQUIRE(lb.board.tracks.size() == (ringed ? 5 : 1));
+  REQUIRE(lb.board.tracks.size() == (ringed == 3 ? 6 : ringed ? 5 : 1));
   auto finish = [&](const fs::path& to, bool guard, std::vector<std::string>* lines) {
     app::RouteJob job;
     job.in = p.string();
@@ -440,7 +443,7 @@ TEST_CASE("route --finish guard_walls: a connection that only the refill opens i
   const auto& f = r.summary["finish"];
   INFO(f.dump(1));
   REQUIRE(f["rungs"].size() >= 2);
-  CHECK(f["rungs"][0]["open_after"] == (ringed ? 2 : 1));
+  CHECK(f["rungs"][0]["open_after"] == (ringed == 3 ? 3 : ringed ? 2 : 1));  // 3: the S copper on the two layers is not joined either
   CHECK(f["rungs"][0]["walled_in"] == (ringed ? 1 : 0));
   REQUIRE(r.summary.contains("why_open"));
   CHECK(r.summary["why_open"]["opened_by_refill"].get<int>() >= 1);  // the pin cut off from the plane
@@ -450,7 +453,7 @@ TEST_CASE("route --finish guard_walls: a connection that only the refill opens i
   for (const auto& line : lines) CHECK(line.find("guard_unproven") == std::string::npos);
   if (ringed) {
     REQUIRE(r.summary["why_open"]["proved"].size() == 1);
-    CHECK(r.summary["why_open"]["proved"][0]["pin"] == (ringed == 1 ? "R1.1" : "R2.1"));
+    CHECK(r.summary["why_open"]["proved"][0]["pin"] == (ringed == 2 ? "R2.1" : "R1.1"));
   }
   // Without the guard nothing of this runs, and the board is the same here.
   const fs::path out2 = d.dir / "out2.kicad_pcb";
@@ -460,6 +463,37 @@ TEST_CASE("route --finish guard_walls: a connection that only the refill opens i
   CHECK_FALSE(r2.summary["finish"].contains("guard_unproven"));
   std::ifstream a(out, std::ios::binary), b(out2, std::ios::binary);
   CHECK(std::string(std::istreambuf_iterator<char>(a), {}) == std::string(std::istreambuf_iterator<char>(b), {}));
+}
+
+TEST_CASE("route --finish guard_walls: a warm start does not hide the connection the refill opened (issue 99)", "[fit][route][finish][guard]") {
+  // The list of open connections is a plan, not a route: a warm start that holds the missing route must not take the pair off it.
+  TempDir d;
+  const fs::path p = d.dir / "pour.kicad_pcb", warm = d.dir / "warm.kicad_pcb";
+  std::string board = pour_split_board();
+  std::ofstream(p) << board;
+  board.insert(board.rfind(')'), R"(  (segment (start 5 10) (end 7 10) (width 0.3) (layer "F.Cu") (net 1))
+  (via (at 7 10) (size 0.8) (drill 0.4) (layers "F.Cu" "B.Cu") (net 1))
+  (segment (start 7 10) (end 23 10) (width 0.3) (layer "B.Cu") (net 1))
+  (via (at 23 10) (size 0.8) (drill 0.4) (layers "F.Cu" "B.Cu") (net 1))
+  (segment (start 23 10) (end 25 10) (width 0.3) (layer "F.Cu") (net 1))
+)");
+  std::ofstream(warm) << board;
+  app::RouteJob job;
+  job.in = p.string();
+  job.out = (d.dir / "out.kicad_pcb").string();
+  job.warm_pcb = warm.string();
+  job.threads = 1;
+  job.variants = 1;
+  job.opt.work_budget = 300'000;
+  job.opt.gpu_device = -1;
+  job.opt.soft_zones = true;
+  job.refill_repair = false;
+  job.why_open = job.why_open_output = job.why_open_refill = true;
+  const auto r = app::run_route_job(job);
+  INFO(r.summary.dump(1));
+  REQUIRE(r.summary["unconnected_after_refill"].get<int>() > 0);
+  REQUIRE(r.summary.contains("why_open"));
+  CHECK(r.summary["why_open"]["opened_by_refill"].get<int>() >= 1);
 }
 
 // Two long pads of other nets leave a 1 mm gap between them; with the board's 0.4 mm mask expansion their openings leave 0.2 mm of it,

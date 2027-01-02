@@ -10547,8 +10547,14 @@ PortfolioResult route_portfolio(const model::Board& board, const model::DesignRu
   bool timed = rounds_timed_out;
   for (const auto& r : rs) timed = timed || (r.time_limited && !r.deadline_stopped);  // a sibling cancelled by the early-stop deadline did not end this result by time
   pr.best = std::move(rs[best]);
+  const bool replaced = best_final_routed > pr.best.routed || warm_floor_routed > pr.best.routed;
   if (best_final_routed > pr.best.routed) pr.best = std::move(best_final);  // breathing ended relaxed or worse: the best legal one
   if (warm_floor_routed > pr.best.routed) pr.best = std::move(warm_floor);  // the ramp lost routes of the warm start: return the warm start
+  if (replaced) {  // the winner's row describes the routes that are kept, as with halving (issue 93)
+    pr.routed[best] = pr.best.routed;
+    pr.vias[best] = static_cast<int>(pr.best.vias.size());
+    pr.length[best] = length(pr.best);
+  }
   pr.best.time_limited = timed;
   pr.best.work = work_sum[best];  // the kept result's variant over every round (one round: its own work, as before)
   pr.best.expansions = expansions_sum[best];

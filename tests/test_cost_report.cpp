@@ -127,6 +127,13 @@ TEST_CASE("cost report: track length is summed under each track's own layer", "[
   CHECK_THAT(j["B.Cu"].get<double>(), WithinAbs(10.0, 1e-9));
   CHECK_THAT(length_sum(j), WithinAbs(17.0, 1e-9));  // reconciles with the total track length
   CHECK(app::length_by_layer_json(b, {}).empty());
+  // A track on a layer outside the board's copper is counted, not looked up.
+  tracks[1].layer = -1;
+  tracks[2].layer = 4;
+  const auto odd = app::length_by_layer_json(b, tracks);
+  CHECK_THAT(odd["F.Cu"].get<double>(), WithinAbs(5.0, 1e-9));
+  CHECK_THAT(odd["unknown"].get<double>(), WithinAbs(12.0, 1e-9));
+  CHECK_THAT(length_sum(odd), WithinAbs(17.0, 1e-9));
 }
 
 TEST_CASE("cost report: a portfolio summary's variant rows reconcile with its headline", "[cost_report][route]") {

@@ -109,6 +109,38 @@ TEST_CASE("escape proof: a pin walled in by a tight ring, a via only in its pad"
   CHECK_FALSE(analysis::EscapeAnalyser(r.b, r.rules, vip).run(r.pin).enclosed);
 }
 
+TEST_CASE("escape proof: a piece of fill cut off with the pin is no way out", "[escape_proof]") {
+  // What a refill leaves inside a closed ring: a piece of the net's own plane around the pin, joined to nothing else.
+  const Ring bare = make_ring(0.8);
+  auto with_fill = [&](double half) {
+    Ring r = bare;
+    model::Zone z;
+    z.net = r.b.pads[static_cast<std::size_t>(r.pin)].net;
+    z.copper = model::layer_bit(0);
+    z.layers = {r.b.copper_name(0)};
+    const Coord h = mm_to_nm(half);
+    z.outline = {{{-h, -h}, {h, -h}, {h, h}, {-h, h}}};
+    z.fills = {{0, z.outline[0]}};
+    r.b.zones.push_back(z);
+    return r;
+  };
+  const Ring r = with_fill(0.33);  // 0.12 mm from the ring's pads
+  CHECK(analysis::EscapeAnalyser(r.b, r.rules).run(r.pin).enclosed);
+  // The same piece joined to other copper of the net: a goal as before.
+  Ring tied = r;
+  model::Track t;
+  t.a = {mm_to_nm(0.3), 0};
+  t.b = {mm_to_nm(0.3), mm_to_nm(0.1)};
+  t.width = mm_to_nm(0.05);
+  t.layer = 0;
+  t.net = r.b.zones.back().net;
+  tied.b.tracks.push_back(t);
+  CHECK_FALSE(analysis::EscapeAnalyser(tied.b, tied.rules).run(tied.pin).enclosed);
+  // A plane that leaves the window around the pin is a way out.
+  const Ring wide = with_fill(3.0);
+  CHECK_FALSE(analysis::EscapeAnalyser(wide.b, wide.rules).run(wide.pin).enclosed);
+}
+
 TEST_CASE("escape proof: a neck-down gets out of a ring with 0.3 mm gaps", "[escape_proof]") {
   Ring r = make_ring(1.0, 0.8);
   const auto e = analysis::EscapeAnalyser(r.b, r.rules).run(r.pin);
