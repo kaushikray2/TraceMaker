@@ -1,6 +1,8 @@
 var structtmk_1_1passes_1_1StitchOptions =
 [
     [ "ReturnNet", "structtmk_1_1passes_1_1StitchOptions_1_1ReturnNet.html", "structtmk_1_1passes_1_1StitchOptions_1_1ReturnNet" ],
+    [ "island_step", "structtmk_1_1passes_1_1StitchOptions.html#ab0665ca7de9853fd679e17a134c33369", null ],
+    [ "islands", "structtmk_1_1passes_1_1StitchOptions.html#a1081fb13949f03bb20af663cdf840e3e", null ],
     [ "pair_transitions", "structtmk_1_1passes_1_1StitchOptions.html#a15346cbeaa7e48e979504218f6e186d9", null ],
     [ "pairs", "structtmk_1_1passes_1_1StitchOptions.html#a60f5e351024a1498de3cf64c800e6326", null ],
     [ "pitch", "structtmk_1_1passes_1_1StitchOptions.html#aa7881da2c0c949d47624debd5f588337", null ],

@@ -95,6 +95,10 @@ $(function(){initNavTree('structtmk_1_1place_1_1PlaceReport.html','','structtmk_
 
 <p><code>#include &lt;<a class="el" href="placer_8hpp_source.html">place/placer.hpp</a>&gt;</code></p>
 <table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 id="header-pub-methods" class="groupheader"><a id="pub-methods" name="pub-methods"></a>
+Public Member Functions</h2></td></tr>
+<tr class="memitem:a92275ddadd000a51a43b9e5f32aa5dca" id="r_a92275ddadd000a51a43b9e5f32aa5dca"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a92275ddadd000a51a43b9e5f32aa5dca">finished</a> () const</td></tr>
+</table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-attribs" class="groupheader"><a id="pub-attribs" name="pub-attribs"></a>
 Public Attributes</h2></td></tr>
 <tr class="memitem:ad64b2633aa62e583b6c1713bffe412a8" id="r_ad64b2633aa62e583b6c1713bffe412a8"><td class="memItemLeft" align="right" valign="top">std::string&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ad64b2633aa62e583b6c1713bffe412a8">mode</a></td></tr>
@@ -144,11 +148,41 @@ Public Attributes</h2></td></tr>
 <tr class="memitem:ab3b51ec1b5301cd27256fcdc6a0f9575" id="r_ab3b51ec1b5301cd27256fcdc6a0f9575"><td class="memItemLeft" align="right" valign="top">std::vector&lt; std::string &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab3b51ec1b5301cd27256fcdc6a0f9575">log</a></td></tr>
 <tr class="memitem:af8c41713cd7c7125ad040e1ad18bde84" id="r_af8c41713cd7c7125ad040e1ad18bde84"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af8c41713cd7c7125ad040e1ad18bde84">legal</a> = false</td></tr>
 <tr class="memdesc:af8c41713cd7c7125ad040e1ad18bde84"><td class="mdescLeft">&#160;</td><td class="mdescRight">no new violation (relative to the input) in the result  <br /></td></tr>
+<tr class="memitem:a2d6a165011c8c89e8a13e3e351662be4" id="r_a2d6a165011c8c89e8a13e3e351662be4"><td class="memItemLeft" align="right" valign="top">std::vector&lt; std::string &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a2d6a165011c8c89e8a13e3e351662be4">fixed_off_board</a></td></tr>
+<tr class="memdesc:a2d6a165011c8c89e8a13e3e351662be4"><td class="mdescLeft">&#160;</td><td class="mdescRight">connected fixed parts whose body lies entirely clear of the board (D202)  <br /></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock">
 <p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00068">68</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
-</div><a name="doc-variable-members" id="doc-variable-members"></a><h2 id="header-doc-variable-members" class="groupheader">Member Data Documentation</h2>
+</div><a name="doc-func-members" id="doc-func-members"></a><h2 id="header-doc-func-members" class="groupheader">Member Function Documentation</h2>
+<a id="a92275ddadd000a51a43b9e5f32aa5dca" name="a92275ddadd000a51a43b9e5f32aa5dca"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a92275ddadd000a51a43b9e5f32aa5dca">&#9670;&#160;</a></span>finished()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool tmk::place::PlaceReport::finished </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td> const</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel inline">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00095">95</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+
+</div>
+</div>
+<a name="doc-variable-members" id="doc-variable-members"></a><h2 id="header-doc-variable-members" class="groupheader">Member Data Documentation</h2>
 <a id="aebb9b8eff5e8c483122a64b51a3fe9f7" name="aebb9b8eff5e8c483122a64b51a3fe9f7"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#aebb9b8eff5e8c483122a64b51a3fe9f7">&#9670;&#160;</a></span>after</h2>
 
@@ -294,6 +328,24 @@ Public Attributes</h2></td></tr>
 </div><div class="memdoc">
 
 <p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00071">71</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
+
+</div>
+</div>
+<a id="a2d6a165011c8c89e8a13e3e351662be4" name="a2d6a165011c8c89e8a13e3e351662be4"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a2d6a165011c8c89e8a13e3e351662be4">&#9670;&#160;</a></span>fixed_off_board</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::vector&lt;std::string&gt; tmk::place::PlaceReport::fixed_off_board</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>connected fixed parts whose body lies entirely clear of the board (D202) </p>
+
+<p class="definition">Definition at line <a class="el" href="placer_8hpp_source.html#l00094">94</a> of file <a class="el" href="placer_8hpp_source.html">placer.hpp</a>.</p>
 
 </div>
 </div>

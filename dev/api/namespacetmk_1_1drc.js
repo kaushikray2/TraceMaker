@@ -13,6 +13,8 @@ var namespacetmk_1_1drc =
     [ "Violation", "structtmk_1_1drc_1_1Violation.html", "structtmk_1_1drc_1_1Violation" ],
     [ "DrcOptions", "structtmk_1_1drc_1_1DrcOptions.html", "structtmk_1_1drc_1_1DrcOptions" ],
     [ "DrcReport", "structtmk_1_1drc_1_1DrcReport.html", "structtmk_1_1drc_1_1DrcReport" ],
+    [ "FabPreset", "structtmk_1_1drc_1_1FabPreset.html", "structtmk_1_1drc_1_1FabPreset" ],
+    [ "FabDfmReport", "structtmk_1_1drc_1_1FabDfmReport.html", "structtmk_1_1drc_1_1FabDfmReport" ],
     [ "FitOptions", "structtmk_1_1drc_1_1FitOptions.html", "structtmk_1_1drc_1_1FitOptions" ],
     [ "FittedRule", "structtmk_1_1drc_1_1FittedRule.html", "structtmk_1_1drc_1_1FittedRule" ],
     [ "FitReport", "structtmk_1_1drc_1_1FitReport.html", "structtmk_1_1drc_1_1FitReport" ],
@@ -35,11 +37,15 @@ var namespacetmk_1_1drc =
       [ "Zone", "namespacetmk_1_1drc.html#a6fc83dc7c644ce6ebc9afc6b6dc67038ab3ff996fe5c77610359114835baf9b38", null ],
       [ "Graphic", "namespacetmk_1_1drc.html#a6fc83dc7c644ce6ebc9afc6b6dc67038aaabf434277385d39ebb16ef7ad6b0e7a", null ]
     ] ],
+    [ "all_fab_presets", "namespacetmk_1_1drc.html#a6d01a41080a2177f287e54e810950414", null ],
+    [ "apply_fab_preset", "namespacetmk_1_1drc.html#a4da543b14ddb38193ce7e605a1c4d6ca", null ],
     [ "area_matches", "namespacetmk_1_1drc.html#a1b5415acd3683760e7e74dc3129b30bd", null ],
     [ "build_copper", "namespacetmk_1_1drc.html#a7eaf40c6625473359ee2ed4d9f2ea43d", null ],
     [ "build_courtyards", "namespacetmk_1_1drc.html#af92a21648a2a5d925118ccd58c7c45b4", null ],
     [ "can_change_net", "namespacetmk_1_1drc.html#a3d64a236c16d3b894cbf73ff3d29f779", null ],
+    [ "check_fab_dfm", "namespacetmk_1_1drc.html#a3860c7ab0a49dd455810134bd0f93088", null ],
     [ "compute_connectivity", "namespacetmk_1_1drc.html#acb43bd92c2ee0fb616f27691e6822909", null ],
+    [ "compute_connectivity_frozen", "namespacetmk_1_1drc.html#a6bace777acb2bc885970689602eb2924", null ],
     [ "conditional_layers", "namespacetmk_1_1drc.html#af03fa6258a09733f430e467f792ecaf8", null ],
     [ "conditional_layers", "namespacetmk_1_1drc.html#a67e9bc3bae28d9852d16c98b06f12594", null ],
     [ "couple", "namespacetmk_1_1drc.html#a6f7a87f85ac92d11c2e2177bcfd7b761", null ],
@@ -47,6 +53,9 @@ var namespacetmk_1_1drc =
     [ "courtyard_matches", "namespacetmk_1_1drc.html#a7512f149466f8404a954a900554c315b", null ],
     [ "courtyard_matches", "namespacetmk_1_1drc.html#aa5a26fdb99fe982916b0a976d07148c5", null ],
     [ "edge_loops", "namespacetmk_1_1drc.html#abea99f9c9bb7ea30e7d51aa9648afd85", null ],
+    [ "exposed_thermal_pad", "namespacetmk_1_1drc.html#af5d7e232b029973738403b10dccf5af4", null ],
+    [ "fab_dfm_json", "namespacetmk_1_1drc.html#a1ec949511b2f2ed90a4a9cd42c9ba43b", null ],
+    [ "find_fab_preset", "namespacetmk_1_1drc.html#a086d453af61bd399aeec18ed29259ab8", null ],
     [ "fit_rules", "namespacetmk_1_1drc.html#ac1240c536ecf912e4e2fe9fce32e2763", null ],
     [ "flash_layers", "namespacetmk_1_1drc.html#aaa7a15024249a63890b4468724f1941c", null ],
     [ "footprint_selected", "namespacetmk_1_1drc.html#ac0282dbb3ee9ffebc5386165de7927b2", null ],
@@ -65,5 +74,6 @@ var namespacetmk_1_1drc =
     [ "thermal_spokes", "namespacetmk_1_1drc.html#a3e1ec7ee4383d9084ff52b123f6eadd1", null ],
     [ "via_heights", "namespacetmk_1_1drc.html#a1a7db7bba9f75137230a69fa3a34307f", null ],
     [ "write_drc_json", "namespacetmk_1_1drc.html#a4550789200edec8ef61885cb80b481f5", null ],
-    [ "zones_touching", "namespacetmk_1_1drc.html#aa5d8aa9a8b376b374b142ef04c01f85f", null ]
+    [ "zones_touching", "namespacetmk_1_1drc.html#aa5d8aa9a8b376b374b142ef04c01f85f", null ],
+    [ "zones_touching_frozen", "namespacetmk_1_1drc.html#a9e3241e887842afaa823c175d3fae560", null ]
 ];

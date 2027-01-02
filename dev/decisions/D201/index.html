@@ -23,7 +23,7 @@
     
     
       
-        <title>Closing the last gaps: tracemaker close - TraceMaker</title>
+        <title>Plan M28 from the SOM-C1 benchmark: placement and pour fixes before new features - TraceMaker</title>
       
     
     
@@ -74,7 +74,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#d201-closing-the-last-gaps-tracemaker-close" class="md-skip">
+        <a href="#d201-plan-m28-from-the-som-c1-benchmark-placement-and-pour-fixes-before-new-features" class="md-skip">
           Skip to content
         </a>
       
@@ -111,7 +111,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Closing the last gaps: tracemaker close
+              Plan M28 from the SOM-C1 benchmark: placement and pour fixes before new features
             
           </span>
         </div>
@@ -664,6 +664,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -837,6 +841,41 @@
   
   
     <li class="md-nav__item">
+      <a href="../../how-to/global-planner/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use the global planner
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--current"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../how-to/run-report/" class="md-nav__link">
         
   
@@ -845,6 +884,41 @@
     
   
     Read a run report
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--current"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how-to/part-library/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Extend the part library
   
 
     
@@ -2259,24 +2333,47 @@
   
 
 
-<h1 id="d201-closing-the-last-gaps-tracemaker-close">D201 — Closing the last gaps: tracemaker close<a class="headerlink" href="#d201-closing-the-last-gaps-tracemaker-close" title="Permanent link">&para;</a></h1>
+<h1 id="d201-plan-m28-from-the-som-c1-benchmark-placement-and-pour-fixes-before-new-features">D201 — Plan M28 from the SOM-C1 benchmark: placement and pour fixes before new features<a class="headerlink" href="#d201-plan-m28-from-the-som-c1-benchmark-placement-and-pour-fixes-before-new-features" title="Permanent link">&para;</a></h1>
 <h2 id="context">Context<a class="headerlink" href="#context" title="Permanent link">&para;</a></h2>
-<p>AUTO results of the plugin often end one to three connections short. Measured on 26 such boards, some of the open connections had a way
-that missed the rules by 0.004 to 0.02 mm, which a 0.1 mm lattice cannot show. A lattice that fine over the whole board runs out of work.</p>
+<p>On 2026-12-16 TraceMaker ran the SOM-C1 placement and routing benchmark
+(<a href="https://github.com/mfiumara/pcb-routing-benchmark">mfiumara/pcb-routing-benchmark</a>). The task is a six-layer castellated module
+placed and routed from 78 parked footprints, judged by KiCad. Of the archive's 28 agent submissions, 23 pass. TraceMaker's board
+passes (0 unconnected, 0 errors, parity 0), but only after seven steps outside the engine. On the archive's own scorer it ranks near
+the bottom of the passing entries: decap median 7.29 mm, the worst of them; RF track 71.6 mm against the winner's 10.8; 351 vias.
+The records are in <code>bench/records/som-c1-2026-12</code>, and the findings in doc 18 §23.1. Two of them are defects, not missing features:</p>
+<ul>
+<li>the placer fixes any footprint that owns a keepout zone, even with <code>--scratch</code> (<code>src/place/problem.cpp</code>), which left the U.FL
+  connectors off the board while the run reported a legal placement;</li>
+<li>the route counts a pad in a soft outer pour as connected when KiCad's refill leaves it in an island with no via, and the repair
+  windows (D195) that fix it do not run after the refill repair.</li>
+</ul>
 <h2 id="decision">Decision<a class="headerlink" href="#decision" title="Permanent link">&para;</a></h2>
-<p>A separate command searches each open connection near its ends on a 20 um lattice and moves unlocked neighbours by up to 0.1 mm where that
-is all a way misses (doc 05 §88). It keeps a connection only when nothing comes apart and the DRC finds nothing new.</p>
+<p>Plan milestone M28, "From parked parts to a finished module", as the eleven items H1-H11 of doc 18 §23.2. Build order: H1 (keepout
+parts movable; a fixed part outside the board is an error), then H5 and H6 (pour islands as targets after the refill, island
+stitching), then placement quality H2 and H3 (decaps from pin types; ties that hold through routable and ECO rounds), RF H4 and H8,
+thermal spokes H7, the one-command recipe H9 (<code>tracemaker build</code>), silkscreen H10, and the benchmark script H11 alongside.
+All new behaviour is off by default except the H1 fix and the error for a part fixed outside the board, until its gate is met.</p>
+<p>The milestone gate is in doc 11 (M28) and doc 18 §23.2. It is SOM-C1 from the archive's input in one command, inside the passing
+agent entries' range on every measure, and the same on a second module board not tuned on. With the options off, <code>quick</code> and <code>mid</code>
+are byte-identical.</p>
 <h2 id="alternatives">Alternatives<a class="headerlink" href="#alternatives" title="Permanent link">&para;</a></h2>
 <ul>
-<li><em>A finer lattice in the router (<code>--pitch-um 25</code>).</em> Out of budget with nothing closed.</li>
-<li><em>Larger moves (0.2 and 0.3 mm).</em> No more closed in all, and out of time on the fullest boards.</li>
-<li><em>Copper in solder-mask windows drawn in footprints.</em> Closes zl2brg's last connection, but KiCad counts more mask bridges.</li>
+<li><strong>Tune options only (decap weight, stitch pitch, seeds).</strong> Measured: <code>--decap-weight</code> 10-300 gives a non-monotonic decap median
+  (3.4-8.6 mm), and the routable rounds undo the best value. Seeds 1-3 leave 2-4 open after the refill. Tuning does not reach the
+  range of the passing entries.</li>
+<li><strong>Leave the module flow to agents</strong> (the archive's MCP and script arms). They pass 20/20, but the point of a placer and router is
+  to do it without hand-placed coordinates. H9 keeps every step a separate command, so an agent can still drive the parts.</li>
+<li><strong>Fix only H1 and H5.</strong> That gives correctness but leaves the board last on decap and RF. Both are in the brief's scoring, and both
+  are placement work the placer already claims (decoupling ties D25 and D171, component rules doc 15).</li>
 </ul>
 <h2 id="consequences">Consequences<a class="headerlink" href="#consequences" title="Permanent link">&para;</a></h2>
 <ul>
-<li>157 to 145 open on 27 boards, seven of them better with no new fault. It is a last step, not a cure for full boards.</li>
-<li>A pour cut in two shows only in KiCad's DRC, so the caller has to judge the result with zones refilled.</li>
-<li>Test: <code>[close-gaps]</code>.</li>
+<li>One board is the only evidence. Every gate therefore includes the placement test set and a second module board, and tuning is
+  allowed on SOM-C1 only.</li>
+<li>H1 changes default behaviour: a board where a keepout-owning part was meant to stay put must lock it. The placement report says
+  which parts moved because of this.</li>
+<li>H5 adds an in-memory refill and island analysis to runs with outer pours; its cost on the plane tier is part of its gate.</li>
+<li>Doc 11 has the M28 row. Doc 18 §23 has the plan, and <code>dev/progress.json</code> has the M28 tasks. No code changed with this decision.</li>
 </ul>
 
 

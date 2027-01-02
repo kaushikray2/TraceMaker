@@ -1,5 +1,6 @@
 var structtmk_1_1route_1_1RouteResult =
 [
+    [ "GlobalStats", "structtmk_1_1route_1_1RouteResult_1_1GlobalStats.html", "structtmk_1_1route_1_1RouteResult_1_1GlobalStats" ],
     [ "Unrouted", "structtmk_1_1route_1_1RouteResult_1_1Unrouted.html", "structtmk_1_1route_1_1RouteResult_1_1Unrouted" ],
     [ "blind_vias", "structtmk_1_1route_1_1RouteResult.html#ab564dd929ef56d60f3ab73f3d253cd80", null ],
     [ "bundle_conns", "structtmk_1_1route_1_1RouteResult.html#ae4762560e5c4fdff6319082ff196d893", null ],
@@ -26,6 +27,7 @@ var structtmk_1_1route_1_1RouteResult =
     [ "fanout_holds", "structtmk_1_1route_1_1RouteResult.html#a285e009c643fe7e79c80026c7b988c0e", null ],
     [ "final_routed", "structtmk_1_1route_1_1RouteResult.html#aa4a5a6f7b3cef71bdf0a19c02877d40e", null ],
     [ "final_routes", "structtmk_1_1route_1_1RouteResult.html#ab7921e29e6add7087f6cb11634f23447", null ],
+    [ "global_stats", "structtmk_1_1route_1_1RouteResult.html#a3597720b5f5852c95869834c3ceeccd3", null ],
     [ "length_tuned", "structtmk_1_1route_1_1RouteResult.html#a5706ab2a27e11f154cee48b8ca11e42d", null ],
     [ "line_crossings", "structtmk_1_1route_1_1RouteResult.html#a07ea390a92cefc7abd66768af9d53092", null ],
     [ "lns_fixed", "structtmk_1_1route_1_1RouteResult.html#a577ca343dcf5e569d2ccd1891afb8cbf", null ],
@@ -51,6 +53,7 @@ var structtmk_1_1route_1_1RouteResult =
     [ "rescued", "structtmk_1_1route_1_1RouteResult.html#a57a0b71d80efb23087b578a4bf2ab8c4", null ],
     [ "restarts", "structtmk_1_1route_1_1RouteResult.html#aed5b6d0591a19f0038455727ff2ff7f8", null ],
     [ "rips", "structtmk_1_1route_1_1RouteResult.html#a6ea614b5745e6e21da700d29ed45b7b9", null ],
+    [ "route_guides_matched", "structtmk_1_1route_1_1RouteResult.html#a168173614ce30ab6a8a7f550349f529d", null ],
     [ "routed", "structtmk_1_1route_1_1RouteResult.html#ae37f950278158c1255fe286f4fb81762", null ],
     [ "search_mem_limited", "structtmk_1_1route_1_1RouteResult.html#ae108a0917a792cfded7685da503863b2", null ],
     [ "seconds", "structtmk_1_1route_1_1RouteResult.html#af47d3dfda3c2a20d84a2736e62b8576b", null ],
@@ -70,5 +73,6 @@ var structtmk_1_1route_1_1RouteResult =
     [ "vias", "structtmk_1_1route_1_1RouteResult.html#afe80c8d02364f18a5906bd26dc0a655e", null ],
     [ "wide", "structtmk_1_1route_1_1RouteResult.html#a31d00464be829501275a1c6e96be00c9", null ],
     [ "window_escalations", "structtmk_1_1route_1_1RouteResult.html#ac939d47bdbcedf09eb724a142251cb3d", null ],
-    [ "work", "structtmk_1_1route_1_1RouteResult.html#a26ecc2cff8f90d41e8140f86ec106254", null ]
+    [ "work", "structtmk_1_1route_1_1RouteResult.html#a26ecc2cff8f90d41e8140f86ec106254", null ],
+    [ "xsignals_tuned", "structtmk_1_1route_1_1RouteResult.html#aa3316f9d5e755b97560ba614ef35b10b", null ]
 ];

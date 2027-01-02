@@ -8,6 +8,7 @@ var structtmk_1_1model_1_1Board =
     [ "net_by_name", "structtmk_1_1model_1_1Board.html#a94813848e42b7883c61a3a6a42e504d8", null ],
     [ "arcs", "structtmk_1_1model_1_1Board.html#a7b6d2fa3716bde5efe8a0e42e1ccee7a", null ],
     [ "copper", "structtmk_1_1model_1_1Board.html#a4bf262bbc2cb998765db51ecf30dbd2c", null ],
+    [ "dimension_lines", "structtmk_1_1model_1_1Board.html#a5a886ceb5bc00ccfab0d8ec15803633b", null ],
     [ "footprints", "structtmk_1_1model_1_1Board.html#ae5516c59e0a0ea9ddfd4c9125e1164c7", null ],
     [ "generator", "structtmk_1_1model_1_1Board.html#a08b775538b381e375712b9d185ef58d6", null ],
     [ "graphics", "structtmk_1_1model_1_1Board.html#a2b9a5f0600152dfbf71729f7d183478e", null ],

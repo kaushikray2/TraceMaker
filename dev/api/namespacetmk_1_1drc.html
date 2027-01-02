@@ -111,6 +111,8 @@ Classes</h2></td></tr>
 <tr class="memitem:Violation" id="r_Violation"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structtmk_1_1drc_1_1Violation.html">Violation</a></td></tr>
 <tr class="memitem:DrcOptions" id="r_DrcOptions"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structtmk_1_1drc_1_1DrcOptions.html">DrcOptions</a></td></tr>
 <tr class="memitem:DrcReport" id="r_DrcReport"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structtmk_1_1drc_1_1DrcReport.html">DrcReport</a></td></tr>
+<tr class="memitem:FabPreset" id="r_FabPreset"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structtmk_1_1drc_1_1FabPreset.html">FabPreset</a></td></tr>
+<tr class="memitem:FabDfmReport" id="r_FabDfmReport"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structtmk_1_1drc_1_1FabDfmReport.html">FabDfmReport</a></td></tr>
 <tr class="memitem:FitOptions" id="r_FitOptions"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structtmk_1_1drc_1_1FitOptions.html">FitOptions</a></td></tr>
 <tr class="memitem:FittedRule" id="r_FittedRule"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structtmk_1_1drc_1_1FittedRule.html">FittedRule</a></td></tr>
 <tr class="memitem:FitReport" id="r_FitReport"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structtmk_1_1drc_1_1FitReport.html">FitReport</a></td></tr>
@@ -151,17 +153,21 @@ Enumerations</h2></td></tr>
 <tr class="heading"><td colspan="2"><h2 id="header-func-members" class="groupheader"><a id="func-members" name="func-members"></a>
 Functions</h2></td></tr>
 <tr class="memitem:acb43bd92c2ee0fb616f27691e6822909" id="r_acb43bd92c2ee0fb616f27691e6822909"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structtmk_1_1drc_1_1Connectivity.html">Connectivity</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#acb43bd92c2ee0fb616f27691e6822909">compute_connectivity</a> (const <a class="el" href="structtmk_1_1model_1_1Board.html">model::Board</a> &amp;b, const <a class="el" href="structtmk_1_1drc_1_1CopperModel.html">CopperModel</a> &amp;cm, <a class="el" href="classtmk_1_1index_1_1UniformGrid.html">index::UniformGrid</a> &amp;grid, bool overlap_links=false, const <a class="el" href="structtmk_1_1drc_1_1ZoneFills.html">ZoneFills</a> *fills=nullptr)</td></tr>
+<tr class="memitem:a6bace777acb2bc885970689602eb2924" id="r_a6bace777acb2bc885970689602eb2924"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structtmk_1_1drc_1_1Connectivity.html">Connectivity</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6bace777acb2bc885970689602eb2924">compute_connectivity_frozen</a> (const <a class="el" href="structtmk_1_1model_1_1Board.html">model::Board</a> &amp;b, const <a class="el" href="structtmk_1_1drc_1_1CopperModel.html">CopperModel</a> &amp;cm, const <a class="el" href="classtmk_1_1index_1_1UniformGrid.html">index::UniformGrid</a> &amp;grid, bool overlap_links=false, const <a class="el" href="structtmk_1_1drc_1_1ZoneFills.html">ZoneFills</a> *fills=nullptr)</td></tr>
 <tr class="memitem:a8375e84e2246503b95fe9939e94e4541" id="r_a8375e84e2246503b95fe9939e94e4541"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a8375e84e2246503b95fe9939e94e4541">in_item_graph</a> (const <a class="el" href="structtmk_1_1drc_1_1CopperItem.html">CopperItem</a> &amp;it)</td></tr>
 <tr class="memitem:a3d64a236c16d3b894cbf73ff3d29f779" id="r_a3d64a236c16d3b894cbf73ff3d29f779"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a3d64a236c16d3b894cbf73ff3d29f779">can_change_net</a> (const <a class="el" href="structtmk_1_1drc_1_1CopperItem.html">CopperItem</a> &amp;it)</td></tr>
 <tr class="memitem:a6904c5ab7d24b8b55c4127a423e6bd81" id="r_a6904c5ab7d24b8b55c4127a423e6bd81"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structtmk_1_1drc_1_1ItemGraph.html">ItemGraph</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6904c5ab7d24b8b55c4127a423e6bd81">item_graph</a> (const <a class="el" href="structtmk_1_1model_1_1Board.html">model::Board</a> &amp;b, const <a class="el" href="structtmk_1_1drc_1_1CopperModel.html">CopperModel</a> &amp;cm, <a class="el" href="classtmk_1_1index_1_1UniformGrid.html">index::UniformGrid</a> &amp;grid)</td></tr>
 <tr class="memitem:aa5d8aa9a8b376b374b142ef04c01f85f" id="r_aa5d8aa9a8b376b374b142ef04c01f85f"><td class="memItemLeft" align="right" valign="top">std::vector&lt; int &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa5d8aa9a8b376b374b142ef04c01f85f">zones_touching</a> (const <a class="el" href="structtmk_1_1drc_1_1CopperModel.html">CopperModel</a> &amp;cm, const <a class="el" href="structtmk_1_1drc_1_1ZoneFills.html">ZoneFills</a> &amp;zf, <a class="el" href="classtmk_1_1index_1_1UniformGrid.html">index::UniformGrid</a> &amp;grid, const <a class="el" href="structtmk_1_1geom_1_1Shape.html">geom::Shape</a> &amp;s, <a class="el" href="namespacetmk_1_1model.html#a93040ef7a08f62c7ebfd97681c58e51d">model::LayerMask</a> layers, <a class="el" href="namespacetmk.html#acdd8166e81c544e7a3c2faf32e8147d6">Coord</a> clearance=0)</td></tr>
 <tr class="memdesc:aa5d8aa9a8b376b374b142ef04c01f85f"><td class="mdescLeft">&#160;</td><td class="mdescRight">Zone-fill items on <span class="tt">layers</span> whose copper is closer than <span class="tt">clearance</span> to <span class="tt">s</span> (0, the default: overlap only, as KiCad's SHAPE::Collide; 1: touching counts), ascending item indices.  <br /></td></tr>
+<tr class="memitem:a9e3241e887842afaa823c175d3fae560" id="r_a9e3241e887842afaa823c175d3fae560"><td class="memItemLeft" align="right" valign="top">std::vector&lt; int &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a9e3241e887842afaa823c175d3fae560">zones_touching_frozen</a> (const <a class="el" href="structtmk_1_1drc_1_1CopperModel.html">CopperModel</a> &amp;cm, const <a class="el" href="structtmk_1_1drc_1_1ZoneFills.html">ZoneFills</a> &amp;zf, const <a class="el" href="classtmk_1_1index_1_1UniformGrid.html">index::UniformGrid</a> &amp;grid, const <a class="el" href="structtmk_1_1geom_1_1Shape.html">geom::Shape</a> &amp;s, <a class="el" href="namespacetmk_1_1model.html#a93040ef7a08f62c7ebfd97681c58e51d">model::LayerMask</a> layers, <a class="el" href="namespacetmk.html#acdd8166e81c544e7a3c2faf32e8147d6">Coord</a> clearance=0)</td></tr>
 <tr class="memitem:a09362386988fefd8f99cea52226debfc" id="r_a09362386988fefd8f99cea52226debfc"><td class="memItemLeft" align="right" valign="top">std::vector&lt; <a class="el" href="namespacetmk_1_1model.html#a61db1ff7bad5e8c323a7f6c48aa8407c">model::NetId</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a09362386988fefd8f99cea52226debfc">propagate_nets</a> (const <a class="el" href="structtmk_1_1drc_1_1CopperModel.html">CopperModel</a> &amp;cm, const <a class="el" href="structtmk_1_1drc_1_1ItemGraph.html">ItemGraph</a> &amp;g, const <a class="el" href="structtmk_1_1drc_1_1ZoneFills.html">ZoneFills</a> &amp;zf, <a class="el" href="classtmk_1_1index_1_1UniformGrid.html">index::UniformGrid</a> &amp;grid)</td></tr>
 <tr class="memdesc:a09362386988fefd8f99cea52226debfc"><td class="mdescLeft">&#160;</td><td class="mdescRight">The nets KiCad's DRC sees after loading a board (CN_CONNECTIVITY_ALGO::PropagateNets, run by every connectivity build): a via touching only zone fills takes a zone's net (its own if one of the zones has it, else the lowest); then in every cluster of the graph without zones whose pads carry one net only, tracks, arcs, vias and board graphics take that net (a stray via on a track joins the track's net; a track bridging two nets keeps its own).  <br /></td></tr>
 <tr class="memitem:ac213504480f42a0bd88a184b315ececd" id="r_ac213504480f42a0bd88a184b315ececd"><td class="memItemLeft" align="right" valign="top">const char *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac213504480f42a0bd88a184b315ececd">kind_name</a> (<a class="el" href="#a6fc83dc7c644ce6ebc9afc6b6dc67038">ItemKind</a> k)</td></tr>
 <tr class="memdesc:ac213504480f42a0bd88a184b315ececd"><td class="mdescLeft">&#160;</td><td class="mdescRight">KiCad expression type names: Pad, Track, Arc, Via, Zone, Graphic.  <br /></td></tr>
 <tr class="memitem:a9a0aa8aa1e4621d4382f818c9074702b" id="r_a9a0aa8aa1e4621d4382f818c9074702b"><td class="memItemLeft" align="right" valign="top">std::vector&lt; <a class="el" href="structtmk_1_1geom_1_1Shape.html">geom::Shape</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a9a0aa8aa1e4621d4382f818c9074702b">pad_shapes</a> (const <a class="el" href="structtmk_1_1model_1_1Pad.html">model::Pad</a> &amp;pad)</td></tr>
 <tr class="memdesc:a9a0aa8aa1e4621d4382f818c9074702b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Pad copper shape in absolute coordinates.  <br /></td></tr>
+<tr class="memitem:af5d7e232b029973738403b10dccf5af4" id="r_af5d7e232b029973738403b10dccf5af4"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af5d7e232b029973738403b10dccf5af4">exposed_thermal_pad</a> (const <a class="el" href="structtmk_1_1model_1_1Board.html">model::Board</a> &amp;board, const <a class="el" href="structtmk_1_1model_1_1Pad.html">model::Pad</a> &amp;pad, <a class="el" href="namespacetmk.html#acdd8166e81c544e7a3c2faf32e8147d6">Coord</a> min_size)</td></tr>
+<tr class="memdesc:af5d7e232b029973738403b10dccf5af4"><td class="mdescLeft">&#160;</td><td class="mdescRight">An exposed thermal pad: a surface pad at least <span class="tt">min_size</span> wide and high with three or more other surface pads of its footprint on its side, and at least twice the area of the middle one of them.  <br /></td></tr>
 <tr class="memitem:a7eaf40c6625473359ee2ed4d9f2ea43d" id="r_a7eaf40c6625473359ee2ed4d9f2ea43d"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structtmk_1_1drc_1_1CopperModel.html">CopperModel</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7eaf40c6625473359ee2ed4d9f2ea43d">build_copper</a> (const <a class="el" href="structtmk_1_1model_1_1Board.html">model::Board</a> &amp;b)</td></tr>
 <tr class="memitem:a67e9bc3bae28d9852d16c98b06f12594" id="r_a67e9bc3bae28d9852d16c98b06f12594"><td class="memItemLeft" align="right" valign="top"><a class="el" href="namespacetmk_1_1model.html#a93040ef7a08f62c7ebfd97681c58e51d">model::LayerMask</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a67e9bc3bae28d9852d16c98b06f12594">conditional_layers</a> (const <a class="el" href="structtmk_1_1model_1_1Via.html">model::Via</a> &amp;v)</td></tr>
 <tr class="memdesc:a67e9bc3bae28d9852d16c98b06f12594"><td class="mdescLeft">&#160;</td><td class="mdescRight">KiCad's ConditionallyFlashed: the layers of a via, or of a plated through-hole pad on a board of <span class="tt">copper_count</span> layers, whose copper depends on what connects there.  <br /></td></tr>
@@ -177,6 +183,16 @@ Functions</h2></td></tr>
 <tr class="memdesc:a1cd164d038f156e7590c2dce56bf3d35"><td class="mdescLeft">&#160;</td><td class="mdescRight">True when no net is further outside its length or skew window in <span class="tt">with</span> than in <span class="tt">without</span> (a net not in a map is in range).  <br /></td></tr>
 <tr class="memitem:a4550789200edec8ef61885cb80b481f5" id="r_a4550789200edec8ef61885cb80b481f5"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a4550789200edec8ef61885cb80b481f5">write_drc_json</a> (const <a class="el" href="structtmk_1_1drc_1_1DrcReport.html">DrcReport</a> &amp;rep, const std::string &amp;path)</td></tr>
 <tr class="memdesc:a4550789200edec8ef61885cb80b481f5"><td class="mdescLeft">&#160;</td><td class="mdescRight">Writes the report in kicad-cli's JSON layout (violations, unconnected_items; positions in mm).  <br /></td></tr>
+<tr class="memitem:a6d01a41080a2177f287e54e810950414" id="r_a6d01a41080a2177f287e54e810950414"><td class="memItemLeft" align="right" valign="top">const std::vector&lt; <a class="el" href="structtmk_1_1drc_1_1FabPreset.html">FabPreset</a> &gt; &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a6d01a41080a2177f287e54e810950414">all_fab_presets</a> ()</td></tr>
+<tr class="memdesc:a6d01a41080a2177f287e54e810950414"><td class="mdescLeft">&#160;</td><td class="mdescRight">All built-in fab presets in deterministic order.  <br /></td></tr>
+<tr class="memitem:a086d453af61bd399aeec18ed29259ab8" id="r_a086d453af61bd399aeec18ed29259ab8"><td class="memItemLeft" align="right" valign="top">const <a class="el" href="structtmk_1_1drc_1_1FabPreset.html">FabPreset</a> *&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a086d453af61bd399aeec18ed29259ab8">find_fab_preset</a> (std::string_view id)</td></tr>
+<tr class="memdesc:a086d453af61bd399aeec18ed29259ab8"><td class="mdescLeft">&#160;</td><td class="mdescRight">Case-insensitive lookup by preset ID (returns nullptr if unknown).  <br /></td></tr>
+<tr class="memitem:a4da543b14ddb38193ce7e605a1c4d6ca" id="r_a4da543b14ddb38193ce7e605a1c4d6ca"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structtmk_1_1model_1_1DesignRules.html">model::DesignRules</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a4da543b14ddb38193ce7e605a1c4d6ca">apply_fab_preset</a> (const <a class="el" href="structtmk_1_1model_1_1DesignRules.html">model::DesignRules</a> &amp;base, const <a class="el" href="structtmk_1_1drc_1_1FabPreset.html">FabPreset</a> &amp;preset)</td></tr>
+<tr class="memdesc:a4da543b14ddb38193ce7e605a1c4d6ca"><td class="mdescLeft">&#160;</td><td class="mdescRight">Raises <span class="tt">base</span>'s minimums and net classes to at least <span class="tt">preset</span>'s capability floors (never relaxes stricter rules).  <br /></td></tr>
+<tr class="memitem:a3860c7ab0a49dd455810134bd0f93088" id="r_a3860c7ab0a49dd455810134bd0f93088"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structtmk_1_1drc_1_1FabDfmReport.html">FabDfmReport</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a3860c7ab0a49dd455810134bd0f93088">check_fab_dfm</a> (const <a class="el" href="structtmk_1_1model_1_1Board.html">model::Board</a> &amp;board, const <a class="el" href="structtmk_1_1model_1_1DesignRules.html">model::DesignRules</a> &amp;base_rules, const <a class="el" href="structtmk_1_1drc_1_1FabPreset.html">FabPreset</a> &amp;preset)</td></tr>
+<tr class="memdesc:a3860c7ab0a49dd455810134bd0f93088"><td class="mdescLeft">&#160;</td><td class="mdescRight">Runs TraceMaker's DRC on <span class="tt">board</span> after applying <span class="tt">preset</span> to <span class="tt">base_rules</span>.  <br /></td></tr>
+<tr class="memitem:a1ec949511b2f2ed90a4a9cd42c9ba43b" id="r_a1ec949511b2f2ed90a4a9cd42c9ba43b"><td class="memItemLeft" align="right" valign="top">nlohmann::json&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a1ec949511b2f2ed90a4a9cd42c9ba43b">fab_dfm_json</a> (const <a class="el" href="structtmk_1_1drc_1_1FabDfmReport.html">FabDfmReport</a> &amp;rep, const <a class="el" href="structtmk_1_1drc_1_1FabPreset.html">FabPreset</a> &amp;preset)</td></tr>
+<tr class="memdesc:a1ec949511b2f2ed90a4a9cd42c9ba43b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Serializes <span class="tt">rep</span> and <span class="tt">preset</span> as JSON.  <br /></td></tr>
 <tr class="memitem:ac1240c536ecf912e4e2fe9fce32e2763" id="r_ac1240c536ecf912e4e2fe9fce32e2763"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structtmk_1_1drc_1_1FitReport.html">FitReport</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ac1240c536ecf912e4e2fe9fce32e2763">fit_rules</a> (const <a class="el" href="structtmk_1_1model_1_1Board.html">model::Board</a> &amp;reference, <a class="el" href="structtmk_1_1model_1_1DesignRules.html">model::DesignRules</a> &amp;rules, const <a class="el" href="structtmk_1_1drc_1_1FitOptions.html">FitOptions</a> &amp;opt={})</td></tr>
 <tr class="memdesc:ac1240c536ecf912e4e2fe9fce32e2763"><td class="mdescLeft">&#160;</td><td class="mdescRight">Fits <span class="tt">rules</span> to <span class="tt">reference</span> (see above). Deterministic: the changes are in a fixed order (minimums, then classes in file order).  <br /></td></tr>
 <tr class="memitem:a1a7db7bba9f75137230a69fa3a34307f" id="r_a1a7db7bba9f75137230a69fa3a34307f"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structtmk_1_1drc_1_1ViaHeights.html">ViaHeights</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a1a7db7bba9f75137230a69fa3a34307f">via_heights</a> (const <a class="el" href="structtmk_1_1model_1_1Board.html">model::Board</a> &amp;b, const <a class="el" href="structtmk_1_1model_1_1DesignRules.html">model::DesignRules</a> &amp;rules)</td></tr>
@@ -255,6 +271,48 @@ Functions</h2></td></tr>
 </div>
 </div>
 <a name="doc-func-members" id="doc-func-members"></a><h2 id="header-doc-func-members" class="groupheader">Function Documentation</h2>
+<a id="a6d01a41080a2177f287e54e810950414" name="a6d01a41080a2177f287e54e810950414"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a6d01a41080a2177f287e54e810950414">&#9670;&#160;</a></span>all_fab_presets()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">const std::vector&lt; <a class="el" href="structtmk_1_1drc_1_1FabPreset.html">FabPreset</a> &gt; &amp; tmk::drc::all_fab_presets </td>
+          <td>(</td>
+          <td class="paramname"><span class="paramname"><em></em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>All built-in fab presets in deterministic order. </p>
+
+</div>
+</div>
+<a id="a4da543b14ddb38193ce7e605a1c4d6ca" name="a4da543b14ddb38193ce7e605a1c4d6ca"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a4da543b14ddb38193ce7e605a1c4d6ca">&#9670;&#160;</a></span>apply_fab_preset()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="structtmk_1_1model_1_1DesignRules.html">model::DesignRules</a> tmk::drc::apply_fab_preset </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="structtmk_1_1model_1_1DesignRules.html">model::DesignRules</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>base</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="structtmk_1_1drc_1_1FabPreset.html">FabPreset</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>preset</em></span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Raises <span class="tt">base</span>'s minimums and net classes to at least <span class="tt">preset</span>'s capability floors (never relaxes stricter rules). </p>
+
+</div>
+</div>
 <a id="a1b5415acd3683760e7e74dc3129b30bd" name="a1b5415acd3683760e7e74dc3129b30bd"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a1b5415acd3683760e7e74dc3129b30bd">&#9670;&#160;</a></span>area_matches()</h2>
 
@@ -337,6 +395,34 @@ Functions</h2></td></tr>
 
 </div>
 </div>
+<a id="a3860c7ab0a49dd455810134bd0f93088" name="a3860c7ab0a49dd455810134bd0f93088"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a3860c7ab0a49dd455810134bd0f93088">&#9670;&#160;</a></span>check_fab_dfm()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="structtmk_1_1drc_1_1FabDfmReport.html">FabDfmReport</a> tmk::drc::check_fab_dfm </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="structtmk_1_1model_1_1Board.html">model::Board</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>board</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="structtmk_1_1model_1_1DesignRules.html">model::DesignRules</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>base_rules</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="structtmk_1_1drc_1_1FabPreset.html">FabPreset</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>preset</em></span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Runs TraceMaker's DRC on <span class="tt">board</span> after applying <span class="tt">preset</span> to <span class="tt">base_rules</span>. </p>
+
+</div>
+</div>
 <a id="acb43bd92c2ee0fb616f27691e6822909" name="acb43bd92c2ee0fb616f27691e6822909"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#acb43bd92c2ee0fb616f27691e6822909">&#9670;&#160;</a></span>compute_connectivity()</h2>
 
@@ -357,6 +443,42 @@ Functions</h2></td></tr>
           <td class="paramkey"></td>
           <td></td>
           <td class="paramtype"><a class="el" href="classtmk_1_1index_1_1UniformGrid.html">index::UniformGrid</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>grid</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">bool</td>          <td class="paramname"><span class="paramname"><em>overlap_links</em></span><span class="paramdefsep"> = </span><span class="paramdefval">false</span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="structtmk_1_1drc_1_1ZoneFills.html">ZoneFills</a> *</td>          <td class="paramname"><span class="paramname"><em>fills</em></span><span class="paramdefsep"> = </span><span class="paramdefval">nullptr</span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="a6bace777acb2bc885970689602eb2924" name="a6bace777acb2bc885970689602eb2924"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a6bace777acb2bc885970689602eb2924">&#9670;&#160;</a></span>compute_connectivity_frozen()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="structtmk_1_1drc_1_1Connectivity.html">Connectivity</a> tmk::drc::compute_connectivity_frozen </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="structtmk_1_1model_1_1Board.html">model::Board</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>b</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="structtmk_1_1drc_1_1CopperModel.html">CopperModel</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>cm</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="classtmk_1_1index_1_1UniformGrid.html">index::UniformGrid</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>grid</em></span>, </td>
         </tr>
         <tr>
           <td class="paramkey"></td>
@@ -570,6 +692,77 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 
 <p>Closed loops chained from Edge.Cuts pieces whose ends meet within <span class="tt">tol</span>; pieces that close no loop are dropped (<span class="tt">all_closed</span>, if given, tells whether any was). </p>
+
+</div>
+</div>
+<a id="af5d7e232b029973738403b10dccf5af4" name="af5d7e232b029973738403b10dccf5af4"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af5d7e232b029973738403b10dccf5af4">&#9670;&#160;</a></span>exposed_thermal_pad()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool tmk::drc::exposed_thermal_pad </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="structtmk_1_1model_1_1Board.html">model::Board</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>board</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="structtmk_1_1model_1_1Pad.html">model::Pad</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>pad</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="namespacetmk.html#acdd8166e81c544e7a3c2faf32e8147d6">Coord</a></td>          <td class="paramname"><span class="paramname"><em>min_size</em></span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>An exposed thermal pad: a surface pad at least <span class="tt">min_size</span> wide and high with three or more other surface pads of its footprint on its side, and at least twice the area of the middle one of them. </p>
+<p>The two equal pads of a key switch socket are not. </p>
+
+</div>
+</div>
+<a id="a1ec949511b2f2ed90a4a9cd42c9ba43b" name="a1ec949511b2f2ed90a4a9cd42c9ba43b"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a1ec949511b2f2ed90a4a9cd42c9ba43b">&#9670;&#160;</a></span>fab_dfm_json()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">nlohmann::json tmk::drc::fab_dfm_json </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="structtmk_1_1drc_1_1FabDfmReport.html">FabDfmReport</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>rep</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="structtmk_1_1drc_1_1FabPreset.html">FabPreset</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>preset</em></span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Serializes <span class="tt">rep</span> and <span class="tt">preset</span> as JSON. </p>
+
+</div>
+</div>
+<a id="a086d453af61bd399aeec18ed29259ab8" name="a086d453af61bd399aeec18ed29259ab8"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a086d453af61bd399aeec18ed29259ab8">&#9670;&#160;</a></span>find_fab_preset()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">const <a class="el" href="structtmk_1_1drc_1_1FabPreset.html">FabPreset</a> * tmk::drc::find_fab_preset </td>
+          <td>(</td>
+          <td class="paramtype">std::string_view</td>          <td class="paramname"><span class="paramname"><em>id</em></span></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Case-insensitive lookup by preset ID (returns nullptr if unknown). </p>
 
 </div>
 </div>
@@ -1044,6 +1237,47 @@ Functions</h2></td></tr>
 </div><div class="memdoc">
 
 <p>Zone-fill items on <span class="tt">layers</span> whose copper is closer than <span class="tt">clearance</span> to <span class="tt">s</span> (0, the default: overlap only, as KiCad's SHAPE::Collide; 1: touching counts), ascending item indices. </p>
+
+</div>
+</div>
+<a id="a9e3241e887842afaa823c175d3fae560" name="a9e3241e887842afaa823c175d3fae560"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a9e3241e887842afaa823c175d3fae560">&#9670;&#160;</a></span>zones_touching_frozen()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::vector&lt; int &gt; tmk::drc::zones_touching_frozen </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="structtmk_1_1drc_1_1CopperModel.html">CopperModel</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>cm</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="structtmk_1_1drc_1_1ZoneFills.html">ZoneFills</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>zf</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="classtmk_1_1index_1_1UniformGrid.html">index::UniformGrid</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>grid</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="structtmk_1_1geom_1_1Shape.html">geom::Shape</a> &amp;</td>          <td class="paramname"><span class="paramname"><em>s</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="namespacetmk_1_1model.html#a93040ef7a08f62c7ebfd97681c58e51d">model::LayerMask</a></td>          <td class="paramname"><span class="paramname"><em>layers</em></span>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype"><a class="el" href="namespacetmk.html#acdd8166e81c544e7a3c2faf32e8147d6">Coord</a></td>          <td class="paramname"><span class="paramname"><em>clearance</em></span><span class="paramdefsep"> = </span><span class="paramdefval">0</span>&#160;)</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
 
 </div>
 </div>

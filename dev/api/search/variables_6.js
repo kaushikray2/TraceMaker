@@ -1,6 +1,6 @@
 var searchData=
 [
-  ['gap_0',['gap',['../structtmk_1_1crules_1_1LineSolution.html#a2ec8559a92a057a126e765e4bdde0ea8',1,'tmk::crules::LineSolution::gap'],['../structtmk_1_1drc_1_1Coupling.html#aa8b7fc886704766848760b44b40666f1',1,'tmk::drc::Coupling::gap'],['../structtmk_1_1model_1_1TuningLayer.html#a0ff0750ef038db6773f5dbeaab1b1877',1,'tmk::model::TuningLayer::gap'],['../structtmk_1_1place_1_1ArrangeOptions.html#a93f8d6a6fa1df4843119e5ae124fea40',1,'tmk::place::ArrangeOptions::gap'],['../structtmk_1_1route_1_1OverfullCut.html#a9e1033b5f1ef0fc8bf15678f3cf84b95',1,'tmk::route::OverfullCut::gap'],['../structtmk_1_1route_1_1PairRule.html#a082fa5a1ba216f25526f82f353f2bc64',1,'tmk::route::PairRule::gap']]],
+  ['gap_0',['gap',['../structtmk_1_1crules_1_1LineSolution.html#a2ec8559a92a057a126e765e4bdde0ea8',1,'tmk::crules::LineSolution::gap'],['../structtmk_1_1drc_1_1Coupling.html#aa8b7fc886704766848760b44b40666f1',1,'tmk::drc::Coupling::gap'],['../structtmk_1_1model_1_1TuningLayer.html#a0ff0750ef038db6773f5dbeaab1b1877',1,'tmk::model::TuningLayer::gap'],['../structtmk_1_1passes_1_1SilkOptions.html#ac93ef1f94f6eca8f3f8f0996b084cc92',1,'tmk::passes::SilkOptions::gap'],['../structtmk_1_1place_1_1ArrangeOptions.html#a93f8d6a6fa1df4843119e5ae124fea40',1,'tmk::place::ArrangeOptions::gap'],['../structtmk_1_1route_1_1OverfullCut.html#a9e1033b5f1ef0fc8bf15678f3cf84b95',1,'tmk::route::OverfullCut::gap'],['../structtmk_1_1route_1_1PairRule.html#a082fa5a1ba216f25526f82f353f2bc64',1,'tmk::route::PairRule::gap']]],
   ['gap_5ffixed_5fnm_1',['gap_fixed_nm',['../structtmk_1_1server_1_1Failure.html#a1bcf6c9abe73d216dc28cf564a847f82',1,'tmk::server::Failure']]],
   ['gap_5flayer_2',['gap_layer',['../structtmk_1_1server_1_1Failure.html#ab7af203383bdd492e0027d2366032ff7',1,'tmk::server::Failure']]],
   ['gap_5fmedian_3',['gap_median',['../structtmk_1_1route_1_1PairStats.html#aaedd0fdb3da90ca90140e30961e672ce',1,'tmk::route::PairStats']]],
@@ -13,15 +13,19 @@ var searchData=
   ['global_5fcongestion_5ffrom_10',['global_congestion_from',['../structtmk_1_1route_1_1RouterOptions.html#a3339b8b1e1a90dd1ceefbfe391b8c98b',1,'tmk::route::RouterOptions']]],
   ['global_5fcongestion_5fpen_11',['global_congestion_pen',['../structtmk_1_1route_1_1RouterOptions.html#ad5a6b3cc1271b86e18e4d836a9e8790c',1,'tmk::route::RouterOptions']]],
   ['global_5froute_12',['global_route',['../structtmk_1_1route_1_1RouterOptions.html#a37f23ab334bae24dc96983b66761657e',1,'tmk::route::RouterOptions']]],
-  ['global_5fstrict_5fcorridor_5fonly_13',['global_strict_corridor_only',['../structtmk_1_1route_1_1RouterOptions.html#a4eb7d5680287b9ce61c7e2d603e6504e',1,'tmk::route::RouterOptions']]],
-  ['gone_5ftracks_14',['gone_tracks',['../structtmk_1_1passes_1_1CloseGapsResult.html#a7549d268a7376bd5a3a76808f1f2c6c0',1,'tmk::passes::CloseGapsResult']]],
-  ['gone_5fvias_15',['gone_vias',['../structtmk_1_1passes_1_1CloseGapsResult.html#a29bdcbdbfffcd99dcf29ae8c590af555',1,'tmk::passes::CloseGapsResult']]],
-  ['gpu_5fdevice_16',['gpu_device',['../structtmk_1_1route_1_1RouterOptions.html#afa739fc8cd583a83e43d638ca0bec0a2',1,'tmk::route::RouterOptions::gpu_device'],['../structtmk_1_1session_1_1SessionOptions.html#aee890eb8123439f2bc57978068d72df2',1,'tmk::session::SessionOptions::gpu_device']]],
-  ['gpu_5ffield_5fmin_5fcells_17',['gpu_field_min_cells',['../structtmk_1_1route_1_1RouterOptions.html#aafc93765154426454888e280bc9d7c21',1,'tmk::route::RouterOptions']]],
-  ['graphics_18',['graphics',['../structtmk_1_1model_1_1Footprint.html#a8b877ba795f2f5b456b6c33ac8a3492a',1,'tmk::model::Footprint::graphics'],['../structtmk_1_1model_1_1Board.html#a2b9a5f0600152dfbf71729f7d183478e',1,'tmk::model::Board::graphics']]],
-  ['grid_19',['grid',['../structtmk_1_1route_1_1BundleOptions.html#a215ede1258feb7b94ec45238f1a46100',1,'tmk::route::BundleOptions']]],
-  ['groups_20',['groups',['../structtmk_1_1analysis_1_1TrustedBrands.html#a45bfb63cb1cdf00c4c604544535a9cd5',1,'tmk::analysis::TrustedBrands::groups'],['../structtmk_1_1route_1_1BundleStats.html#ac0b3a36a9ded49009d1ef61d2aab46ba',1,'tmk::route::BundleStats::groups']]],
-  ['guide_5fpen_21',['guide_pen',['../structtmk_1_1route_1_1RouterOptions.html#a67a1b9c200ea1418fbd987713e2198ae',1,'tmk::route::RouterOptions']]],
-  ['guide_5fradius_22',['guide_radius',['../structtmk_1_1route_1_1RouterOptions.html#a4b28be1435d16b27db72c3bd4ce5ac90',1,'tmk::route::RouterOptions']]],
-  ['guides_23',['guides',['../structtmk_1_1route_1_1RouterOptions.html#a78e981e8b162ca8e599a300f4c1ff397',1,'tmk::route::RouterOptions']]]
+  ['global_5fstats_13',['global_stats',['../structtmk_1_1route_1_1RouteResult.html#a3597720b5f5852c95869834c3ceeccd3',1,'tmk::route::RouteResult']]],
+  ['global_5fstrict_5fcorridor_5fonly_14',['global_strict_corridor_only',['../structtmk_1_1route_1_1RouterOptions.html#a4eb7d5680287b9ce61c7e2d603e6504e',1,'tmk::route::RouterOptions']]],
+  ['gloss_15',['gloss',['../structtmk_1_1app_1_1RouteJob.html#adb1024ec33b9e1d91fc06a6bc18dc23f',1,'tmk::app::RouteJob']]],
+  ['gone_5ftracks_16',['gone_tracks',['../structtmk_1_1passes_1_1CloseGapsResult.html#a7549d268a7376bd5a3a76808f1f2c6c0',1,'tmk::passes::CloseGapsResult']]],
+  ['gone_5fvias_17',['gone_vias',['../structtmk_1_1passes_1_1CloseGapsResult.html#a29bdcbdbfffcd99dcf29ae8c590af555',1,'tmk::passes::CloseGapsResult']]],
+  ['gpu_5fdevice_18',['gpu_device',['../structtmk_1_1route_1_1RouterOptions.html#afa739fc8cd583a83e43d638ca0bec0a2',1,'tmk::route::RouterOptions::gpu_device'],['../structtmk_1_1session_1_1SessionOptions.html#aee890eb8123439f2bc57978068d72df2',1,'tmk::session::SessionOptions::gpu_device']]],
+  ['gpu_5ffield_5fmin_5fcells_19',['gpu_field_min_cells',['../structtmk_1_1route_1_1RouterOptions.html#aafc93765154426454888e280bc9d7c21',1,'tmk::route::RouterOptions']]],
+  ['graphics_20',['graphics',['../structtmk_1_1model_1_1Footprint.html#a8b877ba795f2f5b456b6c33ac8a3492a',1,'tmk::model::Footprint::graphics'],['../structtmk_1_1model_1_1Board.html#a2b9a5f0600152dfbf71729f7d183478e',1,'tmk::model::Board::graphics']]],
+  ['grid_21',['grid',['../structtmk_1_1route_1_1BundleOptions.html#a215ede1258feb7b94ec45238f1a46100',1,'tmk::route::BundleOptions']]],
+  ['groups_22',['groups',['../structtmk_1_1analysis_1_1TrustedBrands.html#a45bfb63cb1cdf00c4c604544535a9cd5',1,'tmk::analysis::TrustedBrands::groups'],['../structtmk_1_1passes_1_1PinSwapOptions.html#a9341df95e5c7682fecf2175ab4f28740',1,'tmk::passes::PinSwapOptions::groups'],['../structtmk_1_1route_1_1BundleStats.html#ac0b3a36a9ded49009d1ef61d2aab46ba',1,'tmk::route::BundleStats::groups']]],
+  ['groups_5fconsidered_23',['groups_considered',['../structtmk_1_1passes_1_1PinSwapResult.html#a1358b7eb0d9f83a765e93aefeb720ca0',1,'tmk::passes::PinSwapResult']]],
+  ['groups_5ffound_24',['groups_found',['../structtmk_1_1passes_1_1ReplicateResult.html#a3c65efaaa71c9d6ae2dfeb9e282676ad',1,'tmk::passes::ReplicateResult']]],
+  ['guide_5fpen_25',['guide_pen',['../structtmk_1_1route_1_1RouterOptions.html#a67a1b9c200ea1418fbd987713e2198ae',1,'tmk::route::RouterOptions']]],
+  ['guide_5fradius_26',['guide_radius',['../structtmk_1_1route_1_1RouterOptions.html#a4b28be1435d16b27db72c3bd4ce5ac90',1,'tmk::route::RouterOptions']]],
+  ['guides_27',['guides',['../structtmk_1_1route_1_1RouterOptions.html#a78e981e8b162ca8e599a300f4c1ff397',1,'tmk::route::RouterOptions']]]
 ];

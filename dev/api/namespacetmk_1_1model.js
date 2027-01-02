@@ -4,6 +4,7 @@ var namespacetmk_1_1model =
     [ "Net", "structtmk_1_1model_1_1Net.html", "structtmk_1_1model_1_1Net" ],
     [ "Pad", "structtmk_1_1model_1_1Pad.html", "structtmk_1_1model_1_1Pad" ],
     [ "Graphic", "structtmk_1_1model_1_1Graphic.html", "structtmk_1_1model_1_1Graphic" ],
+    [ "DimensionLine", "structtmk_1_1model_1_1DimensionLine.html", "structtmk_1_1model_1_1DimensionLine" ],
     [ "Text", "structtmk_1_1model_1_1Text.html", "structtmk_1_1model_1_1Text" ],
     [ "Footprint", "structtmk_1_1model_1_1Footprint.html", "structtmk_1_1model_1_1Footprint" ],
     [ "Track", "structtmk_1_1model_1_1Track.html", "structtmk_1_1model_1_1Track" ],
@@ -65,5 +66,6 @@ var namespacetmk_1_1model =
     ] ],
     [ "layer_bit", "namespacetmk_1_1model.html#a3aa8f456d9245fa46615ad33a00ad9cf", null ],
     [ "pattern_match", "namespacetmk_1_1model.html#a03973e7db3d97a6b023aa13e131dfb7c", null ],
+    [ "rf_class_name", "namespacetmk_1_1model.html#a9ec1969853eb34caa01ff85e824e288f", null ],
     [ "wildcard_match", "namespacetmk_1_1model.html#a0a93b762b0f369c0264fb3b163310f6f", null ]
 ];

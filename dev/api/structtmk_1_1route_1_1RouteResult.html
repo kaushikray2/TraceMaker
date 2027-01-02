@@ -97,6 +97,8 @@ $(function(){initNavTree('structtmk_1_1route_1_1RouteResult.html','','structtmk_
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-nested-classes" class="groupheader"><a id="nested-classes" name="nested-classes"></a>
 Classes</h2></td></tr>
+<tr class="memitem:GlobalStats" id="r_GlobalStats"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structtmk_1_1route_1_1RouteResult_1_1GlobalStats.html">GlobalStats</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Telemetry from the 3-D tile-graph global planner (doc 05 §19), populated when global routing or cut reporting runs.  <a href="structtmk_1_1route_1_1RouteResult_1_1GlobalStats.html#details">More...</a><br /></td></tr>
 <tr class="memitem:Unrouted" id="r_Unrouted"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structtmk_1_1route_1_1RouteResult_1_1Unrouted.html">Unrouted</a></td></tr>
 <tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">One unrouted connection of the state returned, structured for the stuck report (doc 17 §3): where it is, why the last attempt failed (a code, and the search's own words), how often it was ripped or failed, and which nets stood in the way.  <a href="structtmk_1_1route_1_1RouteResult_1_1Unrouted.html#details">More...</a><br /></td></tr>
 </table><table class="memberdecls">
@@ -163,6 +165,10 @@ Public Attributes</h2></td></tr>
 <tr class="memitem:a7a6afd5859aab8a41b8c14d6043668b3" id="r_a7a6afd5859aab8a41b8c14d6043668b3"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a7a6afd5859aab8a41b8c14d6043668b3">pair_negotiated</a> = 0</td></tr>
 <tr class="memdesc:a7a6afd5859aab8a41b8c14d6043668b3"><td class="mdescLeft">&#160;</td><td class="mdescRight">pairs coupled by the negotiated attempt (<a class="el" href="structtmk_1_1route_1_1RouterOptions.html#a06d50efa9b1317c5e1b40a6167eb0176" title="Coupled pairs negotiate (issue 38 item 3): when no coupled path exists, one more attempt lets the cou...">RouterOptions::pair_negotiate</a>)  <br /></td></tr>
 <tr class="memitem:a5706ab2a27e11f154cee48b8ca11e42d" id="r_a5706ab2a27e11f154cee48b8ca11e42d"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a5706ab2a27e11f154cee48b8ca11e42d">length_tuned</a> = 0</td></tr>
+<tr class="memitem:aa3316f9d5e755b97560ba614ef35b10b" id="r_aa3316f9d5e755b97560ba614ef35b10b"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa3316f9d5e755b97560ba614ef35b10b">xsignals_tuned</a> = 0</td></tr>
+<tr class="memdesc:aa3316f9d5e755b97560ba614ef35b10b"><td class="mdescLeft">&#160;</td><td class="mdescRight">xSignal groups brought within their skew limit  <br /></td></tr>
+<tr class="memitem:a168173614ce30ab6a8a7f550349f529d" id="r_a168173614ce30ab6a8a7f550349f529d"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a168173614ce30ab6a8a7f550349f529d">route_guides_matched</a> = 0</td></tr>
+<tr class="memdesc:a168173614ce30ab6a8a7f550349f529d"><td class="mdescLeft">&#160;</td><td class="mdescRight">connections matched to a corridor route guide  <br /></td></tr>
 <tr class="memitem:ab2a55857261908e03e749c105480539c" id="r_ab2a55857261908e03e749c105480539c"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#ab2a55857261908e03e749c105480539c">bus_lanes</a> = 0</td></tr>
 <tr class="memdesc:ab2a55857261908e03e749c105480539c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Buses: connections routed as a lane of their group (leaders and the members that followed one), and connections of a group routed otherwise ("left the bus"), in the state returned.  <br /></td></tr>
 <tr class="memitem:acfa341760006ac99475e1b9cbae2b1f7" id="r_acfa341760006ac99475e1b9cbae2b1f7"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#acfa341760006ac99475e1b9cbae2b1f7">bus_left</a> = 0</td></tr>
@@ -204,6 +210,7 @@ Public Attributes</h2></td></tr>
 <tr class="memitem:aa523774f2a9ba6779954cd328a499205" id="r_aa523774f2a9ba6779954cd328a499205"><td class="memItemLeft" align="right" valign="top">std::vector&lt; <a class="el" href="structtmk_1_1route_1_1CutLine.html">CutLine</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#aa523774f2a9ba6779954cd328a499205">over_cuts</a></td></tr>
 <tr class="memdesc:aa523774f2a9ba6779954cd328a499205"><td class="mdescLeft">&#160;</td><td class="mdescRight">With cut_report: lines across the board that more nets must cross than tracks fit, and the tightest line.  <br /></td></tr>
 <tr class="memitem:a246f87387c359a1345853fba53f2123f" id="r_a246f87387c359a1345853fba53f2123f"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structtmk_1_1route_1_1CutLine.html">CutLine</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a246f87387c359a1345853fba53f2123f">tightest_cut</a></td></tr>
+<tr class="memitem:a3597720b5f5852c95869834c3ceeccd3" id="r_a3597720b5f5852c95869834c3ceeccd3"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structtmk_1_1route_1_1RouteResult_1_1GlobalStats.html">GlobalStats</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a3597720b5f5852c95869834c3ceeccd3">global_stats</a></td></tr>
 <tr class="memitem:af47d3dfda3c2a20d84a2736e62b8576b" id="r_af47d3dfda3c2a20d84a2736e62b8576b"><td class="memItemLeft" align="right" valign="top">double&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#af47d3dfda3c2a20d84a2736e62b8576b">seconds</a> = 0</td></tr>
 <tr class="memitem:a26ecc2cff8f90d41e8140f86ec106254" id="r_a26ecc2cff8f90d41e8140f86ec106254"><td class="memItemLeft" align="right" valign="top"><a class="el" href="structtmk_1_1route_1_1WorkProfile.html">WorkProfile</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a26ecc2cff8f90d41e8140f86ec106254">work</a></td></tr>
 <tr class="memitem:a1d4d6051b14ea78a499faf845418ab0f" id="r_a1d4d6051b14ea78a499faf845418ab0f"><td class="memItemLeft" align="right" valign="top"><a class="el" href="namespacetmk.html#acdd8166e81c544e7a3c2faf32e8147d6">Coord</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a1d4d6051b14ea78a499faf845418ab0f">pitch</a> = 0</td></tr>
@@ -221,7 +228,7 @@ Public Attributes</h2></td></tr>
 </table>
 <a name="details" id="details"></a><h2 id="header-details" class="groupheader">Detailed Description</h2>
 <div class="textblock">
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00431">431</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00443">443</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 </div><a name="doc-variable-members" id="doc-variable-members"></a><h2 id="header-doc-variable-members" class="groupheader">Member Data Documentation</h2>
 <a id="ab564dd929ef56d60f3ab73f3d253cd80" name="ab564dd929ef56d60f3ab73f3d253cd80"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#ab564dd929ef56d60f3ab73f3d253cd80">&#9670;&#160;</a></span>blind_vias</h2>
@@ -237,7 +244,7 @@ Public Attributes</h2></td></tr>
 
 <p>blind/buried vias placed </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00479">479</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00493">493</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -253,7 +260,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00476">476</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00490">490</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -271,7 +278,7 @@ Public Attributes</h2></td></tr>
 
 <p>Bundle escapes (&ndash;bundle-escape): groups found, groups with a spine, connections in them, lanes placed (in the state returned). </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00476">476</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00490">490</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -287,7 +294,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00476">476</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00490">490</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -303,7 +310,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00476">476</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00490">490</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -321,7 +328,7 @@ Public Attributes</h2></td></tr>
 
 <p>Buses: connections routed as a lane of their group (leaders and the members that followed one), and connections of a group routed otherwise ("left the bus"), in the state returned. </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00474">474</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00488">488</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -337,7 +344,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00474">474</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00488">488</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -355,7 +362,7 @@ Public Attributes</h2></td></tr>
 
 <p>obstacle caches freed to stay under <a class="el" href="structtmk_1_1route_1_1RouterOptions.html#a0bb87e12be543d6555a7c7be04710be6" title="Bound on the memory of the per-class fixed-obstacle caches (MB per router; 0 = none).">RouterOptions::class_cache_mb</a> </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00515">515</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00543">543</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -373,7 +380,7 @@ Public Attributes</h2></td></tr>
 
 <p>the same copper per connection (best state), for a warm start </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00443">443</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00455">455</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -389,7 +396,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00447">447</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00459">459</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -407,7 +414,7 @@ Public Attributes</h2></td></tr>
 
 <p>a completed sibling shared deadline, not this search own limit, ended it (issue #20) </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00514">514</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00542">542</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -425,7 +432,7 @@ Public Attributes</h2></td></tr>
 
 <p>searches that proved the source boxed in (no larger window tried) </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00452">452</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00464">464</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -443,7 +450,7 @@ Public Attributes</h2></td></tr>
 
 <p>end-game retry (D155): connections tried, and routed </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00463">463</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00475">475</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -459,7 +466,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00463">463</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00475">475</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -477,7 +484,7 @@ Public Attributes</h2></td></tr>
 
 <p>total length of the corridors reserved (centrelines, version 1) </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00480">480</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00494">494</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -495,7 +502,7 @@ Public Attributes</h2></td></tr>
 
 <p>escape corridors reserved (M9) // nets brought into their custom length range by meanders // differential pairs routed coupled // connections improved by the clean-up pass </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00490">490</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00504">504</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -513,7 +520,7 @@ Public Attributes</h2></td></tr>
 
 <p>&ndash;escape-persist: corridors given back to the pins of a ripped-up connection </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00486">486</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00500">500</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -531,7 +538,7 @@ Public Attributes</h2></td></tr>
 
 <p>issue 39: pads whose corridors were given back at the first negotiation pass </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00487">487</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00501">501</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -549,7 +556,7 @@ Public Attributes</h2></td></tr>
 
 <p>With escape_report: per ring of the deep arrays (index 0 = perimeter), {pins to route, pins with every connection routed}. </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00493">493</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00507">507</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -565,7 +572,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00448">448</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00460">460</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -583,7 +590,7 @@ Public Attributes</h2></td></tr>
 
 <p>one line per unrouted connection </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00500">500</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00528">528</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -601,7 +608,7 @@ Public Attributes</h2></td></tr>
 
 <p>&ndash;fanout-heads: pins given a head before routing </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00488">488</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00502">502</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -619,7 +626,7 @@ Public Attributes</h2></td></tr>
 
 <p>&ndash;fanout-hold: placeholder tracks laid along open pins' corridors before the strict pass (all strict passes) </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00489">489</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00503">503</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -635,7 +642,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00446">446</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00458">458</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -653,7 +660,23 @@ Public Attributes</h2></td></tr>
 
 <p>the state the search ended in (<a class="el" href="structtmk_1_1route_1_1RouterOptions.html#a5746a659a12c2f457c317ac7811b5ece" title="also return the live state at the end of the run (RouteResult::final_routes)">RouterOptions::keep_final</a>): legal, perhaps worse than the best </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00445">445</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00457">457</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+
+</div>
+</div>
+<a id="a3597720b5f5852c95869834c3ceeccd3" name="a3597720b5f5852c95869834c3ceeccd3"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a3597720b5f5852c95869834c3ceeccd3">&#9670;&#160;</a></span>global_stats</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname"><a class="el" href="structtmk_1_1route_1_1RouteResult_1_1GlobalStats.html">GlobalStats</a> tmk::route::RouteResult::global_stats</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00524">524</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -669,7 +692,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00471">471</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00483">483</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -687,7 +710,7 @@ Public Attributes</h2></td></tr>
 
 <p>pairs of connections whose straight pad-to-pad lines cross (M26 F9): a two-layer board with many per connection may need more layers </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00481">481</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00495">495</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -705,7 +728,7 @@ Public Attributes</h2></td></tr>
 
 <p>open connections closed by the regional rebuild (doc 16 F4) </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00460">460</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00472">472</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -723,7 +746,7 @@ Public Attributes</h2></td></tr>
 
 <p>micro vias placed </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00478">478</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00492">492</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -741,7 +764,7 @@ Public Attributes</h2></td></tr>
 
 <p>connections routed at the neck-down width </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00455">455</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00467">467</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -759,7 +782,7 @@ Public Attributes</h2></td></tr>
 
 <p>attempts skipped because an identical attempt already failed </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00453">453</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00465">465</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -777,7 +800,7 @@ Public Attributes</h2></td></tr>
 
 <p>fixed-obstacle caches the router made (one per set of class values, track width and via size) </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00516">516</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00544">544</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -793,7 +816,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00466">466</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00478">478</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -811,7 +834,7 @@ Public Attributes</h2></td></tr>
 
 <p>With cut_report: lines across the board that more nets must cross than tracks fit, and the tightest line. </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00495">495</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00509">509</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -829,7 +852,7 @@ Public Attributes</h2></td></tr>
 
 <p>spanning-tree edges between two pins of one dense package, for nets with 3+ pins there (&ndash;radial-supply makes them rarer) </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00482">482</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00496">496</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -847,7 +870,7 @@ Public Attributes</h2></td></tr>
 
 <p>pairs coupled by the negotiated attempt (<a class="el" href="structtmk_1_1route_1_1RouterOptions.html#a06d50efa9b1317c5e1b40a6167eb0176" title="Coupled pairs negotiate (issue 38 item 3): when no coupled path exists, one more attempt lets the cou...">RouterOptions::pair_negotiate</a>) </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00470">470</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00482">482</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -865,7 +888,7 @@ Public Attributes</h2></td></tr>
 
 <p>pairs coupled by the wider retry (<a class="el" href="structtmk_1_1route_1_1RouterOptions.html#a75a3d0477960002ce4490398319dcce8" title="A pair that finds no coupled path is tried once more with legs of up to this reach and pad exits (0 =...">RouterOptions::pair_retry_leg</a>) </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00469">469</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00481">481</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -883,7 +906,7 @@ Public Attributes</h2></td></tr>
 
 <p>issue 38 item 1: lattice samples of routed critical pairs' tracks over a reference-plane void (the void audit) </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00450">450</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00462">462</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -901,7 +924,7 @@ Public Attributes</h2></td></tr>
 
 <p>the part of <span class="tt"><a class="el" href="#ab8dd829a46da230ceccb31463a5500cf">expansions</a></span> spent in coupled pair searches (closed states and leg checks) </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00449">449</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00461">461</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -917,7 +940,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00467">467</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00479">479</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -935,7 +958,7 @@ Public Attributes</h2></td></tr>
 
 <p>pair attempts skipped because the pair searches had spent <a class="el" href="structtmk_1_1route_1_1RouterOptions.html#a04a897ff8923caa623fcb7e9fbfa9700" title="Coupled pair searches stop once they have spent this share of the budget (the work budget,...">RouterOptions::pair_share</a> of the budget </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00468">468</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00480">480</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -951,7 +974,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00451">451</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00463">463</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -967,7 +990,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00499">499</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00527">527</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -985,7 +1008,7 @@ Public Attributes</h2></td></tr>
 
 <p>pad-to-plane connections re-planned to a nearby pad already on the plane (D155) </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00462">462</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00474">474</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -1003,7 +1026,7 @@ Public Attributes</h2></td></tr>
 
 <p>issue 68: open connections whose pad pairing a re-decomposition changed </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00459">459</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00471">471</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -1021,7 +1044,7 @@ Public Attributes</h2></td></tr>
 
 <p>issue 68: re-decomposition rounds run (<a class="el" href="structtmk_1_1route_1_1RouterOptions.html#a30acb504d5217bad08477b7e9af444f8" title="issue 68 (Phase 4B): re-run the spanning-tree decomposition of still-open multi-pin nets every N nego...">RouterOptions::redecomp_every</a>) </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00458">458</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00470">470</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -1037,7 +1060,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00461">461</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00473">473</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -1055,7 +1078,7 @@ Public Attributes</h2></td></tr>
 
 <p>pin rescues (D155): radii tried, and connections routed by one </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00461">461</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00473">473</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -1071,7 +1094,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00457">457</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00469">469</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -1087,7 +1110,25 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00451">451</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00463">463</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+
+</div>
+</div>
+<a id="a168173614ce30ab6a8a7f550349f529d" name="a168173614ce30ab6a8a7f550349f529d"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a168173614ce30ab6a8a7f550349f529d">&#9670;&#160;</a></span>route_guides_matched</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">int tmk::route::RouteResult::route_guides_matched = 0</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>connections matched to a corridor route guide </p>
+
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00485">485</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -1103,7 +1144,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00447">447</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00459">459</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -1121,7 +1162,7 @@ Public Attributes</h2></td></tr>
 
 <p>searches that &ndash;search-mem made lighter, drew in or refused (D199) </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00444">444</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00456">456</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -1137,7 +1178,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00497">497</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00525">525</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -1155,7 +1196,7 @@ Public Attributes</h2></td></tr>
 
 <p>connections shortened by tidy sweeps </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00464">464</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00476">476</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -1171,7 +1212,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00496">496</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00510">510</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -1189,7 +1230,7 @@ Public Attributes</h2></td></tr>
 
 <p>the wall-clock limit (&ndash;time), not the work budget, ended a search: the result depends on machine speed </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00513">513</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00541">541</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -1208,7 +1249,7 @@ Public Attributes</h2></td></tr>
 <p>Issue 82: the viewer id of each item of <span class="tt"><a class="el" href="#a38d4e043e7c8ca9d655c05d4acde0312" title="new copper, in commit order">tracks</a></span> / <span class="tt"><a class="el" href="#afe80c8d02364f18a5906bd26dc0a655e">vias</a></span>, parallel to them: the id the item was announced under on the run's event sink, which is its index in the router's working board (the viewer protocol numbers a board's tracks and vias by their vector index). </p>
 <p>Filled only when the run streamed (<a class="el" href="structtmk_1_1route_1_1RouterOptions.html#adb09d94af3f7e9ed37c05e777abd3b91">RouterOptions::sink</a> set): a silent run's working-board indices name a board nobody saw, so its result carries no identity and consumers must not invent any. A stage that rewrites the copper keeps these vectors parallel to it; an id of -1 marks an item a stage created, whose real id only the caller can allocate (route_job does, when it announces the stage's copper). </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00441">441</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00453">453</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -1226,7 +1267,7 @@ Public Attributes</h2></td></tr>
 
 <p>new copper, in commit order </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00432">432</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00444">444</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -1244,7 +1285,7 @@ Public Attributes</h2></td></tr>
 
 <p>package tunnels placed (&ndash;package-tunnels) </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00477">477</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00491">491</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -1262,7 +1303,7 @@ Public Attributes</h2></td></tr>
 
 <p>transactional negotiation: routes with victims tried, and kept </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00465">465</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00477">477</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -1278,7 +1319,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00465">465</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00477">477</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -1294,7 +1335,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00512">512</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00540">540</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -1310,7 +1351,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00442">442</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00454">454</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -1328,7 +1369,7 @@ Public Attributes</h2></td></tr>
 
 <p>connections routed by the via retry (D153) </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00454">454</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00466">466</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -1346,7 +1387,7 @@ Public Attributes</h2></td></tr>
 
 <p>routing attempts after a via move </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00485">485</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00499">499</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -1364,7 +1405,7 @@ Public Attributes</h2></td></tr>
 
 <p>&ndash;via-shove: stuck connections routed after moving another net's via </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00484">484</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00498">498</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -1380,7 +1421,7 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00433">433</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00445">445</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -1398,7 +1439,7 @@ Public Attributes</h2></td></tr>
 
 <p>connections routed at their preferred width (<a class="el" href="structtmk_1_1route_1_1RouterOptions.html#ab428bd0e8a1569f0b97163ae4d64fd2d" title="Preferred widths (doc 05 §79, D184): a connection of one of these nets is first searched strictly at ...">RouterOptions::preferred_widths</a>) </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00456">456</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00468">468</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -1416,7 +1457,7 @@ Public Attributes</h2></td></tr>
 
 <p>&ndash;window-escalate: whole-board windows given to searches that hit their window's edge </p>
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00483">483</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00497">497</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>
@@ -1432,7 +1473,25 @@ Public Attributes</h2></td></tr>
       </table>
 </div><div class="memdoc">
 
-<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00498">498</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00526">526</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
+
+</div>
+</div>
+<a id="aa3316f9d5e755b97560ba614ef35b10b" name="aa3316f9d5e755b97560ba614ef35b10b"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aa3316f9d5e755b97560ba614ef35b10b">&#9670;&#160;</a></span>xsignals_tuned</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">int tmk::route::RouteResult::xsignals_tuned = 0</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>xSignal groups brought within their skew limit </p>
+
+<p class="definition">Definition at line <a class="el" href="router_8hpp_source.html#l00484">484</a> of file <a class="el" href="router_8hpp_source.html">router.hpp</a>.</p>
 
 </div>
 </div>

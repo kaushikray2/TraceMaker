@@ -664,6 +664,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -837,6 +841,41 @@
   
   
     <li class="md-nav__item">
+      <a href="../how-to/global-planner/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use the global planner
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--current"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../how-to/run-report/" class="md-nav__link">
         
   
@@ -845,6 +884,41 @@
     
   
     Read a run report
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--current"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/part-library/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Extend the part library
   
 
     
@@ -2607,6 +2681,8 @@ git push origin --tags   # then delete the branches on GitHub
 <ul>
 <li>Keep <code>upstream-fork-base</code> and PR DingoOz/TraceMaker#96.</li>
 <li>Offer upstream any generic fixes (determinism, correctness). Programme-specific features stay in the fork.</li>
+<li><strong>Port upstream's bug fixes (owner, 2027-01-01).</strong> Status (2027-01-01): DONE, not merged - branch <code>upstream-fixes</code> (doc 05 §89). Not in the v1.0.0 draft.</li>
+<li><strong>Port upstream's speed-ups and options (owner, 2027-01-01).</strong> Status (2027-01-01): DONE, not merged - branch <code>upstream-merge</code>, which contains <code>upstream-fixes</code>, holds upstream up to <code>22b9eeea</code> (doc 05 §90, D302). Routing takes a third of the time with the same totals. All new options are off by default. GPU and macOS code came along with the merge and is given up here; a native Windows build is planned (owner, 2027-01-01) and not started. The AI Router cannot use any of it before an engine release and a new pin.</li>
 </ul>
 <h2 id="tracking">Tracking<a class="headerlink" href="#tracking" title="Permanent link">&para;</a></h2>
 <ul>

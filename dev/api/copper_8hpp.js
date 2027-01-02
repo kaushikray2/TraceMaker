@@ -16,6 +16,7 @@ var copper_8hpp =
     [ "tmk::drc::conditional_layers", "namespacetmk_1_1drc.html#af03fa6258a09733f430e467f792ecaf8", null ],
     [ "tmk::drc::conditional_layers", "namespacetmk_1_1drc.html#a67e9bc3bae28d9852d16c98b06f12594", null ],
     [ "tmk::drc::edge_loops", "namespacetmk_1_1drc.html#abea99f9c9bb7ea30e7d51aa9648afd85", null ],
+    [ "tmk::drc::exposed_thermal_pad", "namespacetmk_1_1drc.html#af5d7e232b029973738403b10dccf5af4", null ],
     [ "tmk::drc::flash_layers", "namespacetmk_1_1drc.html#aaa7a15024249a63890b4468724f1941c", null ],
     [ "tmk::drc::kind_name", "namespacetmk_1_1drc.html#ac213504480f42a0bd88a184b315ececd", null ],
     [ "tmk::drc::pad_shapes", "namespacetmk_1_1drc.html#a9a0aa8aa1e4621d4382f818c9074702b", null ]

@@ -670,6 +670,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -843,6 +847,41 @@
   
   
     <li class="md-nav__item">
+      <a href="../how-to/global-planner/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use the global planner
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--current"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../how-to/run-report/" class="md-nav__link">
         
   
@@ -851,6 +890,41 @@
     
   
     Read a run report
+  
+
+    
+  </span>
+  
+  
+    
+  
+  
+    <span class="md-status md-status--current"></span>
+  
+
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../how-to/part-library/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Extend the part library
   
 
     
@@ -3435,7 +3509,7 @@ src/place/eval_place.py --route --truth --jobs 12 &lt;PCBench board names&gt;   
 <tr>
 <td>Fixed parts</td>
 <td><code>problem.cpp</code></td>
-<td>locked, <code>board_only</code>, no pads, <code>REF**</code>, single-pad footprints (vias, test points, fiducials), mounting holes (<code>H*</code>/<code>MH*</code> without nets, <code>MountingHole</code> libs), footprints owning Edge.Cuts or keepouts, footprints touching routed copper, connectors (<code>J*</code>, <code>P&lt;n&gt;</code>, <code>CN*</code>, <code>USB*</code>) within 2 mm of the edge (<code>--move-connectors</code> frees them), and parts that already overhang the outline in the input. Parts entirely clear of the outline's bounding box stay movable: KiCad drops new footprints beside the board. Pads outside the Edge.Cuts extents do not count toward outline selection (D74).</td>
+<td>locked, <code>board_only</code>, no pads, <code>REF**</code>, single-pad footprints (vias, test points, fiducials), mounting holes (<code>H*</code>/<code>MH*</code> without nets, <code>MountingHole</code> libs), footprints owning Edge.Cuts (one that owns a keepout moves with it, and an area that bars other parts counts as part of its outline: D202, D302), footprints touching routed copper, connectors (<code>J*</code>, <code>P&lt;n&gt;</code>, <code>CN*</code>, <code>USB*</code>) within 2 mm of the edge (<code>--move-connectors</code> frees them), and parts that already overhang the outline in the input. Parts entirely clear of the outline's bounding box stay movable: KiCad drops new footprints beside the board. Pads outside the Edge.Cuts extents do not count toward outline selection (D74).</td>
 </tr>
 <tr>
 <td>(A)</td>

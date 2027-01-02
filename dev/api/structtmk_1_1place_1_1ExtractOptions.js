@@ -7,6 +7,12 @@ var structtmk_1_1place_1_1ExtractOptions =
     [ "crules_two_stage", "structtmk_1_1place_1_1ExtractOptions.html#a2591f5af061deb3f4d3548dde9a9f3b7", null ],
     [ "crules_weight_pct", "structtmk_1_1place_1_1ExtractOptions.html#af0eabcd59dc5147d1503eace6fce0f6c", null ],
     [ "decap_affinity", "structtmk_1_1place_1_1ExtractOptions.html#a647f7228482285efc0e5a01c7973127e", null ],
+    [ "decap_binds", "structtmk_1_1place_1_1ExtractOptions.html#ae1a0e9f756c469a9c785c0b6434c041f", null ],
+    [ "decap_hold", "structtmk_1_1place_1_1ExtractOptions.html#acef7c3d3761c849d30c2f8eae68ff707", null ],
+    [ "decap_hold_pct", "structtmk_1_1place_1_1ExtractOptions.html#a1a10eebf7b63edbdcca7cab29040464a", null ],
+    [ "decap_hold_standoff", "structtmk_1_1place_1_1ExtractOptions.html#ac855400e29a18759a4403ed90a7b901d", null ],
+    [ "decap_hold_target", "structtmk_1_1place_1_1ExtractOptions.html#ac854412e34fd2a3fbe3b47b4309f980d", null ],
+    [ "decap_pin_types", "structtmk_1_1place_1_1ExtractOptions.html#a1a4542df101d59f847417321bf8d0345", null ],
     [ "decap_spread", "structtmk_1_1place_1_1ExtractOptions.html#afa1fe21bdbd4e634af858d674cd21694", null ],
     [ "decap_standoff", "structtmk_1_1place_1_1ExtractOptions.html#a6a15c63868d424375da2dba2b00959c6", null ],
     [ "decap_weight", "structtmk_1_1place_1_1ExtractOptions.html#a246307be50ca75d0e5352e64b557f574", null ],
@@ -21,6 +27,8 @@ var structtmk_1_1place_1_1ExtractOptions =
     [ "interlock", "structtmk_1_1place_1_1ExtractOptions.html#a6c57f6e5f54009c1223b77d051d30b15", null ],
     [ "keep_side", "structtmk_1_1place_1_1ExtractOptions.html#a94f2f983d41010057b9272eb0f36b50e", null ],
     [ "pads_only", "structtmk_1_1place_1_1ExtractOptions.html#a69b620933f0c46bd6d61c818f0cf3a4a", null ],
+    [ "rf_nets", "structtmk_1_1place_1_1ExtractOptions.html#a37ff6cf1d09cceb7b3cd511818418fac", null ],
+    [ "rf_weight", "structtmk_1_1place_1_1ExtractOptions.html#a412e9bcb970c6a449de0e9c1bc449069", null ],
     [ "scratch", "structtmk_1_1place_1_1ExtractOptions.html#aeaa166d6293c46cc26b33e5e7fd89f57", null ],
     [ "soft_pct", "structtmk_1_1place_1_1ExtractOptions.html#a57c7d6a6fc47aa649272b42cfba3d944", null ]
 ];

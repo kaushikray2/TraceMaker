@@ -1,5 +1,6 @@
 var structtmk_1_1place_1_1PlaceReport =
 [
+    [ "finished", "structtmk_1_1place_1_1PlaceReport.html#a92275ddadd000a51a43b9e5f32aa5dca", null ],
     [ "after", "structtmk_1_1place_1_1PlaceReport.html#aebb9b8eff5e8c483122a64b51a3fe9f7", null ],
     [ "anneal", "structtmk_1_1place_1_1PlaceReport.html#acfd30414038bd9a52f989ee6d98f694f", null ],
     [ "arrange_count", "structtmk_1_1place_1_1PlaceReport.html#a1e939a54f265ec7847cce8457f149312", null ],
@@ -9,6 +10,7 @@ var structtmk_1_1place_1_1PlaceReport =
     [ "arrange_parts", "structtmk_1_1place_1_1PlaceReport.html#a8d9f52661f91f0e472d9452b9b346601", null ],
     [ "arrange_released", "structtmk_1_1place_1_1PlaceReport.html#a40963068451bec2858336e1f5baf9bb2", null ],
     [ "before", "structtmk_1_1place_1_1PlaceReport.html#a4604d7cddd45021dd3e6c965f2ffbb8e", null ],
+    [ "fixed_off_board", "structtmk_1_1place_1_1PlaceReport.html#a2d6a165011c8c89e8a13e3e351662be4", null ],
     [ "lb_any_rot", "structtmk_1_1place_1_1PlaceReport.html#aab6a9e1eb3fa10b8611c4bbe2377a4ce", null ],
     [ "lb_fixed_rot", "structtmk_1_1place_1_1PlaceReport.html#ad724f8dfbe8c66c080214c60d14c5f3b", null ],
     [ "legal", "structtmk_1_1place_1_1PlaceReport.html#af8c41713cd7c7125ad040e1ad18bde84", null ],
