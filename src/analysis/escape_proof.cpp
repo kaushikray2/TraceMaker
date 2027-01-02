@@ -403,7 +403,8 @@ struct EscapeAnalyser::Impl {
     std::vector<std::uint8_t> reached;
     bool out = false;
   };
-  void flood(const Grid& g, const drc::CopperItem& pin, const Grid& goal, Coord half_width, Flood& f, std::vector<int>& q) const {
+  // `own_fill`: cells of fill pieces that belong to the pin (see analyse); a track may start there too.
+  void flood(const Grid& g, const drc::CopperItem& pin, const Grid& goal, const Grid* own_fill, Coord half_width, Flood& f, std::vector<int>& q) const {
     f.reached.assign(g.owner.size(), 0);
     f.out = false;
     q.clear();
@@ -521,6 +522,12 @@ struct EscapeAnalyser::Impl {
         }
       }
     }
+    if (own_fill)
+      for (std::size_t k = 0; k < own_fill->owner.size(); ++k)
+        if (own_fill->owner[k] >= 0 && own0[k] < 0 && !f.reached[k]) {
+          f.reached[k] = 1;
+          q.push_back(static_cast<int>(k));
+        }
     const int n = g.n;
     const std::int32_t* const own = g.owner.data();
     const std::int32_t* const g_own = goal.owner.data();
@@ -577,6 +584,34 @@ PinEscape EscapeAnalyser::Impl::analyse(int pad, bool soft) const {
   Grid goal_buf, work_g, via_ok_buf;
   Impl::Flood work_f;
   std::vector<int> flood_q, query_ids;
+  // A piece of the net's zone fill that touches the pin and no other copper of the net (what a refill leaves around a pin it cut
+  // off) is the pin's own copper: reaching it gets nowhere, and a track may start anywhere on it. Only pieces inside the window
+  // count; one that leaves it is a way out, as a track that gets that far is.
+  std::vector<int> own_fills;
+  {
+    Grid win_g;
+    m.init_grid_around(win_g, P.pos, pin);
+    const geom::Box win = m.box_of(win_g);
+    std::vector<int> near;
+    m.item_grid->query_sorted(pin.box, near);
+    for (const int id : near) {
+      const auto& z = m.cm.items[static_cast<std::size_t>(id)];
+      if (z.removed || z.kind != drc::ItemKind::Zone || z.net != P.net || z.box.x0 < win.x0 || z.box.y0 < win.y0 || z.box.x1 > win.x1 || z.box.y1 > win.y1 ||
+          !touches(pin, z))
+        continue;
+      m.item_grid->query_sorted(z.box, query_ids);
+      const bool alone = std::none_of(query_ids.begin(), query_ids.end(), [&](int o) {
+        const auto& it = m.cm.items[static_cast<std::size_t>(o)];
+        if (o == id || it.removed || it.net != P.net || &it == &pin || it.bare_of >= 0) return false;
+        if (it.kind == drc::ItemKind::Pad && it.index >= 0 && m.b.pads[static_cast<std::size_t>(it.index)].footprint == P.footprint &&
+            m.b.pads[static_cast<std::size_t>(it.index)].number == P.number)
+          return false;  // the same pin's other copper
+        return touches(z, it);
+      });
+      if (alone) own_fills.push_back(id);
+    }
+  }
+  Grid own_fill_buf;
   // Goal cells: other copper of the net (reaching it, the net goes on from there).
   auto fill_goal_grid = [&](const Grid& like, int layer, Coord half_width) {
     goal_buf.x0 = like.x0;
@@ -607,6 +642,7 @@ PinEscape EscapeAnalyser::Impl::analyse(int pad, bool soft) const {
       if (it.kind == drc::ItemKind::Pad && it.index >= 0 && m.b.pads[static_cast<std::size_t>(it.index)].footprint == P.footprint &&
           m.b.pads[static_cast<std::size_t>(it.index)].number == P.number)
         continue;  // the same pin's other copper (a padstack split): not another connection point
+      if (std::find(own_fills.begin(), own_fills.end(), id) != own_fills.end()) continue;
       for (const auto& s : it.shapes) mark(goal_buf, s, half_width, -slack, 0);  // touching it connects
     }
   };
@@ -617,7 +653,15 @@ PinEscape EscapeAnalyser::Impl::analyse(int pad, bool soft) const {
     const auto ws = m.walls(P.net, layer, width, false, m.box_of(g), soft, &pin, query_ids);
     for (std::size_t w = 0; w < ws.size(); ++w) mark(g, *ws[w].shape, ws[w].keep, slack, static_cast<int>(w));
     fill_goal_grid(g, layer, width / 2);
-    m.flood(g, pin, goal_buf, width / 2, f, flood_q);
+    bool any_own_fill = false;
+    for (const int id : own_fills) {
+      const auto& z = m.cm.items[static_cast<std::size_t>(id)];
+      if (!(z.layers & model::layer_bit(layer))) continue;
+      if (!any_own_fill) m.init_grid_around(own_fill_buf, P.pos, pin);
+      any_own_fill = true;
+      for (const auto& s : z.shapes) mark(own_fill_buf, s, width / 2, -slack, 0);
+    }
+    m.flood(g, pin, goal_buf, any_own_fill ? &own_fill_buf : nullptr, width / 2, f, flood_q);
     return std::make_pair(f.out, ws);
   };
 

@@ -191,7 +191,10 @@ void copy_project_files(const std::string& in, const std::string& out) {
 
 nlohmann::json vias_by_layer_pair_json(const model::Board& b, const std::vector<model::Via>& vias) {
   std::map<std::string, long> by_pair;  // std::map: the object's keys come out sorted, as the summary's other maps do
-  for (const auto& v : vias) ++by_pair[b.copper_name(v.layer_top) + "-" + b.copper_name(v.layer_bottom)];
+  for (const auto& v : vias) {
+    const auto [top, bottom] = std::minmax(v.layer_top, v.layer_bottom);
+    ++by_pair[top >= 0 && bottom < b.copper_count() ? b.copper_name(top) + "-" + b.copper_name(bottom) : std::string("unknown")];
+  }
   nlohmann::json j = nlohmann::json::object();
   for (const auto& [pair, n] : by_pair) j[pair] = n;
   return j;
@@ -200,7 +203,8 @@ nlohmann::json vias_by_layer_pair_json(const model::Board& b, const std::vector<
 nlohmann::json length_by_layer_json(const model::Board& b, const std::vector<model::Track>& tracks) {
   std::map<std::string, double> by_layer;  // nm, summed per layer in commit order
   for (const auto& t : tracks)
-    by_layer[b.copper_name(t.layer)] += std::hypot(static_cast<double>(t.b.x - t.a.x), static_cast<double>(t.b.y - t.a.y));
+    by_layer[t.layer >= 0 && t.layer < b.copper_count() ? b.copper_name(t.layer) : std::string("unknown")] +=
+        std::hypot(static_cast<double>(t.b.x - t.a.x), static_cast<double>(t.b.y - t.a.y));
   nlohmann::json j = nlohmann::json::object();
   for (const auto& [layer, l] : by_layer) j[layer] = l / 1e6;
   return j;
@@ -2946,7 +2950,7 @@ RouteJobResult run_route_job(RouteJob job) {
                 "%d too close to a new via, %d by text, %d by the via check, %d by other fills)",
                 sr.islands, sr.island_vias, sr.island_no_site, sr.island_sites, sr.island_rejected[0], sr.island_rejected[1],
                 sr.island_rejected[2], sr.island_rejected[3]));
-      stitch_summary = {{"plane_vias", grid}, {"return_path_vias", ret}, {"islands", sr.islands}, {"island_vias", sr.island_vias}, {"sites", sr.sites}, {"sites_already_tied", sr.site_served},
+      stitch_summary = {{"plane_vias", grid}, {"return_path_vias", ret}, {"islands", sr.islands}, {"island_vias", kept ? sr.island_vias : 0}, {"sites", sr.sites}, {"sites_already_tied", sr.site_served},
                         {"sites_blocked", sr.site_blocked}, {"pair_stitch_vias", kept ? sr.pair_stitches : 0}, {"dropped", sr.dropped}, {"checks", sr.checks}, {"out_of_work", sr.out_of_work},
                         {"kept", kept}, {"pitch_mm", nm_to_mm(so.pitch)}, {"nets", nets}, {"return_paths", rets}};
       if (kept) {
@@ -3145,7 +3149,7 @@ RouteJobResult run_route_job(RouteJob job) {
   model::Board output_board;  // the board the proof of a finish rung runs over (why_open_output); why_ea refers to it
   std::unique_ptr<analysis::EscapeAnalyser> why_ea;
   std::unordered_map<int, bool> why_enclosed_cache;
-  if (job.why_open && res.routed < res.connections) {
+  if (job.why_open && (res.routed < res.connections || (job.why_open_refill && unconnected_after_refill > 0))) {
     live::field("stage", "why open: proving the open pins");
     const auto t_why = std::chrono::steady_clock::now();
     analysis::EscapeOptions eo;
@@ -3159,8 +3163,6 @@ RouteJobResult run_route_job(RouteJob job) {
       output_board.tracks.insert(output_board.tracks.end(), res.tracks.begin(), res.tracks.end());
       output_board.vias.insert(output_board.vias.end(), res.vias.begin(), res.vias.end());
     }
-    why_ea = std::make_unique<analysis::EscapeAnalyser>(job.why_open_output ? output_board : lb.board, rules, eo);
-    const analysis::EscapeAnalyser& ea = *why_ea;
     std::vector<int> pads;
     for (const auto& u : res.unrouted)
       for (const int p : {u.pad_a, u.pad_b})
@@ -3168,6 +3170,39 @@ RouteJobResult run_route_job(RouteJob job) {
     std::sort(pads.begin(), pads.end());
     pads.erase(std::unique(pads.begin(), pads.end()), pads.end());
     if (pads.size() > 400) pads.resize(400);
+    // Connections the refill opened (issue 99): the router counted them routed through the fill as it was, so res.unrouted does not
+    // name them. They are read off the refilled board, and proved on it: the old fill touches the pin and would pass for a way out.
+    const std::size_t n_routed_pads = pads.size();
+    if (n_routed_pads > 0) why_ea = std::make_unique<analysis::EscapeAnalyser>(job.why_open_output ? output_board : lb.board, rules, eo);
+    model::Board refilled_board;
+    std::unique_ptr<analysis::EscapeAnalyser> refill_ea;
+    if (job.why_open_refill && unconnected_after_refill > 0 && pads.size() < 400) {
+      // The board whose open connections were counted: route_board, which has the keep-outs of the component rules, and this run's copper.
+      if (refill_cache.matches(route_board, res.tracks, res.vias)) {
+        refilled_board = refill_cache.board;
+      } else {
+        refilled_board = *route_board;
+        refilled_board.tracks.insert(refilled_board.tracks.end(), res.tracks.begin(), res.tracks.end());
+        refilled_board.vias.insert(refilled_board.vias.end(), res.vias.begin(), res.vias.end());
+        refilled_board = drc::refill_zones(refilled_board, rules).board;
+      }
+      route::RouterOptions lo = opt;  // only the list of open connections is wanted: nothing is routed, so nothing drops out of it
+      lo.plan_only = true;
+      lo.soft_zones = false;
+      lo.global_route = lo.global_congestion = lo.cut_report = false;
+      lo.sink = nullptr;
+      lo.deadline = nullptr;
+      std::vector<int> more;
+      for (const auto& u : route::Router(refilled_board, rules, lo).run().unrouted)
+        for (const int p : {u.pad_a, u.pad_b})
+          if (p >= 0 && !std::binary_search(pads.begin(), pads.end(), p)) more.push_back(p);
+      std::sort(more.begin(), more.end());
+      more.erase(std::unique(more.begin(), more.end()), more.end());
+      if (more.size() > 400 - pads.size()) more.resize(400 - pads.size());
+      if (!more.empty()) refill_ea = std::make_unique<analysis::EscapeAnalyser>(refilled_board, rules, eo);
+      pads.insert(pads.end(), more.begin(), more.end());
+    }
+    auto prove_pin = [&](std::size_t k) { return k < n_routed_pads ? why_ea->run(pads[k]) : refill_ea->run(pads[k]); };
     nlohmann::json proved = nlohmann::json::array(), neck_pins = nlohmann::json::array();
     int congested = 0, neck = 0, vip = 0, soft_only = 0;
     bool want_soft_zones = false, want_soft_graphics = false;
@@ -3179,16 +3214,16 @@ RouteJobResult run_route_job(RouteJob job) {
       workers.reserve(static_cast<std::size_t>(n_why));
       for (int t = 0; t < n_why; ++t)
         workers.emplace_back([&] {
-          for (std::size_t k; (k = next_pin.fetch_add(1, std::memory_order_relaxed)) < pads.size();) results[k] = ea.run(pads[k]);
+          for (std::size_t k; (k = next_pin.fetch_add(1, std::memory_order_relaxed)) < pads.size();) results[k] = prove_pin(k);
         });
       for (auto& th : workers) th.join();
     } else {
-      for (std::size_t k = 0; k < pads.size(); ++k) results[k] = ea.run(pads[k]);
+      for (std::size_t k = 0; k < pads.size(); ++k) results[k] = prove_pin(k);
     }
     for (std::size_t k = 0; k < pads.size(); ++k) {
       const int p = pads[k];
       const auto& e = results[k];
-      why_enclosed_cache[p] = e.analysed && e.enclosed;
+      if (k < n_routed_pads) why_enclosed_cache[p] = e.analysed && e.enclosed;
       if (!e.analysed) continue;
       if (e.soft_only) {
         ++soft_only;
@@ -3251,8 +3286,11 @@ RouteJobResult run_route_job(RouteJob job) {
                          "not routed clean in testing; consider a third or fourth layer (--try-layers 2,4)",
                          static_cast<double>(res.line_crossings) / res.connections, res.line_crossings, res.connections));
     for (const auto& n : next) log("  next: " + n.get<std::string>());
-    why_open = {{"pins", pads.size()}, {"walled_in", proved.size()}, {"soft_only", soft_only}, {"congested", congested}, {"neck_down", neck},
+    // No pin to look at although something is open: nothing was proved, and a count of zero would pass for a proof (run_finish).
+    if (!pads.empty())
+      why_open = {{"pins", pads.size()}, {"walled_in", proved.size()}, {"soft_only", soft_only}, {"congested", congested}, {"neck_down", neck},
                 {"via_in_pad", vip}, {"proved", proved}, {"neck_pins", neck_pins}, {"next", next}, {"seconds", why_s}};
+    if (job.why_open_refill && !pads.empty()) why_open["opened_by_refill"] = pads.size() - n_routed_pads;
   }
   live::field("stage", "summary and reports");
   {
@@ -3787,12 +3825,15 @@ RouteJobResult run_finish(RouteJob job, std::vector<int> extra_layers, bool mask
     pj.rescue = false;
     pj.why_open = true;
     pj.why_open_output = false;
+    pj.why_open_refill = true;  // the pins its refill leaves open are open pins too (issue 99)
     // Price the board under the rules that produced it: when the kept best came from a fitted-rules rung, the
     // proof fits from the original input too (the rungs fit from job.in, never from a rung's own copper). A
     // job-level fit_rules_from already rides along in the copy and is left alone, as the rungs leave it.
     if (best_fit && pj.fit_rules_from.empty()) pj.fit_rules_from = job.in;
     if (best_masks) pj.opt.soft_pad_masks = true;  // proof the board under the mask rule that produced it
     pj.opt.work_budget = 1;
+    pj.opt.plan_only = true;  // routes nothing at all: the pairs, the escapes and a warm start do not look at the budget first
+    pj.opt.global_route = pj.opt.global_congestion = pj.opt.cut_report = false;
     // A proof is minimal and invisible: none of the run search shaping rides along in the copy. Left in,
     // --relax would ignore the work budget (the relax path runs on round_work x rounds, not work_budget),
     // --heartbeat would rewrite the progress file mid-finish with the proof state, and the scoped-reroute
@@ -3885,6 +3926,7 @@ RouteJobResult run_finish(RouteJob job, std::vector<int> extra_layers, bool mask
     if (guard_walls) {
       j.why_open = true;         // the guard prices from proofs even under --no-why-open
       j.why_open_output = true;  // and each proof is over the board the rung produces (hardening #8)
+      j.why_open_refill = true;  // and covers every connection counted open, the refill's too (issue 99)
     }
     j.out = tmp_of(static_cast<int>(k));
     j.json_out.clear();
@@ -3917,12 +3959,9 @@ RouteJobResult run_finish(RouteJob job, std::vector<int> extra_layers, bool mask
     // with guard_walls the keep rule prices each walled pin as one extra open and breaks price ties toward fewer open. Chains
     // rungs are not priced: they rip copper up rather than lay it, and a kept one re-prices the best board where it lands (prove_walls above).
     const int walled = r.summary.contains("why_open") ? r.summary["why_open"].value("walled_in", 0) : 0;
-    // Issue 99, defence in depth: the guard price below reads best_walled even when no proof backs it
-    // (best_walled_proved == false: the best rung routed completely, then the refill reported connections
-    // open, so its summary carries no why_open and the standing price is an earlier board's, or the initial
-    // 0). The 2026-11-30 frequency measurement found zero such decisions on the 92-board gate corpus
-    // (bench/records/phase4-guardfreq-99-2026-11-30.md); count and log every one, so a gate run sees the
-    // state the moment it stops being theoretical. The keep decision itself is unchanged.
+    // Issue 99: a rung that routed completely and whose refill then opened connections used to carry no proof, and
+    // the price below read an earlier board's count. Since why_open_refill every rung that leaves a connection open
+    // is proved; this stays as a check, counted and logged, in case a price is ever read without a proof again.
     if (best && guard_walls && !best_walled_proved && best_open > 0) {
       ++guard_unproven;
       log(fmt("finish: guard_unproven: rung %zu (%s) keep decision prices against an unproven wall count (board %s, best_open %d, stale best_walled %d)",
@@ -4150,6 +4189,7 @@ RouteJobResult run_finish(RouteJob job, std::vector<int> extra_layers, bool mask
         if (best_masks) j.opt.soft_pad_masks = true;
         j.why_open = true;
         j.why_open_output = true;
+        j.why_open_refill = true;
         if (best_fit) {
           if (j.fit_rules_from.empty()) j.fit_rules_from = job.in;
           j.repair = "on";
