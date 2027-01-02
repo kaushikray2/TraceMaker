@@ -3930,7 +3930,7 @@ the base. The repaired options were measured again after the fixes.
 | Option | Open (base 66) | Boards better / worse | Errors | Vias (base 1344) | Use |
 |---|---|---|---|---|---|
 | `--stitch-vias islands` | 61 | 2 / 0 | 0 | 1349 | **Good:** ties cut-off ground pieces, no board worse |
-| `--decap-vias` | 64 | 2 / 0 | -4 | 1398 | **Good:** ground vias at decoupling capacitors |
+| `--decap-vias` | 64 | 2 / 0 | -4 | 1387 | **Good:** ground vias at decoupling capacitors |
 | `--pour-after B.Cu` | 61 | 2 / 2 | -8 | 1402 | Two-layer boards with a ground pour |
 | `--stitch-vias planes` | 64 | 1 / 1 | 0 | 1718 | Many more vias |
 | `--auto-swap-passives` | 53 | 4 / 2 | -11 | 1501 | Changes the netlist, see below |
@@ -3985,6 +3985,11 @@ It found these faults, all confirmed, fixed and kept in `tests/integration/swaps
 - `nan` or huge numbers in `--route-guide`, `--outline` and `--max-neck-mm` ended in a crash or were taken. They are refused.
 - `--decap-vias` set vias with no ground copper on another layer. They need a fill there now.
 - On a processor without AVX2 the programs died on an illegal instruction. They say what is missing now.
+
+With the options off, the 22 unrouted boards (5M) and the 33 boards to finish (3M) are byte for byte the same after these fixes. The rows
+for `--decap-vias`, `--auto-swap-passives`, `--centerline-stubs` and `--replicate-channels` above were measured again: only the vias of
+`--decap-vias` changed (1398 before). The new test also passes under the address and undefined-behaviour checkers. KiCad's own count is not
+steady on one of the 33 boards: the same file of ZLPLL gives 70 or 78 errors (solder-mask bridges) from one check to the next.
 
 **Open.** `--centerline-stubs` gives its test the lattice pitch of `--pitch-um`, which is 0 unless it is set, so it finds only pads
 with almost no room. The pitch in use would find more; not changed, because it is not measured.
