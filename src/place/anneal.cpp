@@ -520,6 +520,7 @@ std::int64_t Annealer::evaluate(const Move& m, bool compute_old_c) {
     for (int k = 0; k < m.n; ++k) {
       const Part& pt = p_.parts[z(m.part[z(k)])];
       for (int pi : pt.pins) {
+        if (p_.nets[z(p_.pins[z(pi)].net)].affinity) continue;  // ties are no wires: rudy_demand leaves their pins out too
         const auto& off = p_.pins[z(pi)].off;
         const std::size_t b0 = z(cmap_.bin(m.old_pos[z(k)] + off[m.old_rot[z(k)]]));
         const std::size_t b1 = z(cmap_.bin(m.pos[z(k)] + off[m.rot[z(k)]]));

@@ -771,6 +771,21 @@ RuleEngine::RuleEngine(const model::Board& b, const model::DesignRules& r) : b_(
       warnings_.push_back("rule '" + c.rule->name + "': physical_clearance between a track and a pad or track of its own net is broken by "
                           "every connection; the router keeps it everywhere else (KiCad's DRC reports each contact)");
   }
+  pair_closer_.assign(b_.nets.size(), 0);
+  for (std::size_t n = 1; n < b_.nets.size(); ++n) {
+    const model::NetId p = dp_partner_[n];
+    if (p <= 0) continue;
+    const Coord apart = std::max(net_fast_[n].clearance, net_fast_[static_cast<std::size_t>(p)].clearance);
+    CopperItem a, c;
+    a.net = static_cast<model::NetId>(n);
+    c.net = p;
+    for (const ItemKind k : {ItemKind::Track, ItemKind::Via})
+      for (int l = 0; l < b_.copper_count(); ++l) {
+        a.kind = c.kind = k;
+        a.layers = c.layers = model::layer_bit(l);
+        if (clearance_rules(a, c, l) < apart) pair_closer_[n] = 1;
+      }
+  }
 }
 
 RuleEngine::~RuleEngine() = default;

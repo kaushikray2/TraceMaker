@@ -121,6 +121,8 @@ class Obstacles {
   // Solder-mask expansion the checks give untented vias (0 when the board tents them). Escape analysis sets it
   // to 0 to ask "would a via fit here if vias were tented?"; routing never changes it.
   Coord via_mask() const { return via_mask_; }
+  // How far a clearance can reach: the largest rule, or two mask openings side by side.
+  Coord clear_reach() const { return std::max<Coord>(re_->max_clearance(), via_mask_ > 0 ? 2 * via_mask_ + 1'000 : 0); }
   void set_via_mask(Coord m) { via_mask_ = m; }
   // Zone fills are ignored as obstacles (they are refilled after routing); they remain connection targets.
   void set_soft_zones(bool on) { soft_zones_ = on; }

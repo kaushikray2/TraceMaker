@@ -183,6 +183,15 @@ TEST_CASE("Deterministic part matching, pin enrichment, and rotated keep-out tra
   CHECK(nm_to_mm(kos[0].zone.outline[0][0].x) == Catch::Approx(90.2).margin(0.01));
   CHECK(nm_to_mm(kos[0].zone.outline[0][0].y) == Catch::Approx(74.0).margin(0.01));
 
+  // The same module on the back, not turned: KiCad flips it top to bottom, so y changes sign and x stays: (-24, +9.8) -> (76, 59.8) mm.
+  model::Board back = b;
+  back.footprints[static_cast<std::size_t>(u_rf)].back = true;
+  back.footprints[static_cast<std::size_t>(u_rf)].angle = 0;
+  const auto kob = generate_part_keepouts(back, lib);
+  REQUIRE(kob.size() == 1);
+  CHECK(nm_to_mm(kob[0].zone.outline[0][0].x) == Catch::Approx(76.0).margin(0.01));
+  CHECK(nm_to_mm(kob[0].zone.outline[0][0].y) == Catch::Approx(59.8).margin(0.01));
+
   // Determinism: repeated calls give identical JSON output
   const std::string j1 = part_matches_json(enriched, lib, matches, kos).dump();
   std::vector<PartMatch> matches2;

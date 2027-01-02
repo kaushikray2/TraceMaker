@@ -949,6 +949,26 @@ RouteFn fake_router(const Problem& p, Coord limit, int* calls = nullptr) {
 
 }  // namespace
 
+TEST_CASE("RUDY map: the pins of ties do not count, in a move as from scratch", "[place][m8]") {
+  Problem p = random_problem(40, 31, 30 * MM);
+  for (int k = 0; k < 12; k += 2) {  // a tie is a net of two pins that stands for a wish, not for a wire
+    add_net(p, {{k, {0, 0}}, {k + 1, {0, 0}}}, 5);
+    p.nets.back().affinity = true;
+  }
+  CongestionMap m = make_congestion_map(p);
+  scale_bins(m, {{15 * MM, 15 * MM}}, 40 * MM, 0.01);  // full everywhere, so each pin shows
+  AnnealOptions o;
+  o.runs = 2;
+  o.threads = 2;
+  o.effort = 0.3;
+  o.beta_congestion = 2.0;
+  o.congestion = &m;
+  const AnnealResult r = anneal(p, legal_start(p), o);
+  CHECK(r.overflow > 0);
+  CHECK(r.overflow == rudy_overflow(p, r.pl, m));
+  CHECK(r.cost == anneal_cost(p, r.pl, o.alpha_cross_mm, o.beta_congestion, &m));
+}
+
 TEST_CASE("RUDY map: capacity inside the outline, scaling, incremental demand equals the reference", "[place][m8]") {
   Problem p = random_problem(40, 31, 30 * MM);
   CongestionMap m = make_congestion_map(p);

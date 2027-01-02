@@ -120,6 +120,19 @@ std::optional<PlaceReport> place_round_arrangement(const Problem& p, Placement& 
 }
 }  // namespace
 
+void note_fixed_off_board(const Problem& p, const Placement& pl, PlaceReport& r) {
+  if (!p.region.empty())
+    for (std::size_t i = 0; i < p.parts.size(); ++i) {
+      const auto& pt = p.parts[i];
+      if (pt.movable || pt.pins.empty()) continue;
+      const Box& bd = pt.geom[pl.rot[i]].body;
+      if (bd.empty() || Box{bd.x0 + pl.pos[i].x, bd.y0 + pl.pos[i].y, bd.x1 + pl.pos[i].x, bd.y1 + pl.pos[i].y}.intersects(p.region)) continue;
+      r.fixed_off_board.push_back(pt.ref);
+      r.notes.push_back(pt.ref + " is fixed (" + (pt.fixed_reason.empty() ? std::string("fixed") : pt.fixed_reason) +
+                        ") and lies off the board: the placement is not finished");
+    }
+}
+
 PlaceReport place(const Problem& p, Placement& pl, const PlaceOptions& o) {
   if (o.arrange > 0 && o.mode == "full") {
     if (auto r = place_round_arrangement(p, pl, o)) return *r;
@@ -280,16 +293,7 @@ PlaceReport place(const Problem& p, Placement& pl, const PlaceOptions& o) {
   // attempt could move a fixed part, so a good placement must not be thrown away for one. Parts that overhang the edge on
   // purpose touch the board region; parts without a connected pad (fiducials, the other outlines of a panel file) do not
   // belong to this placement.
-  if (!p.region.empty())
-    for (std::size_t i = 0; i < p.parts.size(); ++i) {
-      const auto& pt = p.parts[i];
-      if (pt.movable || pt.pins.empty()) continue;
-      const Box& bd = pt.geom[pl.rot[i]].body;
-      if (bd.empty() || Box{bd.x0 + pl.pos[i].x, bd.y0 + pl.pos[i].y, bd.x1 + pl.pos[i].x, bd.y1 + pl.pos[i].y}.intersects(p.region)) continue;
-      r.fixed_off_board.push_back(pt.ref);
-      r.notes.push_back(pt.ref + " is fixed (" + (pt.fixed_reason.empty() ? std::string("fixed") : pt.fixed_reason) +
-                        ") and lies off the board: the placement is not finished");
-    }
+  note_fixed_off_board(p, pl, r);
   emit("placed", pl);
   stage("final check", t);
   r.seconds_total = since(t_start);
@@ -343,6 +347,7 @@ nlohmann::json report_json(const Problem& p, const PlaceReport& r) {
     if (!pt.movable) fixed.push_back({{"ref", pt.ref}, {"reason", pt.fixed_reason}});
   j["fixed_parts"] = fixed;
   j["fixed_off_board"] = r.fixed_off_board;
+  if (!r.unplaced.empty()) j["unplaced"] = r.unplaced;
   j["claims"] = {
       {"L1", r.quadratic_whpwl < 0 ? "not run (refine mode)"
                                    : "B2B quadratic solved to CG tolerance: the global optimum of the quadratic model at its last "

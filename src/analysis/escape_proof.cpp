@@ -69,6 +69,17 @@ LD point_seg_dist_sq(Point p, Point a, Point b) {
   return ex * ex + ey * ey;
 }
 
+// Is `c` on the shape's copper (any shape: a disc or an oval has no closed outline)?
+bool on_copper(const geom::Shape& s, Point c) {
+  if (s.closed && s.pts.size() > 2 && geom::point_in_polygon(c, s.pts)) return true;
+  const LD r2 = LD(s.r) * LD(s.r);
+  for (std::size_t k = 0; k < s.pts.size(); ++k) {
+    const std::size_t m = k + 1 < s.pts.size() ? k + 1 : s.closed ? 0 : k;
+    if (point_seg_dist_sq(c, s.pts[k], s.pts[m]) <= r2) return true;
+  }
+  return false;
+}
+
 // Marks the cells within `reach` of the shape's copper (its skeleton grown by its radius), and the inside of a closed shape.
 void mark(Grid& g, const geom::Shape& s, Coord keep, Coord slack, int id) {
   const LD reach = LD(keep) + LD(s.r) - LD(slack);
@@ -735,7 +746,7 @@ PinEscape EscapeAnalyser::Impl::analyse(int pad, bool soft) const {
           const Point c = work_g.centre(i, j);
           bool in_pad = false;
           for (const auto& sh : pin.shapes)
-            if (sh.closed && sh.pts.size() > 2 && geom::point_in_polygon(c, sh.pts)) in_pad = true;
+            if (on_copper(sh, c)) in_pad = true;
           if (in_pad && !m.opt.via_in_pad) {
             res.via_in_pad = true;
             continue;
@@ -751,7 +762,7 @@ PinEscape EscapeAnalyser::Impl::analyse(int pad, bool soft) const {
             const Point c = work_g.centre(i, j);
             bool in_pad = false;
             for (const auto& sh : pin.shapes)
-              if (sh.closed && sh.pts.size() > 2 && geom::point_in_polygon(c, sh.pts)) in_pad = true;
+              if (on_copper(sh, c)) in_pad = true;
             if (in_pad && !m.opt.via_in_pad) continue;
             // A routed item is only worth naming (and ripping) at a cell the via could actually use once routed copper is gone: if any layer blocker at this cell is fixed copper, the via stays impossible here however much routed copper is ripped (issue 45).
             bool fixed_blocked = false;

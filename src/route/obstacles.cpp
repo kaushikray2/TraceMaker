@@ -634,7 +634,7 @@ bool Obstacles::inside_board(Point p, Coord margin) const {
 int Obstacles::copper_state(const Shape& s, const drc::CopperItem& probe, int layer, bool ignore_routed, std::vector<int>* owners) const {
   int state = 0;
   const Coord vfx = probe.kind == drc::ItemKind::Via ? std::max<Coord>(r_.via_fixed_clearance_extra, 0) : 0;  // fixed copper only (doc 20 §2.6)
-  const geom::Box qbox = s.box.inflated_nonempty(re_->max_clearance() + vfx + 1);
+  const geom::Box qbox = s.box.inflated_nonempty(clear_reach() + vfx + 1);
   auto check_item = [&](int id) -> bool {
     const auto& it = cm_.items[static_cast<std::size_t>(id)];
     if (it.removed || !(it.layers & model::layer_bit(layer))) return false;
@@ -1205,7 +1205,7 @@ std::int32_t Obstacles::fixed_code(Point p, int layer, Coord hw, Coord margin, m
   const Coord vfx = via_probe ? std::max<Coord>(r_.via_fixed_clearance_extra, 0) : 0;  // fixed copper only (doc 20 §2.6)
   const Coord fpad = std::max(re_->max_clearance() + vfx, via_mask_ > 0 ? 2 * via_mask_ + 1'000 : 0) + 1;
   const geom::Box fbox = s.box.inflated_nonempty(fpad);
-  const geom::Box qfbox = s.box.inflated_nonempty(re_->max_clearance() + vfx + 1);
+  const geom::Box qfbox = s.box.inflated_nonempty(clear_reach() + vfx + 1);
   auto check_fixed = [&](int id) -> bool {
     const auto& it = cm_.items[static_cast<std::size_t>(id)];
     if (it.removed || !it.box.intersects(fbox)) return false;
@@ -1295,7 +1295,7 @@ std::int32_t Obstacles::fixed_via_code(Point p, Coord d, Coord drill, Coord marg
     const Coord vfx = std::max<Coord>(r_.via_fixed_clearance_extra, 0);  // a via against fixed copper (doc 20 §2.6)
     const Coord fpad = std::max(re_->max_clearance() + vfx, via_mask_ > 0 ? 2 * via_mask_ + 1'000 : 0) + 1;
     const geom::Box fbox = s.box.inflated_nonempty(fpad);
-    const geom::Box qfbox = s.box.inflated_nonempty(re_->max_clearance() + vfx + 1);
+    const geom::Box qfbox = s.box.inflated_nonempty(clear_reach() + vfx + 1);
     auto check_via_fixed = [&](int id) -> bool {
       const auto& it = cm_.items[static_cast<std::size_t>(id)];
       if (it.removed || !(it.layers & all) || !it.box.intersects(fbox)) return false;
@@ -1453,7 +1453,7 @@ int Obstacles::routed_copper_part(const Shape& s, int layer, model::NetId net, d
   const Probe pp(kind, s, net, layer, 2 * s.r, s.pts[0]);
   const drc::CopperItem& probe = *pp;
   int state = 0;
-  rgrid_->query(s.box.inflated(re_->max_clearance() + 1), [&](int id) {
+  rgrid_->query(s.box.inflated(clear_reach() + 1), [&](int id) {
     if (state == 2) return;
     const auto& it = cm_.items[static_cast<std::size_t>(id)];
     if (it.removed || !(it.layers & model::layer_bit(layer))) return;
@@ -1547,7 +1547,7 @@ int Obstacles::routed_state(const Shape& s, int layer, model::NetId net, drc::It
   if (!fast_clr) pp.emplace(kind, s, net, layer, 2 * s.r, s.pts[0]);
   const model::LayerMask lbit = model::layer_bit(layer);
   const bool outer = via_mask_ > 0 && (layer == 0 || layer == b_.copper_count() - 1);
-  geom::Box qbox = s.box.inflated_nonempty(std::max(re_->max_clearance(), hc) + 1);
+  geom::Box qbox = s.box.inflated_nonempty(std::max(clear_reach(), hc) + 1);
   if (via_hole) qbox.add(hole->box.inflated_nonempty(std::max(hc, h2h) + 1));
   geom::Box cbox = outer ? s.box.inflated_nonempty(std::max({re_->max_clearance(), hc, 2 * via_mask_ + 1'000}) + 1) : qbox;
   if (via_hole) cbox.add(hole->box.inflated_nonempty(std::max(hc, h2h) + 1));
@@ -1619,7 +1619,7 @@ int Obstacles::routed_via_state(const Shape& s, model::LayerMask layers, model::
   const Coord hc = re_->router_hole_clearance();
   const Coord h2h = re_->router_hole_to_hole();
   const Shape& hole = scratch_hole(s.pts[0], hole_r);
-  geom::Box qbox = s.box.inflated_nonempty(std::max(re_->max_clearance(), hc) + 1);
+  geom::Box qbox = s.box.inflated_nonempty(std::max(clear_reach(), hc) + 1);
   qbox.add(hole.box.inflated_nonempty(std::max(hc, h2h) + 1));
   geom::Box cbox = via_mask_ > 0 ? s.box.inflated_nonempty(std::max({re_->max_clearance(), hc, 2 * via_mask_ + 1'000}) + 1) : qbox;
   cbox.add(hole.box.inflated_nonempty(std::max(hc, h2h) + 1));

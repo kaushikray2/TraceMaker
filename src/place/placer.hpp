@@ -92,10 +92,13 @@ struct PlaceReport {
   std::vector<std::string> notes, log;
   bool legal = false;              // no new violation (relative to the input) in the result
   std::vector<std::string> fixed_off_board;  // connected fixed parts whose body lies entirely clear of the board (D202)
-  bool finished() const { return legal && fixed_off_board.empty(); }  // what the exit code and the report's "legal" say
+  std::vector<std::string> unplaced;  // from scratch: the parts that fit nowhere; they lie beside the board or on the input pile
+  bool finished() const { return legal && fixed_off_board.empty() && unplaced.empty(); }  // what the exit code and the report's "legal" say
 };
 
 Metrics measure(const Problem& p, const Placement& pl, const Placement* reference = nullptr);
+// Fills r.fixed_off_board, with a note for each part (D202).
+void note_fixed_off_board(const Problem& p, const Placement& pl, PlaceReport& r);
 // Minimal repair: re-place only conflicting movable parts at the nearest legal spot (refine's legaliser).
 // Empty if no legal repair is found; `moved` returns the number of parts re-placed.
 std::optional<Placement> repaired(const Problem& p, const Placement& pl, int* moved = nullptr);

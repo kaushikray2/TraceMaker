@@ -94,6 +94,9 @@ class RuleEngine {
   const model::NetClass& netclass(const CopperItem& it) const;
   // True if the two nets are the P/N (or +/-) halves of one differential pair.
   bool coupled_diff_pair(model::NetId a, model::NetId b) const;
+  // True if copper of `net` may come closer to its pair partner's than the two classes' clearance: what is legal for it there is not
+  // for other nets of its class.
+  bool pair_closer(model::NetId net) const { return net > 0 && static_cast<std::size_t>(net) < pair_closer_.size() && pair_closer_[static_cast<std::size_t>(net)]; }
   // Length constraint (min, max) of the last custom rule whose condition matches a track of `net`, if any.
   std::pair<std::optional<Coord>, std::optional<Coord>> length_constraint(model::NetId net) const;
   // Maximum skew of the last custom rule with a `skew` constraint matching a track of `net`, if any.
@@ -225,6 +228,7 @@ class RuleEngine {
   bool any_dp_ = false;
   bool needs_exact_ = false;
   bool class_names_seen_ = false;
+  std::vector<std::uint8_t> pair_closer_;  // per net
   bool kind_tables_ = true;
   Coord max_physical_hole_ = 0;
   Coord max_physical_ = 0;

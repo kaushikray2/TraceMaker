@@ -413,7 +413,7 @@ json measure_chains(const std::string& path, const ChainsOptions& opt, bool prin
       ++row.runs;
       const auto r = run(joint, 2 * opt.work, together);
       bool all = !is_open(r, c);
-      for (const auto& n : together) all = all && open_count(r, n) <= base_open[n] - (n == c.net ? 1 : 0);
+      for (const auto& n : together) all = all && open_count(r, n) <= (base_open.count(n) ? base_open.at(n) : 0) - (n == c.net ? 1 : 0);  // read only: several workers ask
       if (all) {
         add_copper(joint, r);
         cur = std::move(joint);

@@ -487,6 +487,7 @@ struct Router::Impl {
   struct CacheKey {
     const model::NetClass* cls = nullptr;
     Coord clearance = 0, pair_gap = 0, tuning_gap = 0, width = 0, via_d = 0, via_drill = 0;
+    NetId pair_net = 0;  // a half of a pair that may pass its partner's copper closer than others may: its codes are its own
     auto operator<=>(const CacheKey&) const = default;
   };
   std::map<CacheKey, ClassCache> caches;
@@ -1278,7 +1279,7 @@ struct Router::Impl {
     // another class's: its codes are computed per layer from the map, so sharing by scalar values
     // would mix two different legality pictures.
     const bool per_class = class_names_seen || !nc.track_width_on.empty() || !nc.diff_pair_width_on.empty() || !nc.diff_pair_gap_on.empty() || !nc.tuning_profile.empty();  // width_on reads tuning-profile widths too (issue 59): the key must cover everything width_on reads, not rely on the project reader's implicit tuning rules setting class_names_seen
-    auto& cc = caches[{per_class ? &nc : nullptr, nc.clearance, nc.diff_pair_gap, nc.tuning_pair_gap, track_width(net), via_diameter(net), via_drill(net)}];
+    auto& cc = caches[{per_class ? &nc : nullptr, nc.clearance, nc.diff_pair_gap, nc.tuning_pair_gap, track_width(net), via_diameter(net), via_drill(net), obs->rules().pair_closer(net) ? net : NetId{0}}];
     if (cc.margin.empty()) {
       const std::size_t n = static_cast<std::size_t>(nl) * static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny);
       const std::size_t nv = static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny);
@@ -7276,13 +7277,18 @@ struct Router::Impl {
       strict_item_of[static_cast<std::size_t>(item)] = -1;
     }
   }
+  // Asked before the items go into the mirror: in it, each via would meet its own hole and always be refused.
   bool strict_legal(const std::vector<int>& items) const {
     if (!strict_obs) return true;
     for (int item : items) {
       const auto& it = obs->copper().items[static_cast<std::size_t>(item)];
       if (it.kind == drc::ItemKind::Via) {
         const auto& v = b.vias[static_cast<std::size_t>(it.index)];
-        if (strict_obs->via_state(v.pos, v.size, v.drill, v.net, 0, false, nullptr) == 2) return false;
+        const int st = v.type == model::ViaType::Through
+                           ? strict_obs->via_state(v.pos, v.size, v.drill, v.net, 0, false, nullptr)
+                           : strict_obs->via_state_span(v.pos, v.size, v.drill, v.net, 0, false, nullptr, std::min(v.layer_top, v.layer_bottom),
+                                                        std::max(v.layer_top, v.layer_bottom), v.type);
+        if (st == 2) return false;
       } else {
         const auto& t = b.tracks[static_cast<std::size_t>(it.index)];
         if (strict_obs->segment_state(t.a, t.b, t.layer, t.width, t.net, false, nullptr) == 2) return false;
@@ -7392,10 +7398,11 @@ struct Router::Impl {
       current = ci;
       soft = false;
       const bool ok = search_and_commit(st.c, false);
+      const bool legal = ok && strict_legal(st.items);
       for (int item : st.items) strict_mirror_add(item, ci);
       int new_v = 0;
       const double new_cost = ok ? cost_of(st.items, new_v) : 0;
-      if (ok && new_cost < old_cost - 1e3 && guard_allows({st.c.net}, gsnap) && strict_legal(st.items)) {
+      if (ok && new_cost < old_cost - 1e3 && guard_allows({st.c.net}, gsnap) && legal) {
         ++res.optimized;
         continue;
       }
@@ -7515,8 +7522,8 @@ struct Router::Impl {
       if (ok)
         for (int c : group) {
           after += conn_cost(cs[static_cast<std::size_t>(c)].items);
-          for (int item : cs[static_cast<std::size_t>(c)].items) strict_mirror_add(item, c);
           legal = strict_legal(cs[static_cast<std::size_t>(c)].items) && legal;
+          for (int item : cs[static_cast<std::size_t>(c)].items) strict_mirror_add(item, c);
         }
       if (ok && after < before - 1e3 && guard_allows(touched, gsnap) && legal) {
         ++improved;

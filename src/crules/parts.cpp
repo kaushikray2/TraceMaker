@@ -46,10 +46,11 @@ int pattern_literal_len(std::string_view p) {
   return n;
 }
 
-// KiCad footprint-local (mm, y-down) -> board coordinate (nm, y-down), matching footprint_check.cpp / kicad_read.
+// Footprint-local as in the library, seen from the front (mm, y-down) -> board coordinate (nm, y-down). KiCad flips a part to the back
+// top to bottom (y changes sign, see board_editor.cpp) and then turns it by its angle.
 Point fp_local_mm_to_board(const model::Footprint& fp, double x_mm, double y_mm) {
-  const double lx = (fp.back ? -x_mm : x_mm) * 1e6;
-  const double ly = y_mm * 1e6;
+  const double lx = x_mm * 1e6;
+  const double ly = (fp.back ? -y_mm : y_mm) * 1e6;
   const double a = fp.angle * std::numbers::pi / 180.0;
   const double c = std::cos(a), s = std::sin(a);
   const double rx = lx * c + ly * s;

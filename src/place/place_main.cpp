@@ -259,6 +259,9 @@ Placed place_with_fallbacks_one(const io::LoadedBoard& lb, const model::DesignRu
     x.pl = place::Placement::initial(x.p);
     x.r = place::place(x.p, x.pl, ro);
   }
+  if (eo.scratch && o.mode == "full" && x.r.legalise_failed > 0) x.r.unplaced = x.r.legalise_failures;  // not a finished placement
+  // The other modes start from the pile: its conflicts excuse nothing.
+  if (eo.scratch && o.mode != "full") x.r.legal = x.r.legal && x.r.after.overlaps == 0 && x.r.after.outside == 0;
   for (auto it = fallbacks.rbegin(); it != fallbacks.rend(); ++it) x.r.notes.insert(x.r.notes.begin(), *it);
   return x;
 }
@@ -922,13 +925,16 @@ int run_loop_mode(const LoopCli& c) {
   r.notes = notes;
   r.before = input_m;
   r.after = place::measure(P, best.pl, &input);
-  r.legal = r.after.new_overlaps == 0 && r.after.new_outside == 0;
+  // From scratch the input is a pile, so its conflicts excuse nothing: a part left on it, or set down beside the board, is not placed.
+  r.legal = c.scratch ? r.after.overlaps == 0 && r.after.outside == 0 : r.after.new_overlaps == 0 && r.after.new_outside == 0;
+  place::note_fixed_off_board(P, best.pl, r);
   r.lb_fixed_rot = place::hpwl_lower_bound(P, input, place::RotationModel::Fixed);
   r.lb_any_rot = place::hpwl_lower_bound(P, input, place::RotationModel::Any);
   r.seconds_total = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   // Report unchanged input conflicts separately from illegal moves.
   const int left = r.after.overlaps + r.after.outside;
   const std::string status = !r.legal ? "NOT LEGAL"
+                            : !r.finished() ? "NOT FINISHED"
                             : left > 0 ? "legal moves, " + std::to_string(left) + " conflict(s) of the input remain"
                                        : "legal";
   std::printf("  kept: %s, %d -> %d unrouted (%d/%d routed), HPWL %.1f -> %.1f mm, %d footprints moved, %d routes, %.1f s, %s -> %s\n",
@@ -956,7 +962,7 @@ int run_loop_mode(const LoopCli& c) {
     if (!c.advice.empty()) j["advice"] = {{"file", c.advice}, {"seeds", advice_report}, {"eco_moves", advice.eco.size()}, {"kept", best.label.find("advice: ") != std::string::npos}};
     std::ofstream(c.json_path) << j.dump(2) << "\n";
   }
-  return r.legal ? 0 : 2;
+  return r.finished() ? 0 : 2;
 }
 
 }  // namespace
@@ -1197,7 +1203,7 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "error: --mode auto needs --route-check\n");
       return 1;
     }
-    struct Cand { std::string mode, path, json; int unrouted = 1 << 30; double hpwl = 0; int moved = 0; };
+    struct Cand { std::string mode, path, json; int unrouted = 1 << 30; double hpwl = 0; int moved = 0; bool finished = false; };
     std::vector<Cand> cands;
     for (const char* m : {"refine", "full"}) {
       Cand c{m, out + "." + m + ".kicad_pcb", out + "." + m + ".json"};
@@ -1225,6 +1231,7 @@ int main(int argc, char** argv) {
         c.unrouted = kept ? rcj.at("connections_input").get<int>() - rcj.at("routed_input").get<int>()
                           : rcj.at("connections_output").get<int>() - rcj.at("routed_output").get<int>();
         c.moved = j.value("moved", 0);
+        c.finished = kept || j.value("legal", false);  // the input as it is is never worse than what was given
         c.hpwl = j.at("after").value("hpwl_mm", 0.0);
         std::printf("  %s: %d unrouted, %d footprints moved%s\n", m, c.unrouted, c.moved,
                     rcj.at("kept_input").get<bool>() ? " (kept input)" : "");
@@ -1246,8 +1253,8 @@ int main(int argc, char** argv) {
       std::filesystem::remove(c.path);
       std::filesystem::remove(c.json);
     }
-    std::printf("auto: kept %s -> %s\n", cands[best].mode.c_str(), out.c_str());
-    return 0;
+    std::printf("auto: kept %s%s -> %s\n", cands[best].mode.c_str(), cands[best].finished ? "" : " (NOT FINISHED)", out.c_str());
+    return cands[best].finished ? 0 : 2;
   }
 
   try {

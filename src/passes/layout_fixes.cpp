@@ -49,14 +49,8 @@ model::NetId resolve_ground_net(const model::Board& board, const std::string& pr
 }
 
 bool point_in_pad_rect(model::Point pt, const model::Pad& pad, Coord margin) {
-  const double rad = -pad.angle * 3.14159265358979323846 / 180.0;
-  const double c = std::cos(rad), s = std::sin(rad);
-  const double dx = static_cast<double>(pt.x - pad.pos.x);
-  const double dy = static_cast<double>(pt.y - pad.pos.y);
-  const double lx = dx * c - dy * s;
-  const double ly = dx * s + dy * c;
-  return std::fabs(lx) <= static_cast<double>(pad.size_x / 2 - margin) &&
-         std::fabs(ly) <= static_cast<double>(pad.size_y / 2 - margin);
+  const model::Point l = geom::rotate({pt.x - pad.pos.x, pt.y - pad.pos.y}, -pad.angle);  // board -> the pad's own axes
+  return std::abs(l.x) <= pad.size_x / 2 - margin && std::abs(l.y) <= pad.size_y / 2 - margin;
 }
 
 }  // namespace
@@ -232,8 +226,16 @@ EdgeFenceResult add_edge_via_fence(const model::Board& board, const model::Desig
   const Coord eff_setback = std::max(opt.setback, rules.minimums.copper_edge_clearance + via_d / 2 + 50'000);
   const double min_spacing = static_cast<double>(opt.pitch) * 0.5;
 
+  // The straight pieces of the outline: lines, and the sides of rectangles and polygons.
+  struct EdgeLine { model::Point a, b; };
+  std::vector<EdgeLine> sides;
   for (const auto& g : board.graphics) {
-    if (g.layer != "Edge.Cuts" || g.kind != model::Graphic::Kind::Line) continue;
+    if (g.layer != "Edge.Cuts") continue;
+    if (g.kind == model::Graphic::Kind::Line) sides.push_back({g.a, g.b});
+    else if (g.kind == model::Graphic::Kind::Rect || g.kind == model::Graphic::Kind::Poly)
+      for (std::size_t k = 0; k < g.pts.size(); ++k) sides.push_back({g.pts[k], g.pts[(k + 1) % g.pts.size()]});
+  }
+  for (const auto& g : sides) {
     const double dx = static_cast<double>(g.b.x - g.a.x);
     const double dy = static_cast<double>(g.b.y - g.a.y);
     const double len = std::hypot(dx, dy);
@@ -360,18 +362,14 @@ ThermalViaResult add_thermal_via_arrays(const model::Board& board, const model::
     const int ny = std::max(1, static_cast<int>(span_y / opt.pitch) + 1);
     const Coord x_start = -((nx - 1) * opt.pitch) / 2;
     const Coord y_start = -((ny - 1) * opt.pitch) / 2;
-    const double rad = pad.angle * 3.14159265358979323846 / 180.0;
-    const double c = std::cos(rad), s = std::sin(rad);
 
     int added_here = 0;
     for (int ix = 0; ix < nx; ++ix) {
       for (int iy = 0; iy < ny; ++iy) {
         const Coord lx = x_start + ix * opt.pitch;
         const Coord ly = y_start + iy * opt.pitch;
-        const model::Point cand{
-            pad.pos.x + static_cast<Coord>(std::llround(static_cast<double>(lx) * c - static_cast<double>(ly) * s)),
-            pad.pos.y + static_cast<Coord>(std::llround(static_cast<double>(lx) * s + static_cast<double>(ly) * c)),
-        };
+        const model::Point off = geom::rotate({lx, ly}, pad.angle);
+        const model::Point cand{pad.pos.x + off.x, pad.pos.y + off.y};
         if (point_in_any_keepout(board, cand)) continue;
         // Exact DRC check against everything (including other nets & existing vias); same-net pad overlap is legal!
         if (!obs.via_ok(cand, via_d, via_dr, pad.net, 0)) continue;

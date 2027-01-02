@@ -216,8 +216,8 @@ std::vector<PartEscape> analyse_escapes(const model::Board& b, const model::Desi
     };
     // Fixed-copper codes per (half width, clearance) and (via size, clearance) are cached: pins of the same class
     // share them. Custom disallow rules may name single nets, so they are tested per pin, outside these caches.
-    std::map<std::pair<Coord, Coord>, std::vector<std::int32_t>> track_codes;
-    std::map<std::pair<Coord, model::NetId>, std::vector<std::int32_t>> via_codes;
+    std::map<std::tuple<Coord, Coord, model::NetId>, std::vector<std::int32_t>> track_codes;  // (half width, clearance, the net if it may pass its pair partner closer)
+    std::map<std::tuple<Coord, Coord, Coord, model::NetId>, std::vector<std::int32_t>> via_codes;
     const std::int32_t kUnknown = INT32_MIN;
     bool mask_hint = false;
     for (int pi : pads) {
@@ -236,9 +236,10 @@ std::vector<PartEscape> analyse_escapes(const model::Board& b, const model::Desi
       const Coord drill = std::min(cdrill, std::max<Coord>(r.minimums.through_hole_diameter, 200'000));
       const Coord dia = std::min(cdia, std::max(r.minimums.via_diameter, drill + 2 * std::max<Coord>(r.minimums.via_annular_width, 100'000)));
       const Coord clr = std::max(nc.clearance, r.minimums.clearance);
-      auto& tc = track_codes[{hw, clr}];
+      const model::NetId own = rules.pair_closer(p.net) ? p.net : model::NetId{0};
+      auto& tc = track_codes[{hw, clr, own}];
       if (tc.empty()) tc.assign(static_cast<std::size_t>(nl) * cells, kUnknown);
-      auto& vc = via_codes[{dia * 1'000'000 + drill, static_cast<model::NetId>(clr / 1000)}];
+      auto& vc = via_codes[{dia, drill, clr, own}];
       if (vc.empty()) vc.assign(cells, kUnknown);
       auto ok = [&](std::int32_t c) { return c == Obstacles::kFree || c == p.net; };
       auto tcode = [&](int l, int ix, int iy) {

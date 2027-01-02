@@ -109,6 +109,19 @@ TEST_CASE("escape proof: a pin walled in by a tight ring, a via only in its pad"
   CHECK_FALSE(analysis::EscapeAnalyser(r.b, r.rules, vip).run(r.pin).enclosed);
 }
 
+TEST_CASE("escape proof: a round or oval pad is a pad too: a via in it needs --via-in-pad", "[escape_proof]") {
+  for (const auto shape : {model::PadShape::Circle, model::PadShape::Oval}) {
+    Ring r = make_ring(0.8);
+    auto& p = r.b.pads[static_cast<std::size_t>(r.pin)];
+    p.shape = shape;
+    p.size_x = p.size_y = mm_to_nm(0.52);  // covers every place where the via fits
+    if (shape == model::PadShape::Oval) p.size_x += mm_to_nm(0.1);
+    const auto e = analysis::EscapeAnalyser(r.b, r.rules).run(r.pin);
+    CHECK(e.enclosed);
+    CHECK(e.via_in_pad_fits);
+  }
+}
+
 TEST_CASE("escape proof: a piece of fill cut off with the pin is no way out", "[escape_proof]") {
   // What a refill leaves inside a closed ring: a piece of the net's own plane around the pin, joined to nothing else.
   const Ring bare = make_ring(0.8);
