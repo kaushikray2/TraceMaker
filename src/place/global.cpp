@@ -69,7 +69,8 @@ struct Bins {
   double at(int s, int x, int y) const { return cap[s][z(y * nx + x)]; }
 };
 
-Bins make_bins(const Problem& p) {
+// A fixed part takes its room where `pl` has it: one that was arranged first is not where the input had it.
+Bins make_bins(const Problem& p, const Placement* pl = nullptr) {
   Bins b;
   double mean_area = 0;
   int nm = 0;
@@ -105,15 +106,17 @@ Bins make_bins(const Problem& p) {
       if (k.side[s]) clear_box(k.poly.box, [&](Point c) { return geom::point_in_polygon(c, k.poly.pts); });
     for (const auto& k : p.no_tracks)
       if (k.layers & model::layer_bit(s == 0 ? 0 : p.copper_layers - 1)) clear_box(k.poly.box, [&](Point c) { return geom::point_in_polygon(c, k.poly.pts); });
-    for (const auto& pt : p.parts) {
+    for (std::size_t i = 0; i < p.parts.size(); ++i) {
+      const auto& pt = p.parts[i];
       if (pt.movable) continue;
-      const PartGeom& g = pt.geom[0];
+      const PartGeom& g = pt.geom[pl ? pl->rot[i] : 0];
+      const Point at = pl ? pl->pos[i] : pt.pos0;
       for (const Shape& cy : g.cy[z(s)]) {
-        const Box bx{cy.box.x0 + pt.pos0.x, cy.box.y0 + pt.pos0.y, cy.box.x1 + pt.pos0.x, cy.box.y1 + pt.pos0.y};
-        clear_box(bx, [&](Point c) { return geom::point_in_polygon(c - pt.pos0, cy.pts); });
+        const Box bx{cy.box.x0 + at.x, cy.box.y0 + at.y, cy.box.x1 + at.x, cy.box.y1 + at.y};
+        clear_box(bx, [&](Point c) { return geom::point_in_polygon(c - at, cy.pts); });
       }
       for (const auto& t : g.through) {
-        const Box bx{t.box.x0 + pt.pos0.x, t.box.y0 + pt.pos0.y, t.box.x1 + pt.pos0.x, t.box.y1 + pt.pos0.y};
+        const Box bx{t.box.x0 + at.x, t.box.y0 + at.y, t.box.x1 + at.x, t.box.y1 + at.y};
         clear_box(bx, [](Point) { return true; });
       }
     }
@@ -350,7 +353,7 @@ void quadratic_place(const Problem& p, Placement& pl, int relinearise, const std
   }
 }
 
-double density_overflow(const Problem& p, const Placement& pl) { return overflow_with(p, make_bins(p), pl); }
+double density_overflow(const Problem& p, const Placement& pl) { return overflow_with(p, make_bins(p, &pl), pl); }
 
 std::array<double, 2> utilisation(const Problem& p) {
   const Bins b = make_bins(p);
@@ -367,7 +370,7 @@ std::array<double, 2> utilisation(const Problem& p) {
 
 SpreadStats spread(const Problem& p, Placement& pl, int max_iterations, double target_overflow, std::vector<Placement>* trace) {
   SpreadStats st;
-  const Bins bins = make_bins(p);
+  const Bins bins = make_bins(p, &pl);
   Placement x = pl;
   st.overflow_start = overflow_with(p, bins, x);
   Placement u = x;

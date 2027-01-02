@@ -48,6 +48,11 @@ model::NetId resolve_ground_net(const model::Board& board, const std::string& pr
   return 0;
 }
 
+// A via's diameter that keeps the board's minimum and its annular ring round `drill`.
+Coord via_size(Coord wanted, Coord drill, const model::DesignRules& rules) {
+  return std::max({wanted, rules.minimums.via_diameter, drill + 2 * std::max<Coord>(rules.minimums.via_annular_width, 0)});
+}
+
 bool point_in_pad_rect(model::Point pt, const model::Pad& pad, Coord margin) {
   const model::Point l = geom::rotate({pt.x - pad.pos.x, pt.y - pad.pos.y}, -pad.angle);  // board -> the pad's own axes
   return std::abs(l.x) <= pad.size_x / 2 - margin && std::abs(l.y) <= pad.size_y / 2 - margin;
@@ -129,8 +134,8 @@ DecapViaResult add_decap_gnd_vias(const model::Board& board, const model::Design
     }
 
     const auto& nc = rules.class_for(board.nets[static_cast<std::size_t>(gnd_pad->net)].name);
-    const Coord via_d = std::max(nc.via_diameter, rules.minimums.via_diameter);
     const Coord via_dr = std::max(nc.via_drill, rules.minimums.through_hole_diameter);
+    const Coord via_d = via_size(nc.via_diameter, via_dr, rules);
     const Coord clear = std::max(nc.clearance, rules.minimums.clearance);
     const Coord stub_w = std::max<Coord>(nc.track_width > 0 ? nc.track_width : 250'000, 300'000);
     const Coord base_off = std::max(gnd_pad->size_x, gnd_pad->size_y) / 2 + via_d / 2 + clear + 50'000;
@@ -221,8 +226,8 @@ EdgeFenceResult add_edge_via_fence(const model::Board& board, const model::Desig
   }
 
   const auto& nc = rules.class_for(board.nets[static_cast<std::size_t>(gnd_net)].name);
-  const Coord via_d = std::max(nc.via_diameter, rules.minimums.via_diameter);
   const Coord via_dr = std::max(nc.via_drill, rules.minimums.through_hole_diameter);
+  const Coord via_d = via_size(nc.via_diameter, via_dr, rules);
   const Coord eff_setback = std::max(opt.setback, rules.minimums.copper_edge_clearance + via_d / 2 + 50'000);
   const double min_spacing = static_cast<double>(opt.pitch) * 0.5;
 
@@ -339,8 +344,8 @@ ThermalViaResult add_thermal_via_arrays(const model::Board& board, const model::
     obs.add_via(static_cast<int>(w.vias.size()) - 1, 0);
   }
 
-  const Coord via_d = std::max(opt.via_size, rules.minimums.via_diameter);
   const Coord via_dr = std::max(opt.via_drill, rules.minimums.through_hole_diameter);
+  const Coord via_d = via_size(opt.via_size, via_dr, rules);
   const Coord margin = std::max(opt.edge_margin, via_d / 2 + 50'000);
 
   for (std::size_t pi = 0; pi < board.pads.size(); ++pi) {

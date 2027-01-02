@@ -455,6 +455,12 @@ RepairResult repair_open(const model::Board& base, const model::DesignRules& rul
         o.state_out.clear();
         o.keep_final = false;
         o.live_name = "repair";
+        // One attempt with its own budget: the job's rounds and clearance ramps are not repeated in it.
+        o.rounds = 0;
+        o.round_work = 0;
+        o.relax = false;
+        o.ramp_from_mm = 0;
+        o.halving = false;
         if (u.pad_b >= 0) o.priority.insert(o.priority.begin(), {u.a, u.b});
         return o;
       };

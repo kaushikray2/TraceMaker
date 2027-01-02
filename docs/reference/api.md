@@ -14,7 +14,7 @@ open `build/api/html/index.html`.
 
 ## How it is made
 
-The headers document their declarations with ordinary `//` comments above them, as the [code style](https://github.com/DingoOz/TraceMaker/blob/main/CONTRIBUTING.md#code-style)
+The headers document their declarations with ordinary `//` comments above them, as the [code style](https://github.com/kaushikray2/TraceMaker/blob/main/CONTRIBUTING.md#code-style)
 asks. `scripts/doxygen_filter.py` turns those comments into Doxygen documentation when Doxygen reads a header, so the
 code keeps one comment style and needs no `///` or `@param` markup:
 
@@ -28,7 +28,7 @@ code keeps one comment style and needs no `///` or `@param` markup:
 ## Undocumented declarations
 
 `scripts/check_api_docs.py` counts the public declarations that have no comment, per header, and CI warns when a
-header has more than its count in [`docs/api/undocumented-baseline.txt`](https://github.com/DingoOz/TraceMaker/blob/main/docs/api/undocumented-baseline.txt).
+header has more than its count in [`docs/api/undocumented-baseline.txt`](https://github.com/kaushikray2/TraceMaker/blob/main/docs/api/undocumented-baseline.txt).
 Old code does not have to catch up, but a new declaration should come with a comment that says what it is for. When
 a change documents old declarations, `scripts/check_api_docs.py --update` lowers the baseline.
 

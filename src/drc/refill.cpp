@@ -366,7 +366,7 @@ class Filler {
         if (gap >= 0) append(holes, shapes_rings(it.shapes, gap + kExtraMargin));
         continue;
       }
-      if (gap > 0) append(holes, shapes_rings(it.shapes, gap + kExtraMargin));
+      if (gap >= 0) append(holes, shapes_rings(it.shapes, gap + kExtraMargin));
       const auto& via = b_.vias[static_cast<std::size_t>(it.index)];
       gap = std::max(gap, re_.physical_hole_clearance(&it, zit, layer));
       if (!same_net) gap = std::max(gap, re_.hole_clearance(&it, zit, layer));

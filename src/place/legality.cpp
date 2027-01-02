@@ -311,7 +311,7 @@ bool Legality::pair_test(int a, Point pa, int ra, int b, Point pb, int rb, Test 
         for (const Shape& v : gb.cy[z(s)])
           if (closer(t, pa, v, pb, margin)) return true;
     for (const auto& u : gb.through)
-      if (closer(t, pa, u, pb, kThroughThrough)) return true;
+      if (closer(t, pa, u, pb, std::max(kThroughThrough, far))) return true;
   }
   if (outlines)
     for (const auto& t : gb.through)
@@ -684,6 +684,9 @@ bool Raster::free_sat(int part, Point pos, int rot) const {
   }
   for (const auto& cs : g.copper) {
     const int sides = copper_sides(p_, cs.layers);
+    if (cs.joins)
+      for (int s = 0; s < 2; ++s)
+        if ((sides & (1 << s)) && !no_tracks_[s].empty() && any_sat(sat_no_tracks_[s], shift(cs.s.box, pos))) return false;
     const Box cb = shift(cs.s.box, pos).inflated_nonempty(cinfl_);
     for (int s = 0; s < 2; ++s)
       if ((sides & (1 << s)) &&

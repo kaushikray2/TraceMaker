@@ -515,7 +515,9 @@ CloseGapsResult close_gaps(const model::Board& board, const model::DesignRules& 
             if (it.net != net || it.bare_of >= 0 || it.kind == ItemKind::Zone || !it.box.intersects(win)) continue;
             (pieces->con.root[i] == ra ? from : to).push_back(&it);
           }
-          Search s{cur, *obs, opt, net, std::max(nc.track_width, rules.minimums.track_width), std::max(nc.via_diameter, rules.minimums.via_diameter), nc.via_drill, 0};
+          const Coord drill = std::max(nc.via_drill, rules.minimums.through_hole_diameter);
+          const Coord via = std::max({nc.via_diameter, rules.minimums.via_diameter, drill + 2 * std::max<Coord>(rules.minimums.via_annular_width, 0)});
+          Search s{cur, *obs, opt, net, std::max(nc.track_width, rules.minimums.track_width), via, drill, 0};
           for (int l = 0; l < cur.copper_count(); ++l)
             if (!(opt.no_track_layers & model::layer_bit(l)) && obs->rules().track_allowed(net, l)) s.layers |= model::layer_bit(l);
           if (!obs->rules().via_allowed(net)) s.via_d = 0;

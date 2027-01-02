@@ -13,7 +13,7 @@ import os
 import re
 import shutil
 
-REPO = "https://github.com/DingoOz/TraceMaker"
+REPO = "https://github.com/kaushikray2/TraceMaker"
 REF = os.environ.get("TM_DOCS_REF", "main")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 

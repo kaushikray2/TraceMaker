@@ -154,7 +154,11 @@ class Condition {
   std::string read_string() {
     const char q = src_[pos_++];
     std::string s;
-    while (pos_ < src_.size() && src_[pos_] != q) s += src_[pos_++];
+    while (pos_ < src_.size() && src_[pos_] != q) {
+      // \' is a quote inside the string, as TraceMaker writes it for net names of its own rules; a \ before the closing quote is itself.
+      if (src_[pos_] == '\\' && pos_ + 1 < src_.size() && src_[pos_ + 1] == q && src_.find(q, pos_ + 2) != std::string::npos) ++pos_;
+      s += src_[pos_++];
+    }
     // KiCad lets a terminal single-quoted string run to the end of the condition.
     if (pos_ == src_.size() && q != '\'') throw std::runtime_error("unterminated string");
     if (pos_ < src_.size()) ++pos_;

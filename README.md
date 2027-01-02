@@ -70,7 +70,7 @@ Upstream's later work is merged in (to `22b9eeea`, [doc 05 §89 and §90](docs/0
 
 ### 1. Build from Source (CPU-Only Preset)
 
-**Dependencies (Ubuntu 24.04+ / 26.04):** CMake `>= 3.28`, Ninja, GCC `13–15`, Boost, Eigen3, oneTBB, `fmt`, `spdlog`, FlatBuffers, SQLite3, `zstd`, Catch2, `pybind11` (Clipper2 is fetched automatically if not installed).
+**Dependencies (Ubuntu 24.04+ / 26.04):** CMake `>= 3.28`, Ninja, GCC `13–15`, Boost `>= 1.81`, Eigen3, `nlohmann_json` 3, CLI11, SQLite3, `zstd`, Catch2 3, Python 3 with `python3-yaml`; `pybind11` for the Python module (Clipper2 is fetched automatically if not installed).
 
 ```bash
 cmake --preset cpu-only && cmake --build --preset cpu-only
@@ -180,8 +180,8 @@ Downstream tools (such as `kicad-ai-router` and CI pipelines) can rely on determ
 | Exit Code | Meaning | `summary.exit_reason` (when applicable) |
 | :---: | :--- | :--- |
 | `0` | Board is **100% connected** (and stays connected after zone refill when `--soft-zones` is active) | `"complete"` |
-| `1` | Runtime / I/O / parse / internal error | — (`error` object populated) |
-| `2` | CLI usage, configuration, or manifest validation error | — |
+| `1` | The job could not run: unreadable board, refused configuration, internal error | — (`error` object populated) |
+| `2` | Command-line usage error (unknown option, a value that is no number) | — |
 | `3` | Routing completed cleanly, **but open connections remain** | `"open_connections"` or `"unconnected_after_refill"` |
 
 Every `route --json` output also stamps `version` (`1.0.0+<git-sha>[-dirty]`), `work_accounting_version` (`2`), `deterministic`, `kb_used`, `stopped_by`, `threads_effective`, per-stage timings (`stages`), and `peak_rss_mb`.

@@ -62,7 +62,7 @@ int run(const std::string& cmd, const fs::path& log) {
   return rc;
 #else
   const int rc = std::system((cmd + " > " + q(log.string()) + " 2>&1").c_str());
-  return rc == -1 ? -1 : WEXITSTATUS(rc);
+  return rc == -1 || !WIFEXITED(rc) ? -1 : WEXITSTATUS(rc);  // killed by a signal: no exit code, and not a success
 #endif
 }
 

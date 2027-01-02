@@ -388,15 +388,14 @@ OPTIONS:
                               default) and portfolio attempts when the job runs variants. The
                               route JSON reports route_open_only and open_at_start
           --reroute-net TEXT ...
-                              With --route: bystander-safe re-route of only the named nets
-                              (pattern, repeatable, comma-separated): their unlocked copper is
-                              stripped and re-routed, all other copper stays fixed and
-                              untouched
+                              Bystander-safe re-route of only the named nets (pattern,
+                              repeatable, comma-separated): their unlocked copper is stripped
+                              and re-routed, all other copper stays fixed and untouched
           --reroute-window TEXT
-                              With --route: bystander-safe re-route of the nets with a pad
-                              inside X1,Y1,X2,Y2 (board mm): their copper inside the window is
-                              stripped and re-routed; copper crossing the boundary stays as
-                              fixed anchors and nets with no pad inside are untouched
+                              Bystander-safe re-route of the nets with a pad inside X1,Y1,X2,Y2
+                              (board mm): their copper inside the window is stripped and
+                              re-routed; copper crossing the boundary stays as fixed anchors
+                              and nets with no pad inside are untouched
           --repair-window-mm FLOAT ...
                               Repair: window radii round each end of an open connection, tried
                               in turn (default 1,2,4)
@@ -831,8 +830,7 @@ open (see open_connections in the route JSON); 1 = the job failed to run
 who refuses: syntax and conversion errors from the argument parser (an unknown
 flag, a non-numeric value for a numeric option) exit 2; the binary's own
 validation refusals exit 1 - --deterministic without a work budget, a malformed
---reroute-window or --window value, an out-of-range value the parser accepts
-syntactically.
+--reroute-window value, an out-of-range value the parser accepts syntactically.
 ```
 
 ### `tracemaker route-batch`

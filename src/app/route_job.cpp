@@ -1783,7 +1783,7 @@ RouteJobResult run_route_job(RouteJob job) {
       // Saved with the real names (aliases undone), so `--advice FILE` repeats this run.
       std::string saved;
       if (!advice_base.empty()) {
-        saved = total_rounds > 1 ? advice_base.substr(0, advice_base.size() - 5) + "." + std::to_string(round) + ".json" : advice_base;
+        saved = total_rounds > 1 ? (advice_base.ends_with(".json") ? advice_base.substr(0, advice_base.size() - 5) : advice_base) + "." + std::to_string(round) + ".json" : advice_base;
         std::ofstream(saved) << advice::advice_to_json(c.advice).dump(2) << "\n";
         if (total_rounds > 1) std::ofstream(advice_base) << advice::advice_to_json(c.advice).dump(2) << "\n";
         rj["advice_file"] = saved;

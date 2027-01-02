@@ -93,7 +93,11 @@ Rings shape_rings(const Shape& s, Coord grow, Coord max_error) {
   if (s.pts.size() == 1) return r > 0 ? Rings{circle_ring(s.pts.front(), r, max_error)} : Rings{};
   if (s.closed) {
     if (r == 0) return unite({s.pts});
-    return from_c2(grow_round(to_c2({s.pts}), c2::EndType::Polygon, r, max_error));
+    // All rings turn the same way: Clipper keeps the direction of a lone outline, and where a clockwise one (a custom pad on the
+    // back) overlaps another shape's ring, the two would cancel under the non-zero rule.
+    auto outline = to_c2({s.pts});
+    if (!c2::IsPositive(outline.front())) std::reverse(outline.front().begin(), outline.front().end());
+    return from_c2(grow_round(outline, c2::EndType::Polygon, r, max_error));
   }
   if (r == 0) return {};
   return from_c2(grow_round(to_c2({s.pts}), c2::EndType::Round, r, max_error));

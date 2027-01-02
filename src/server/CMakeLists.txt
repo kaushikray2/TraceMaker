@@ -41,6 +41,7 @@ find_package(CLI11 CONFIG REQUIRED)
 add_executable(tracemaker-view view_main.cpp)
 target_link_libraries(tracemaker-view PRIVATE tm::server tm::replay tm::viz tm::io tm::drc CLI11::CLI11)
 tm_set_warnings(tracemaker-view)
+tm_check_cpu(tracemaker-view)
 
 if(TM_BUILD_TESTS)
   find_package(Catch2 3 REQUIRED)

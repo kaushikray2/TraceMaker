@@ -197,8 +197,10 @@ WindowStats Annealer::solve_window(std::vector<int> window, bool prune, long max
   auto hp_bound = [&](std::size_t assigned) {
     std::int64_t s = 0;
     for (int n : affected) {
+      const PNet& hn = p_.nets[z(n)];
+      if (hn.affinity && (!hn.alt_pins.empty() || hn.hinge_pct > 0)) continue;  // a held tie may be shorter than its two pins' box: 0 bounds it
       Coord x0 = LLONG_MAX, x1 = LLONG_MIN, y0 = LLONG_MAX, y1 = LLONG_MIN;
-      for (int pi : p_.nets[z(n)].pins) {
+      for (int pi : hn.pins) {
         const Pin& q = p_.pins[z(pi)];
         const int w = widx[z(q.part)];
         Point at;

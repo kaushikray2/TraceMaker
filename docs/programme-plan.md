@@ -119,6 +119,8 @@ Status (2026-11-29): DONE - inventory written to docs/pivot-inventory.md (paths 
 
 **Issues 99, 93 and 70 (owner, 2027-01-01).** #99: the re-measure trigger fired - `guard_unproven` was not zero on 4 of 21 development boards, probably because saved zone fills are soft by default since PR 105 - so the full fix is built: every rung that leaves a connection open is proved, the refill's connections included. #93: both reporting faults fixed; an invalid via layer crashed the report. #70: not reproducible, also not at the commit it was reported on; closed. Status: DONE, not merged - branch `fix-99-93`. Record: bench/records/issue-99-93-2027-01-01.md. #26 stays open for the search-heuristic half.
 
+**Fork review (owner, 2027-01-02): DONE, not merged.** Branch `fix-review-findings`, on `fix-99-93`. Nine faults with a wrong result and a group of smaller ones are fixed; the board runs found one more, a zone fill that could cover a custom pad on the back, which is also in the held v1.0.0. Routing on 21 boards: no connection lost, 2 more routed with `--relax`, 6 fewer vias per mode, no new DRC errors. Placement from scratch over 3 seeds: 2 more routed, 16 more open; no gain claimed. Record: bench/records/review-fixes-2027-01-02.md
+
 ## T2 — Measurement first: protocol and cause tally (1–2 weeks)
 
 1. **Untruncated DRC judge** (Phase 2 Step 6 Lane A, still open): zero "unknown" boards.

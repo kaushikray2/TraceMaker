@@ -235,6 +235,40 @@ TEST_CASE("HPWL lower bound is exact on a chain and bounds random placements", "
   }
 }
 
+TEST_CASE("raster fast path knows where no track may go", "[place]") {
+  Problem p = random_problem(10, 11, 30 * MM);
+  for (auto& pt : p.parts)
+    for (auto& g : pt.geom) {
+      g.copper = {CopperShape{Shape::point({0, 0}, 100'000), 1, 1, 200'000}};
+      g.copper.back().joins = true;
+      g.copper_box = g.copper.back().s.box;
+    }
+  p.no_tracks.push_back({Shape::polygon({{10 * MM, 10 * MM}, {20 * MM, 10 * MM}, {20 * MM, 20 * MM}, {10 * MM, 20 * MM}}), 1, false});
+  Raster R(p, 50'000);
+  int shut = 0;
+  for (Coord x = 2 * MM; x < 28 * MM; x += MM / 2)
+    for (Coord y = 2 * MM; y < 28 * MM; y += MM / 2) {
+      const bool f = R.free(0, {x, y}, 0);
+      CHECK(f == R.free_reference(0, {x, y}, 0));
+      const bool in = x > 10 * MM && x < 20 * MM && y > 10 * MM && y < 20 * MM;
+      if (in) CHECK_FALSE(f);
+      shut += in && !f;
+    }
+  CHECK(shut > 300);
+}
+
+TEST_CASE("density: a part fixed elsewhere than in the input takes its room there", "[place][arrange]") {
+  Problem p = random_problem(30, 5, 30 * MM);
+  Placement pl = Placement::initial(p);
+  const Point there{15 * MM, 15 * MM};
+  const int big = add_part(p, {-60 * MM, -60 * MM}, 8 * MM, 8 * MM, {{0, 0}}, false);  // in the input it lies beside the board
+  pl.pos.push_back(there);
+  pl.rot.push_back(0);
+  Problem q = p;
+  q.parts[z(big)].pos0 = there;
+  CHECK(density_overflow(p, pl) == density_overflow(q, pl));
+}
+
 TEST_CASE("raster fast path is conservative (raster free implies exactly legal)", "[place]") {
   Problem p = random_problem(60, 11, 30 * MM);
   Placement pl = Placement::initial(p);
@@ -1065,6 +1099,35 @@ TEST_CASE("LNS never worsens the cost and keeps the placement legal", "[place][m
     // Deterministic.
     const LnsResult r2 = lns_improve(p, start, o, 60);
     CHECK(r2.pl.pos == r.pl.pos);
+  }
+}
+
+TEST_CASE("exact window: the bound also holds for held ties", "[place][m8]") {
+  Problem p = random_problem(30, 61, 25 * MM);
+  const auto wires = p.nets.size();
+  for (int i = 4; i < 32; i += 2) {  // part i is to be near the far part or near its neighbour, whichever is closer: the two pins' box is no bound
+    add_net(p, {{i, {0, 0}}, {(i + 17) % 30, {0, 0}}}, 400);
+    auto& n = p.nets.back();
+    n.affinity = true;
+    Pin alt = p.pins.back();
+    alt.part = i + 1;
+    n.alt_pins.push_back(static_cast<int>(p.pins.size()));
+    p.parts[z(alt.part)].pins.push_back(static_cast<int>(p.pins.size()));
+    p.pins.push_back(alt);
+  }
+  CHECK(p.nets.size() > wires);
+  const Placement start = legal_start(p);
+  AnnealOptions o;
+  o.alpha_cross_mm = 0;  // no crossings: nothing but the wire length in the bound
+  for (int seed_part = 4; seed_part < 34; seed_part += 3) {
+    std::vector<int> w;
+    for (int i = seed_part; i < seed_part + 4 && z(i) < p.parts.size(); ++i) w.push_back(i);
+    Placement a = start, b = start;
+    const WindowResult ra = solve_window(p, a, w, o, true);
+    const WindowResult rb = solve_window(p, b, w, o, false);
+    CHECK(ra.proven);
+    CHECK(rb.proven);
+    CHECK(ra.cost_after == rb.cost_after);
   }
 }
 

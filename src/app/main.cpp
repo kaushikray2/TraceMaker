@@ -313,6 +313,17 @@ int cmd_close(const std::string& in, const std::string& out, const std::string& 
   for (auto it = r.gone_vias.rbegin(); it != r.gone_vias.rend(); ++it) ed.remove_via(static_cast<std::size_t>(*it));
   for (const auto& t : r.tracks) ed.add_track(t);
   for (const auto& v : r.vias) ed.add_via(v);
+  // The new copper runs through the saved zone fills: they are filled again round it, as `route` does.
+  if (!r.steps.empty() && std::any_of(lb.board.zones.begin(), lb.board.zones.end(), [](const auto& z) { return !z.fills.empty(); })) {
+    auto now = lb.board;
+    for (auto it = r.gone_tracks.rbegin(); it != r.gone_tracks.rend(); ++it) now.tracks.erase(now.tracks.begin() + *it);
+    for (auto it = r.gone_vias.rbegin(); it != r.gone_vias.rend(); ++it) now.vias.erase(now.vias.begin() + *it);
+    now.tracks.insert(now.tracks.end(), r.tracks.begin(), r.tracks.end());
+    now.vias.insert(now.vias.end(), r.vias.begin(), r.vias.end());
+    const auto filled = tmk::drc::refill_zones(now, rules).board;
+    for (std::size_t i = 0; i < lb.board.zones.size(); ++i)
+      if (!lb.board.zones[i].rule_area && !lb.board.zones[i].fills.empty()) ed.set_zone_fills(i, filled.zones[i].fills);
+  }
   ed.save(out);
   for (const char* ext : {".kicad_pro", ".kicad_dru"})
     if (const fs::path src = fs::path(in).replace_extension(ext); fs::exists(src) && fs::absolute(in) != fs::absolute(out))
@@ -1540,11 +1551,11 @@ static int run_main(int argc, char** argv) {
                   "lifted, with a per-connection budget (the job's --work, or four times the repair default) and portfolio attempts when "
                   "the job runs variants. The route JSON reports route_open_only and open_at_start");
   route->add_option("--reroute-net", r_job.reroute_nets,
-                    "With --route: bystander-safe re-route of only the named nets (pattern, repeatable, comma-separated): "
+                    "Bystander-safe re-route of only the named nets (pattern, repeatable, comma-separated): "
                     "their unlocked copper is stripped and re-routed, all other copper stays fixed and untouched")
       ->delimiter(',');
   route->add_option("--reroute-window", r_job.reroute_window,
-                    "With --route: bystander-safe re-route of the nets with a pad inside X1,Y1,X2,Y2 (board mm): their "
+                    "Bystander-safe re-route of the nets with a pad inside X1,Y1,X2,Y2 (board mm): their "
                     "copper inside the window is stripped and re-routed; copper crossing the boundary stays as fixed "
                     "anchors and nets with no pad inside are untouched");
   route->add_option("--repair-window-mm", r_job.repair_opt.radii_mm, "Repair: window radii round each end of an open connection, tried in turn (default 1,2,4)")
@@ -1716,7 +1727,7 @@ static int run_main(int argc, char** argv) {
                 "route JSON); 1 = the job failed to run (unreadable board, refused configuration); 2 = usage error. "
                 "The 1/2 boundary is who refuses: syntax and conversion errors from the argument parser (an unknown flag, a "
                 "non-numeric value for a numeric option) exit 2; the binary's own validation refusals exit 1 - "
-                "--deterministic without a work budget, a malformed --reroute-window or --window value, an out-of-range "
+                "--deterministic without a work budget, a malformed --reroute-window value, an out-of-range "
                 "value the parser accepts syntactically.");
   route->add_option("--report", r_job.report_out,
                     "Write a run report for designers: what was routed, what is open and why, the rules read and not read, the signal-integrity "

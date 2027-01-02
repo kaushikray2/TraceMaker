@@ -68,6 +68,9 @@ def build_items(board, items: dict) -> list:
         via.position = Vector2.from_xy(int(v["position"][0]), int(v["position"][1]))
         via.diameter = int(v["diameter"])
         via.drill_diameter = int(v["drill"])
+        if {v.get("top", "F.Cu"), v.get("bottom", "B.Cu")} != {"F.Cu", "B.Cu"}:
+            raise RuntimeError(f"a via of net {v['net']} goes from {v['top']} to {v['bottom']} only; this action can add through vias "
+                               "alone. Route without --blind-vias and --micro-vias, or run tracemaker on the saved board file")
         via.type = board_types_pb2.VT_THROUGH
         if v["net"] in nets:
             via.net = nets[v["net"]]

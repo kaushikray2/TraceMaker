@@ -540,6 +540,7 @@ struct Router::Impl {
   double elapsed() const { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); }
   // Out of budget? The work budget (search expansions) is deterministic; wall time is only a safety net.
   double budget_scale = 1.0;  // < 1 while a share of the budget is reserved for the polish phase (opt.polish_fraction)
+  double time_scale = 0;      // an allowance's scale for the time cap alone (allowance_scale)
   // Set when wall time, not work, ended the search: the result then depends on machine speed (reported, never read here).
   mutable bool time_stopped = false;
   mutable bool deadline_stopped = false;  // the shared portfolio deadline (a sibling completed) ended the search
@@ -553,29 +554,23 @@ struct Router::Impl {
       return time_stopped = true;
     }
     if (opt.work_budget > 0 && static_cast<double>(res.expansions) >= static_cast<double>(opt.work_budget) * budget_scale) return true;
-    if (elapsed() > opt.time_limit_s * budget_scale) return time_stopped = true;
+    if (elapsed() > opt.time_limit_s * std::max(budget_scale, time_scale)) return time_stopped = true;
     return false;
   }
   // The budget scale that leaves `work` more work units from now: on the work budget, or under a time limit alone the
   // time that much work takes at this run's average rate so far (wall time only stops the job, rule 5).
-  double allowance_scale(long work) const {
+  double allowance_scale(long work) {
+    if (opt.time_limit_s <= 0 && opt.work_budget <= 0) return budget_scale;  // no time at all: no allowance (0 * infinity is no number)
     if (opt.work_budget > 0) {
       const double by_work = (static_cast<double>(res.expansions) + static_cast<double>(work)) / static_cast<double>(opt.work_budget);
       if (opt.time_limit_s <= 0) return by_work;
-      // Issue 89: out_of_budget() scales BOTH caps by budget_scale, so a scale computed on the
-      // work axis alone does not reopen a run the TIME cap stopped with work unspent:
-      // (expansions + work) / work_budget comes out below the current scale, std::max keeps the
-      // old one, and the already-passed time cap stays shut - Trap A for time-stopped boards.
-      // Take the time-axis scale as well (the rate estimate the time-only case below makes) and
-      // keep the larger: the allowance must reopen whichever cap actually stopped the run. A
-      // work-stopped run is unchanged - it stopped with elapsed below its time cap, which makes
-      // its time-axis scale the smaller of the two. Only time-stopped runs see a larger scale,
-      // and those are already outside the seeded determinism contract: wall time is a safety
-      // net, and the stop is reported (time_limited), never read by the search.
+      // Issue 89: a run the TIME cap stopped with work unspent needs that cap raised as well, by the rate estimate the time-only
+      // case below makes. Each cap has its own scale: the work cap must not rise with the time used, or a slower machine would
+      // get more work from a run that the clock never stopped, and another result.
       const double t = elapsed();
       const double rate = res.expansions > 0 && t > 0 ? static_cast<double>(res.expansions) / t : 0;
-      const double by_time = rate > 0 ? (t + static_cast<double>(work) / rate) / opt.time_limit_s : t / opt.time_limit_s;
-      return std::max(by_work, by_time);
+      time_scale = std::max(time_scale, rate > 0 ? (t + static_cast<double>(work) / rate) / opt.time_limit_s : t / opt.time_limit_s);
+      return by_work;
     }
     const double t = elapsed();
     const double rate = res.expansions > 0 && t > 0 ? static_cast<double>(res.expansions) / t : 0;
@@ -3160,7 +3155,9 @@ struct Router::Impl {
     std::vector<std::pair<int, int>> via_layers(vias.size(), {0, nl - 1});
     std::vector<std::uint8_t> via_micro(vias.size(), 0);
     for (std::size_t k = 0; k < vias.size(); ++k) {
+      const std::size_t before = victims.size();  // a via that is not taken names no victims
       if (obs->via_state(vias[k], vd, vdrill, net, 0, soft, &victims) != 2) continue;
+      victims.resize(before);
       if (micro_for(net) && micro_span(via_span[k].first, via_span[k].second) &&
           obs->via_state_span(vias[k], micro_diameter(net), micro_drill(net), net, 0, soft, &victims, via_span[k].first, via_span[k].second,
                               model::ViaType::Micro) != 2) {
@@ -3168,10 +3165,13 @@ struct Router::Impl {
         via_micro[k] = 1;
         continue;
       }
+      victims.resize(before);
       if (blind_for(net) && obs->via_state_span(vias[k], vd, vdrill, net, 0, soft, &victims, via_span[k].first, via_span[k].second) != 2) {
         via_layers[k] = via_span[k];
         continue;
       }
+      victims.resize(before);
+      obs->via_state(vias[k], vd, vdrill, net, 0, soft, &victims);  // refused: what stood in the way, for the report
       ok = false;
     }
     std::sort(victims.begin(), victims.end());
@@ -9728,7 +9728,7 @@ struct Router::Impl {
         const double keep_scale = budget_scale;
         if (opt.recouple_work > 0) budget_scale = std::max(budget_scale, allowance_scale(opt.recouple_work));
         if (!out_of_budget()) res.pairs += route_diff_pairs(true);
-        budget_scale = keep_scale;
+        budget_scale = keep_scale, time_scale = 0;
       }
       // The via clean-up gets an allowance of its own past the search budget (--cleanup-work, issue #81),
       // on the re-coupling pattern above: a run that spends its whole budget routing, as every --work run
@@ -9753,7 +9753,7 @@ struct Router::Impl {
       }
       if (!out_of_budget()) res.optimized += lns_vias(400);
       strict_end();
-      budget_scale = keep_scale;
+      budget_scale = keep_scale, time_scale = 0;
       for (int round = 0; round < 3; ++round) {
         const int n = smooth_paths();
         res.optimized += n;

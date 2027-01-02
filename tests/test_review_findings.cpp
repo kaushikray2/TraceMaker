@@ -8,6 +8,7 @@
 #include <cmath>
 #include <nlohmann/json.hpp>
 #include <string>
+#include <tuple>
 
 #include "core/platform.hpp"
 
@@ -15,7 +16,9 @@
 #include <fstream>
 
 #include "drc/drc.hpp"
+#include "drc/refill.hpp"
 #include "drc/rule_engine.hpp"
+#include "geom/clip.hpp"
 #include "io/kicad/board_reader.hpp"
 #include "io/kicad/project_reader.hpp"
 #include "io/srj/srj.hpp"
@@ -211,38 +214,24 @@ TEST_CASE("open vias: two mask openings are kept apart wherever the vias lie", "
 }
 
 TEST_CASE("a pair half's closer gap is not lent to the other nets of its class", "[review][route]") {
-  // D+ may pass D-'s pads at 0.1 mm, every other net keeps 0.3 mm. The map of free points is shared by class and was made for the net
-  // that asked first: after D+ the signal S saw the 0.7 mm gap between two D- pads as open, for a track that needs 0.8 mm.
+  // D+ may pass D-'s copper at 0.1 mm, every other net keeps 0.3 mm. The map of free points is shared by the nets of a class and was
+  // filled for the net that asked first: after D+ the other nets saw points as free that are not free for them. Such a route is
+  // refused in the end by the exact check, after the search was spent on it.
   auto b = two_layers(20, 12);
   const auto dp = net(b, "D+"), dn = net(b, "D-"), s = net(b, "S");
-  auto rules = rules_of(0.3, 0.1);
+  pad(b, "J1", "1", 10, 6, 0.6, 0.6, dn);
+  const auto rules = rules_of(0.3, 0.1), even = rules_of(0.3, 0.3);
   const drc::RuleEngine re(b, rules);
+  // The same point, the same class, two answers: no common map.
+  const route::Obstacles obs(b, rules);
+  const model::Point beside{mm_to_nm(10.6), mm_to_nm(6)};  // 0.2 mm from the pad for a track of 0.2 mm
+  const Coord half = mm_to_nm(0.1);
+  CHECK(obs.fixed_code(beside, 0, half, 0, dp) == route::Obstacles::kFree);
+  CHECK(obs.fixed_code(beside, 0, half, 0, s) == dn);
   CHECK(re.pair_closer(dp));
   CHECK(re.pair_closer(dn));
   CHECK_FALSE(re.pair_closer(s));
-  auto even = rules_of(0.3, 0.3);
-  CHECK_FALSE(drc::RuleEngine(b, even).pair_closer(dp));
-
-  // A wall of two D- pads with the gap in the middle of the board; S goes straight through it or round the end of the wall.
-  pad(b, "J1", "1", 10, 2.9, 0.6, 5.0, dn);
-  pad(b, "J1", "2", 10, 7.6, 0.6, 3.0, dn);  // gap y 5.4 .. 6.1
-  pad(b, "J2", "1", 2, 1, 0.6, 0.6, dp);
-  pad(b, "J2", "2", 4, 1, 0.6, 0.6, dp);
-  pad(b, "J3", "1", 6, 5.75, 0.6, 0.6, s);
-  pad(b, "J3", "2", 14, 5.75, 0.6, 0.6, s);
-  route::RouterOptions o;
-  o.work_budget = 400'000;
-  o.time_limit_s = 3600;
-  o.gpu_device = -1;
-  o.allow_vias = false;
-  o.diff_pairs = false;
-  o.skip_nets = {"D-"};
-  const auto r = route::Router(b, rules, o).run();
-  CHECK(r.routed == r.connections);
-  CHECK(r.nogood_skips == 0);
-  model::Board out = b;
-  out.tracks = r.tracks;
-  for (const auto& v : drc::run_drc(out, rules).violations) CHECK(v.type != "clearance");
+  CHECK_FALSE(drc::RuleEngine(b, even).pair_closer(dp));  // no closer than the class: the map may be shared as before
 }
 
 TEST_CASE("thermal vias of a turned pad lie in the pad", "[review][passes][layout_fixes]") {
@@ -266,6 +255,90 @@ TEST_CASE("thermal vias of a turned pad lie in the pad", "[review][passes][layou
   // A second run counts the vias that are there and adds none.
   auto more = vias;
   CHECK(passes::add_thermal_via_arrays(b, rules_of(0.15), {}, more).vias_added == 0);
+}
+
+TEST_CASE("vias of the layout passes keep the board's annular ring", "[review][passes][layout_fixes]") {
+  auto b = two_layers(40, 40);
+  const auto gnd = net(b, "GND"), v = net(b, "+3V3");
+  for (const auto& [n, x, y] : {std::tuple{"1", 12.0, 12.0}, {"2", 28.0, 12.0}, {"3", 28.0, 28.0}}) pad(b, "U1", n, x, y, 0.6, 0.6, v);
+  pad(b, "U1", "EP", 20, 20, 5, 5, gnd);
+  auto r = rules_of(0.15);
+  r.minimums.via_annular_width = mm_to_nm(0.25);  // the class asks for 0.6 mm round 0.3 mm: 0.15 mm
+  std::vector<model::Via> vias;
+  passes::add_thermal_via_arrays(b, r, {}, vias);
+  const auto thermal = vias.size();
+  CHECK(thermal > 0);
+  passes::add_edge_via_fence(b, r, {}, vias, {});
+  CHECK(vias.size() > thermal);
+  for (const auto& w : vias) CHECK(w.size - w.drill >= 2 * mm_to_nm(0.25));
+}
+
+TEST_CASE("a fill keeps off another net's via when no clearance is asked", "[review][refill]") {
+  auto b = two_layers(20, 20);
+  const auto gnd = net(b, "GND"), s = net(b, "S");
+  auto r = rules_of(0);
+  r.minimums = {};
+  model::Zone z;
+  z.net = gnd;
+  z.copper = model::layer_bit(0);
+  z.layers = {"F.Cu"};
+  z.clearance = 0;
+  const Coord m = mm_to_nm(1), e = mm_to_nm(19);
+  z.outline = {{{m, m}, {e, m}, {e, e}, {m, e}}};
+  b.zones.push_back(z);
+  model::Via v;
+  v.pos = {mm_to_nm(10), mm_to_nm(10)};
+  v.size = mm_to_nm(2);
+  v.drill = mm_to_nm(0.3);
+  v.layer_top = 0;
+  v.layer_bottom = 1;
+  v.net = s;
+  b.vias.push_back(v);
+  b.zones[0].island_removal = 1;
+  const auto f = drc::refill_zones(b, r).board.zones[0].fills;
+  REQUIRE(f.size() == 1);
+  CHECK_FALSE(geom::point_in_polygon({v.pos.x + mm_to_nm(0.8), v.pos.y}, f[0].second));  // on the via's ring
+}
+
+TEST_CASE("keep-outs of shapes drawn clockwise and anticlockwise add up", "[review][refill]") {
+  const Coord m = mm_to_nm(1);
+  const std::vector<model::Point> square{{0, 0}, {2 * m, 0}, {2 * m, 2 * m}, {0, 2 * m}};
+  const std::vector<model::Point> turned{square.rbegin(), square.rend()};
+  const auto track = geom::shape_rings(geom::Shape::segment({m, m}, {5 * m, m}, m / 10), m / 2, 5'000);
+  const auto joined = [&](const std::vector<model::Point>& pad) {
+    auto rings = geom::shape_rings(geom::Shape::polygon(pad), m / 2, 5'000);
+    rings.insert(rings.end(), track.begin(), track.end());
+    return geom::unite(rings);
+  };
+  const auto one = joined(square), two = joined(turned);
+  CHECK(geom::contains(two, {m, m}));  // on the track, in the pad
+  CHECK(std::abs(geom::area(one) - geom::area(two)) < 1e6);
+}
+
+TEST_CASE("rule conditions: a quoted quote inside a name", "[review][rules]") {
+  auto b = two_layers(20, 20);
+  const auto odd = net(b, "O'Brien"), back = net(b, "X\\"), c = net(b, "C");
+  auto r = rules_of(0.2);
+  for (const auto& [name, cond] : {std::pair{"q", "A.NetName == 'O\\'Brien'"}, {"b", "A.NetName == 'X\\'"}}) {
+    model::CustomRule cr;
+    cr.name = name;
+    cr.condition = cond;
+    model::Constraint k;
+    k.type = "clearance";
+    k.min = mm_to_nm(0.5);
+    cr.constraints = {k};
+    r.custom.push_back(cr);
+  }
+  const drc::RuleEngine re(b, r);
+  CHECK(re.warnings().empty());
+  drc::CopperItem x, y;
+  x.kind = y.kind = drc::ItemKind::Track;
+  x.layers = y.layers = 1;
+  y.net = c;
+  for (const auto n : {odd, back}) {
+    x.net = n;
+    CHECK(re.clearance(x, y, 0) == mm_to_nm(0.5));
+  }
 }
 
 TEST_CASE("edge via fence follows an outline drawn as a rectangle or a polygon", "[review][passes][layout_fixes]") {
