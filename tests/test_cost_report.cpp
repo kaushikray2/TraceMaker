@@ -105,6 +105,14 @@ TEST_CASE("cost report: a via is counted once under its outer layer pair", "[cos
   CHECK(j["In2.Cu-B.Cu"].get<long>() == 1);
   CHECK(via_sum(j) == 4);  // reconciles with the via count
   CHECK(app::vias_by_layer_pair_json(b, {}).empty());
+  // A span given bottom first is the same pair; one outside the board's copper is counted, not looked up (issue 93).
+  vias[0].layer_top = 3; vias[0].layer_bottom = 0;
+  vias[2].layer_top = -1; vias[2].layer_bottom = 1;
+  vias[3].layer_top = 2; vias[3].layer_bottom = 4;
+  const auto odd = app::vias_by_layer_pair_json(b, vias);
+  CHECK(odd["F.Cu-B.Cu"].get<long>() == 2);
+  CHECK(odd["unknown"].get<long>() == 2);
+  CHECK(via_sum(odd) == 4);
 }
 
 TEST_CASE("cost report: track length is summed under each track's own layer", "[cost_report]") {

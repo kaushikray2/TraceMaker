@@ -311,7 +311,7 @@ copper stays unless a repair window lifts it, and a window is kept only when few
 
 The summary's `finish.rungs` lists every rung: open before and after, layers, the fitted rules.
 
-With `--finish-guard-walls`, the summary's `finish` also carries `walled_in` (the kept board's wall count, when that count was proved) and `guard_unproven`: how many keep decisions priced a rung against a wall count that was never proved. A kept rung that routed completely but whose zone refill reported connections open leaves its price unproven, and the next rung's keep decision reads the stale value (issue 99; measured zero on the 92-board gate corpus, 2026-11-30). Every such decision also logs a `guard_unproven` warning with the rung, board, open count and stale price. The counter is defence in depth only - the keep decision itself is unchanged.
+With `--finish-guard-walls`, the summary's `finish` also carries `walled_in` (the kept board's wall count) and `guard_unproven`: how many keep decisions priced a rung against a wall count that was never proved. Since issue 99 was fixed (2027-01-01) the proof also covers connections that only the zone refill opens: the router counted them routed through the old fill, so they are read off the refilled board and proved on it. Every rung that leaves a connection open is then proved and `guard_unproven` stays 0; it is kept as a check, with a log line naming the rung, board, open count and price. The `why_open` of such a run says how many pins came from the refill (`opened_by_refill`). Record: `bench/records/issue-99-93-2027-01-01.md`.
 
 Measured on the 33 boards with the rungs run by hand (open connections; boards complete):
 

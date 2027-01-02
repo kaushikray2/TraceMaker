@@ -561,3 +561,27 @@ TEST_CASE("halving gives way to relax: the same copper as relax alone", "[route]
   CHECK(both.best.vias.size() == relax.best.vias.size());
   CHECK(errors(l.board, l.rules, both.best) == 0);
 }
+
+// Issue 93: the winner's row must describe the routes that are kept, also if the variant did worse at a later rung than at the one it
+// won with. With a work budget that was not seen in some 4,400 runs (more work continues the same search), so this states the rule only.
+TEST_CASE("halving: the winner's row is the kept result's", "[route][txn]") {
+  const auto l = load_problem();
+  int seen = 0;
+  for (const long work : {20000L, 40000L, 80000L, 160000L})
+    for (int seed = 1; seed <= 6; ++seed) {
+      CAPTURE(work, seed);
+      route::RouterOptions o = options();
+      o.halving = true;
+      o.work_budget = work;
+      o.seed = static_cast<decltype(o.seed)>(seed);
+      const auto pr = route::route_portfolio(l.board, l.rules, o, 6, {}, 2);
+      const auto w = static_cast<std::size_t>(pr.best_variant);
+      double len = 0;
+      for (const auto& t : pr.best.tracks) len += std::hypot(static_cast<double>(t.b.x - t.a.x), static_cast<double>(t.b.y - t.a.y));
+      CHECK(pr.routed[w] == pr.best.routed);
+      CHECK(pr.vias[w] == static_cast<int>(pr.best.vias.size()));
+      CHECK(pr.length[w] == len);
+      ++seen;
+    }
+  CHECK(seen == 24);
+}

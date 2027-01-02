@@ -148,6 +148,9 @@ struct RouteJob {
   bool why_open_output = false;  // run the why_open proof over the board the route produced (input + its own tracks and
                                  // vias) instead of the board as given; set on finish rungs priced by the wall guard
                                  // (hardening #8). Standalone jobs leave it off: their why_open explains the board as placed.
+  bool why_open_refill = false;  // the proof also covers the pins that only the zone refill leaves open: their connections are
+                                 // counted open, though the router took the old fill for a route. Set wherever a proof prices a
+                                 // board (issue 99); standalone jobs leave it off.
   std::string rescue_mode = "both";  // --rescue-mode: warm (relax from the plain run's routes), fresh (from nothing), both (warm, then fresh; D163)
   // --time-total S (D186, M23 E6): one wall-clock limit for the whole job. Every stage that otherwise gets --time again (the relax rescue's
   // passes, advisor rounds, repair windows, the refill and thermal repairs) gets at most what is left, and a stage with under a second left
@@ -274,6 +277,7 @@ RouteJobResult run_route_job(RouteJob job);
 // counted once, under the pair of its outer copper layers by name ("F.Cu-B.Cu"), however many layers it
 // spans; each track's length is summed under its own layer, in mm. The two objects' values sum to the
 // result's via count and its total track length.
+// (a span given bottom first counts as the same pair; one outside the board's copper layers counts as "unknown".)
 nlohmann::json vias_by_layer_pair_json(const model::Board& b, const std::vector<model::Via>& vias);
 nlohmann::json length_by_layer_json(const model::Board& b, const std::vector<model::Track>& tracks);
 
